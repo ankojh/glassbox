@@ -3,6 +3,7 @@ import { Canvas, ThreeEvent, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { getRamp } from "../lib/color";
+import { CameraEaseIn } from "../lib/motion";
 
 /** The KV cache as a block of voxels: x = cache slot, y = layer, z = KV head. */
 function Scene({
@@ -52,6 +53,7 @@ function Scene({
   }, [norms, L, Hkv, S, flags, sel, theme, sx]);
   return (
     <>
+      <CameraEaseIn />
       <ambientLight intensity={0.8} />
       <directionalLight position={[5, 10, 8]} intensity={1.1} />
       <instancedMesh ref={ref} args={[undefined as any, undefined as any, Math.max(1, n)]}

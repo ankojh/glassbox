@@ -1,10 +1,14 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import { api } from "../api";
 import { FlowChange, useLab } from "../store";
 import { Info } from "../components/Info";
-import { Slider } from "../components/ui";
+import { Skeleton, Slider } from "../components/ui";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
+import { AnimatedNumber } from "../lib/motion";
+import { AttentionBeams } from "./AttentionBeams";
 import type { FlowData } from "./samplerPreview";
+
+type TimelineState = "idle" | "pending" | "on" | "done";
 
 type Props = {
   flow: FlowData;
@@ -18,6 +22,9 @@ type Props = {
   onUndo: (changeId: string) => void;
   runMuted: <T>(fn: () => Promise<T>) => Promise<T>;
   withEditLock: (fn: () => Promise<void>) => Promise<void>;
+  timelineState: TimelineState;
+  stationRef?: React.Ref<HTMLElement>;
+  onInteract?: () => void;
 };
 
 export function StationLayers({
@@ -32,9 +39,13 @@ export function StationLayers({
   onUndo,
   runMuted,
   withEditLock,
+  timelineState,
+  stationRef,
+  onInteract,
 }: Props) {
   const { state, info, flowState, setFlowState } = useLab();
   const [steerOpen, setSteerOpen] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
   const [vecName, setVecName] = useState("");
   const [coef, setCoef] = useState(5);
   const [buildingHappy, setBuildingHappy] = useState(false);
@@ -47,6 +58,7 @@ export function StationLayers({
 
   const lastTok = flow.tokens[flow.pos];
   const nTotalLayers = info?.arch?.n_layers ?? 30;
+  const nActiveLayers = Math.max(0, flow.layers.filter((l) => l.layer >= 0).length);
   const fullOrder = Array.from({ length: nTotalLayers }, (_, i) => i);
   const curOrder: number[] = state?.knobs?.layer_order ?? fullOrder;
   const skippedLayers = fullOrder.filter((l) => !curOrder.includes(l));
@@ -72,8 +84,9 @@ export function StationLayers({
     await runMuted(() => useLab.getState().act("/knobs", { layer_order: next }));
   };
 
-  const unskipLayer = (layerNum: number) =>
-    withEditLock(async () => {
+  const unskipLayer = (layerNum: number) => {
+    onInteract?.();
+    return withEditLock(async () => {
       const liveCur: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
       if (liveCur.includes(layerNum)) return;
       const next = [...liveCur, layerNum].sort((a, b) => a - b);
@@ -89,9 +102,11 @@ export function StationLayers({
         },
       });
     });
+  };
 
-  const toggleSkipLayer = () =>
-    withEditLock(async () => {
+  const toggleSkipLayer = () => {
+    onInteract?.();
+    return withEditLock(async () => {
       if (!cell || cell.layer < 0) return;
       const layerNum = cell.layer;
       const liveCur: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
@@ -125,9 +140,11 @@ export function StationLayers({
         });
       }
     });
+  };
 
-  const toggleComponent = (comp: "attn" | "mlp") =>
-    withEditLock(async () => {
+  const toggleComponent = (comp: "attn" | "mlp") => {
+    onInteract?.();
+    return withEditLock(async () => {
       if (!cell || cell.layer < 0) return;
       const layerNum = cell.layer;
       const existing = comp === "attn" ? attnOffIv : mlpOffIv;
@@ -163,9 +180,11 @@ export function StationLayers({
         });
       }
     });
+  };
 
-  const buildHappyPreset = () =>
-    withEditLock(async () => {
+  const buildHappyPreset = () => {
+    onInteract?.();
+    return withEditLock(async () => {
       if (!cell || cell.layer < 0) return;
       setBuildingHappy(true);
       try {
@@ -191,9 +210,11 @@ export function StationLayers({
         setBuildingHappy(false);
       }
     });
+  };
 
-  const applySteer = () =>
-    withEditLock(async () => {
+  const applySteer = () => {
+    onInteract?.();
+    return withEditLock(async () => {
       if (!cell || cell.layer < 0 || !chosenVec) return;
       const layerNum = cell.layer;
       const vec = chosenVec;
@@ -222,17 +243,37 @@ export function StationLayers({
         },
       });
     });
+  };
+
+  const stCls = [
+    "flow-station",
+    isStale ? "stale" : "",
+    timelineState === "on" ? "on" : "",
+    timelineState === "done" ? "done" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <section className={`flow-station${isStale ? " stale" : ""}`} data-station="5">
+    <section
+      ref={stationRef}
+      className={stCls}
+      data-station="5"
+      style={{ "--layer-count": flow.layers.length } as React.CSSProperties}
+    >
       <span className="flow-num">5</span>
       <div className="card">
         <div className="card-head">
-          <h3>{flow.layers.length - 1} layers</h3>
+          <h3>Thinking, layer by layer</h3>
+          <span className="flow-term">
+            {nActiveLayers} transformer {nActiveLayers === 1 ? "layer" : "layers"}
+            <Info term="layer" />
+          </span>
+          <span className="spacer" />
           <div className="row">
             {isStale ? (
               <span className="pill warn">Out of date</span>
-            ) : changes.length > 0 ? (
+            ) : (
               changes.map((ch) => (
                 <span key={ch.id} className="flow-change-item">
                   <span className="pill warn">Changed: {ch.label}</span>
@@ -240,20 +281,36 @@ export function StationLayers({
                     type="button"
                     className="link-btn"
                     disabled={busy}
-                    onClick={() => onUndo(ch.id)}
+                    onClick={() => {
+                      onInteract?.();
+                      onUndo(ch.id);
+                    }}
                   >
                     Undo
                   </button>
                 </span>
               ))
-            ) : (
-              <span className="faint">click a layer</span>
+            )}
+            {!isStale && (
+              <button
+                type="button"
+                className="btn sm ghost"
+                disabled={busy}
+                onClick={() => {
+                  onInteract?.();
+                  setChangeOpen((v) => !v);
+                }}
+              >
+                {changeOpen ? "Close ▴" : "Change ▾"}
+              </button>
             )}
           </div>
         </div>
 
-        <p className="flow-say">
-          Thirty layers refine those numbers. Here is the model&apos;s best guess for the next token after each layer.
+        <p className="flow-analogy">
+          <i>
+            Like {nActiveLayers} editors passing a draft along. Each cell is the best guess so far for the next word.
+          </i>{" "}
           <Info term="logit_lens" />
         </p>
 
@@ -266,183 +323,204 @@ export function StationLayers({
           </div>
         )}
 
-        <div className="flow-layers">
-          {flow.layers.map((l, idx) => {
-            const st = heatStyle("seq", 0.6 * Math.sqrt(l.guess.p));
-            const label = l.name === "embed" ? "emb" : l.name;
-            return (
-              <button
-                key={`${l.name}-${idx}`}
-                type="button"
-                className={`flow-lc${idx === safeIdx ? " sel" : ""}`}
-                style={st}
-                title={`${label}: best guess ${vis(l.guess.text)} (${pct(l.guess.p, 0)})`}
-                onClick={() => setFlowState({ selLayerNum: l.layer })}
-              >
-                <b>{label}</b>
-                {vis(l.guess.text)}
-              </button>
-            );
-          })}
-        </div>
+        {rerunning && isStale ? (
+          <Skeleton kind="bars" rows={4} />
+        ) : (
+          <>
+            <div className="flow-layers">
+              {flow.layers.map((l, idx) => {
+                const st = heatStyle("seq", 0.6 * Math.sqrt(l.guess.p));
+                const label = l.name === "embed" ? "emb" : l.name;
+                return (
+                  <button
+                    key={`${l.name}-${idx}`}
+                    type="button"
+                    className={`flow-lc anim${idx === safeIdx ? " sel" : ""}`}
+                    style={{ ...st, "--i": idx } as React.CSSProperties}
+                    title={`${label}: best guess ${vis(l.guess.text)} (${pct(l.guess.p, 0)})`}
+                    onClick={() => {
+                      onInteract?.();
+                      setFlowState({ selLayerNum: l.layer });
+                    }}
+                  >
+                    <b>{label}</b>
+                    <span>{vis(l.guess.text)}</span>
+                    <em className="detail-only">{pct(l.guess.p, 0)}</em>
+                  </button>
+                );
+              })}
+            </div>
 
-        {skippedLayers.length > 0 && (
-          <div className="row" style={{ gap: 6 }}>
-            <span className="faint">Skipped layers:</span>
-            {skippedLayers.map((li) => (
-              <span key={li} className="flow-change-item">
-                <span className="pill">L{li}</span>
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={busy}
-                  onClick={() => unskipLayer(li)}
-                >
-                  Unskip
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-
-        {cell && (
-          <div className="flow-detail">
-            {cell.layer < 0 ? (
-              <>
-                <div className="row">
-                  <b>Embedding (before layers)</b>
-                  <span className="faint">
-                    top guesses: {cell.top.map((g) => `“${g.text}” ${pct(g.p, 0)}`).join(" · ")}
+            {skippedLayers.length > 0 && (
+              <div className="row" style={{ gap: 6 }}>
+                <span className="faint">Skipped layers:</span>
+                {skippedLayers.map((li) => (
+                  <span key={li} className="flow-change-item">
+                    <span className="pill">L{li}</span>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={busy}
+                      onClick={() => unskipLayer(li)}
+                    >
+                      Unskip
+                    </button>
                   </span>
-                </div>
-                <span className="faint">Click any numbered layer L0–L29 to see its attention, MLP, and edit controls.</span>
-              </>
-            ) : (
-              <>
-                <div className="row">
-                  <b>Layer {cell.layer}</b>
-                  <Info term="layer" />
-                  <span className="faint">
-                    best guess “{cell.guess.text}” {pct(cell.guess.p, 0)} · attn size {fmt(cell.attn_norm, 1)} · MLP size {fmt(cell.mlp_norm, 1)}
-                  </span>
-                  <Info term="norm" />
-                </div>
-                <span className="faint label-row">
-                  The last token “{lastTok?.text ?? ""}” looks at (average over 9 heads):
-                  <Info term="attention_pattern" />
-                </span>
-                <div className="col" style={{ gap: 4 }}>
-                  {cell.attends.map((a) => (
-                    <div key={a.i} className="flow-prob">
-                      <span className="lbl" title={`position #${a.i}`}>
-                        {vis(a.text)}
-                      </span>
-                      <span className="track">
-                        <span className="fill" style={{ display: "block", width: `${Math.min(100, a.w * 100)}%` }} />
-                      </span>
-                      <span className="v">{pct(a.w, 0)}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="row" style={{ gap: 6 }}>
-                  <button
-                    type="button"
-                    className={`btn sm${isLayerSkipped ? " active-toggle" : ""}`}
-                    aria-pressed={isLayerSkipped}
-                    disabled={busy || (!isLayerSkipped && !canSkipCurrent)}
-                    title={!isLayerSkipped && !canSkipCurrent ? "At least one layer must remain" : undefined}
-                    onClick={toggleSkipLayer}
-                  >
-                    {isLayerSkipped ? "Unskip this layer" : "Skip this layer"}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn sm${attnOffIv ? " active-toggle" : ""}`}
-                    aria-pressed={!!attnOffIv}
-                    disabled={busy}
-                    onClick={() => toggleComponent("attn")}
-                  >
-                    {attnOffIv ? "Attention is off" : "Turn off attention"}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn sm${mlpOffIv ? " active-toggle" : ""}`}
-                    aria-pressed={!!mlpOffIv}
-                    disabled={busy}
-                    onClick={() => toggleComponent("mlp")}
-                  >
-                    {mlpOffIv ? "MLP is off" : "Turn off MLP"}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn sm${steerOpen ? " active-toggle" : ""}`}
-                    disabled={busy}
-                    onClick={() => setSteerOpen((v) => !v)}
-                  >
-                    Add a steering vector…
-                  </button>
-                  <Info term="ablation" />
-                </div>
-
-                {steerOpen && (
-                  <div className="flow-inline-edit">
-                    <div className="row">
-                      <span className="label-row label">
-                        Steering vector <Info term="steering_vector" />
-                      </span>
-                      {(state?.vectors ?? []).length > 0 ? (
-                        <select
-                          className="input"
-                          value={chosenVec}
-                          onChange={(e) => setVecName(e.target.value)}
-                          aria-label="Steering vector"
-                        >
-                          {state!.vectors.map((v) => (
-                            <option key={v.name} value={v.name}>
-                              {v.name} ({v.source})
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="faint">No vectors built yet.</span>
-                      )}
-                      <button
-                        type="button"
-                        className="btn sm"
-                        disabled={busy || buildingHappy}
-                        onClick={buildHappyPreset}
-                      >
-                        {buildingHappy ? "Building…" : "Build “happy” preset"}
-                      </button>
-                    </div>
-                    <Slider
-                      label="Strength (coefficient)"
-                      info="steering_coefficient"
-                      value={coef}
-                      min={-15}
-                      max={15}
-                      step={0.5}
-                      compact
-                      onChange={setCoef}
-                    />
-                    <div className="row">
-                      <button
-                        type="button"
-                        className="btn sm primary"
-                        disabled={busy || !chosenVec}
-                        onClick={applySteer}
-                      >
-                        Apply steering at L{cell.layer}
-                      </button>
-                      <button type="button" className="btn sm ghost" onClick={() => setSteerOpen(false)}>
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
+                ))}
+              </div>
             )}
-          </div>
+
+            {cell && (
+              <div className="flow-detail">
+                {cell.layer < 0 ? (
+                  <>
+                    <div className="row">
+                      <b>Embedding (before layers)</b>
+                      <span className="faint">
+                        top guesses: {cell.top.map((g) => `“${g.text}” ${pct(g.p, 0)}`).join(" · ")}
+                      </span>
+                    </div>
+                    <span className="faint">
+                      Click any numbered layer L0–L{Math.max(0, nTotalLayers - 1)} to see its attention beams and edit controls.
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <div className="row">
+                      <b>Layer {cell.layer}</b>
+                      <span className="faint">
+                        best guess “{cell.guess.text}”{" "}
+                        <AnimatedNumber value={cell.guess.p} format={(v) => pct(v, 0)} className="num" />
+                      </span>
+                      <span className="faint detail-only label-row">
+                        · attn size {fmt(cell.attn_norm, 1)} · MLP size {fmt(cell.mlp_norm, 1)}
+                        <Info term="norm" />
+                      </span>
+                    </div>
+                    <span className="faint label-row">
+                      Where the last token “{lastTok?.text ?? ""}” looked to decide (attention):
+                      <Info term="attention_pattern" />
+                    </span>
+
+                    <AttentionBeams
+                      attends={cell.attends}
+                      lastPos={flow.pos}
+                      lastText={lastTok?.text ?? ""}
+                      layerKey={cell.layer}
+                      isTimelineActive={timelineState === "on"}
+                    />
+
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`btn sm${isLayerSkipped ? " active-toggle" : ""}`}
+                        aria-pressed={isLayerSkipped}
+                        disabled={busy || (!isLayerSkipped && !canSkipCurrent)}
+                        title={!isLayerSkipped && !canSkipCurrent ? "At least one layer must remain" : undefined}
+                        onClick={toggleSkipLayer}
+                      >
+                        {isLayerSkipped ? "Unskip this layer" : "Skip this layer"}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn sm${attnOffIv ? " active-toggle" : ""}`}
+                        aria-pressed={!!attnOffIv}
+                        disabled={busy}
+                        onClick={() => toggleComponent("attn")}
+                      >
+                        {attnOffIv ? "Attention is off" : "Turn off attention"}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn sm${mlpOffIv ? " active-toggle" : ""}`}
+                        aria-pressed={!!mlpOffIv}
+                        disabled={busy}
+                        onClick={() => toggleComponent("mlp")}
+                      >
+                        {mlpOffIv ? "MLP is off" : "Turn off MLP"}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn sm${steerOpen || changeOpen ? " active-toggle" : ""}`}
+                        disabled={busy}
+                        onClick={() => {
+                          onInteract?.();
+                          setSteerOpen((v) => !v);
+                        }}
+                      >
+                        Add a steering vector…
+                      </button>
+                      <Info term="ablation" />
+                    </div>
+
+                    {(steerOpen || changeOpen) && (
+                      <div className="flow-inline-edit">
+                        <div className="row">
+                          <span className="label-row label">
+                            Steering vector <Info term="steering_vector" />
+                          </span>
+                          {(state?.vectors ?? []).length > 0 ? (
+                            <select
+                              className="input"
+                              value={chosenVec}
+                              onChange={(e) => setVecName(e.target.value)}
+                              aria-label="Steering vector"
+                            >
+                              {state!.vectors.map((v) => (
+                                <option key={v.name} value={v.name}>
+                                  {v.name} ({v.source})
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="faint">No vectors built yet.</span>
+                          )}
+                          <button
+                            type="button"
+                            className="btn sm"
+                            disabled={busy || buildingHappy}
+                            onClick={buildHappyPreset}
+                          >
+                            {buildingHappy ? "Building…" : "Build “happy” preset"}
+                          </button>
+                        </div>
+                        <Slider
+                          label="Strength (coefficient)"
+                          info="steering_coefficient"
+                          value={coef}
+                          min={-15}
+                          max={15}
+                          step={0.5}
+                          compact
+                          onChange={setCoef}
+                        />
+                        <div className="row">
+                          <button
+                            type="button"
+                            className="btn sm primary"
+                            disabled={busy || !chosenVec}
+                            onClick={applySteer}
+                          >
+                            Apply steering at L{cell.layer}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm ghost"
+                            onClick={() => {
+                              setSteerOpen(false);
+                              setChangeOpen(false);
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     </section>

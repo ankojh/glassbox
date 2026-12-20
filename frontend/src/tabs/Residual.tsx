@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { decode } from "../api";
 import { useApi, useLab, layerName, layerOf, useRun } from "../store";
-import { Card, Check, Empty, Explain, Field, Loading, Seg, Slider, TabHead, ErrorBox } from "../components/ui";
+import { Card, Check, Empty, Explain, Field, Loading, Seg, Skeleton, Slider, TabHead, ErrorBox } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { LineChart } from "../components/charts";
@@ -57,7 +57,7 @@ function LogitLens() {
             </tbody>
           </table>
         </div>
-      ) : <Loading on={loading} />}
+      ) : <Loading on={loading} kind="heatmap" />}
       <Explain title="What the logit lens shows">
         <p>Because every layer adds into the same residual stream and the final step is just "normalise, then compare with every token's embedding", you can apply that final step early. Early layers usually just echo the input token; somewhere in the middle the real prediction appears; late layers refine its confidence.</p>
         <p>It's an approximation: middle layers weren't trained to be read this way, so some information is there but in a form the lens can't decode.</p>
@@ -124,7 +124,7 @@ function DLA() {
             </div>
           </div>
         </>
-      ) : <Loading on={loading} />}
+      ) : <Loading on={loading} kind="heatmap" />}
       <Explain title="Why this decomposition is exact">
         <p>The final residual is the sum of the embedding plus everything each head and MLP added. The last step multiplies by the unembedding, which is linear once the final RMSNorm's scale is fixed. So the logit splits exactly into one number per component. These are <i>direct</i> effects only: a head that helps by feeding a later MLP shows up under that MLP.</p>
       </Explain>
@@ -143,10 +143,10 @@ function Trajectory() {
       actions={<><Check label="unit length" checked={norm} onChange={setNorm} /><Check label="ignore first token" checked={skip} onChange={setSkip} /></>}>
       <div className="three-wrap" style={{ height: 460 }}>
         {arr ? (
-          <Suspense fallback={<div className="faint" style={{ padding: 20 }}>loading 3D…</div>}>
+          <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
             <Trajectory3D coords={arr.data} L={arr.shape[0]} T={arr.shape[1]} tokens={data.tokens} sel={selPos} onPick={(t) => select({ selPos: t })} theme={theme} />
           </Suspense>
-        ) : <div style={{ padding: 20 }}><Loading on={loading} /></div>}
+        ) : <div style={{ padding: 20 }}><Loading on={loading} kind="three" /></div>}
         <div className="overlay">dots go light → dark from embedding to last layer · selected token in orange</div>
         {data && <div className="hud">explained variance {data.explained.map((v: number) => pct(v, 0)).join(" / ")}</div>}
       </div>
@@ -233,7 +233,12 @@ export function Residual() {
   if (!state?.tokens.length) return <Empty>Apply a prompt first.</Empty>;
   return (
     <>
-      <TabHead title="Residual stream" info="residual_stream" sub="Watch each token's 576-number vector evolve across all 30 layers, attribute predictions, and steer behavior.">
+      <TabHead
+        title="Residual stream"
+        info="residual_stream"
+        sub="Watch each token's 576-number vector evolve across all 30 layers, attribute predictions, and steer behavior."
+        analogy="Like a shared notepad passed down a line of 30 editors, where each one reads it and jots down an update."
+      >
         <LayerPicker />
       </TabHead>
       <LogitLens />

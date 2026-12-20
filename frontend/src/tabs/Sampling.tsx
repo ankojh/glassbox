@@ -5,6 +5,7 @@ import { Card, Check, Explain, Field, Loading, Seg, Slider, TabHead } from "../c
 import { Info } from "../components/Info";
 import { LineChart, ProbBars } from "../components/charts";
 import { fmt, pct, vis } from "../lib/color";
+import { AnimatedNumber } from "../lib/motion";
 import { TokenPicker } from "../panels/ContextPanel";
 
 const STAGE_NAMES: Record<string, string> = {
@@ -133,7 +134,9 @@ function Pipeline({ rec, onPick }: { rec: any; onPick?: (id: number) => void }) 
                 {STAGE_INFO[st.stage] && <Info term={STAGE_INFO[st.stage]} />}
               </h5>
               <span className="note">{st.note}</span>
-              <span className="faint num">{st.alive.toLocaleString()} tokens left · {fmt(st.entropy, 2)} bits</span>
+              <span className="faint num">
+                <AnimatedNumber value={st.alive} format={(v) => Math.round(v).toLocaleString()} /> tokens left · {fmt(st.entropy, 2)} bits
+              </span>
               <ProbBars rows={st.top.slice(0, 8)} chosen={chosen} max={1} onPick={onPick} />
               {rec.chosen_path && <span className="faint">chosen token: <b className="num">{pct(rec.chosen_path[i], 2)}</b></span>}
             </div>
@@ -181,7 +184,7 @@ function NextToken() {
         <Seg value={tab} onChange={setTab} label="Source" options={[{ v: "last", l: "last generated token" }, { v: "peek", l: "preview the next one" }]} />
         <button className="btn sm" disabled={generating} onClick={() => { setTab("peek"); peek.run("/peek"); }}>Preview next</button>
       </>}>
-      <Loading on={peek.loading} />
+      <Loading on={peek.loading} kind="bars" />
       {rec ? (
         <>
           <Pipeline rec={rec} onPick={tab === "peek" ? (id) => act("/pick", { id }).then(() => peek.setData(null)) : undefined} />
@@ -313,7 +316,12 @@ function LogitBias() {
 export function Sampling() {
   return (
     <>
-      <TabHead title="Sampling" info="sample_mode" sub="Decide which token is actually written from the model's probabilities using temperature, filters, and penalties." />
+      <TabHead
+        title="Sampling"
+        info="sample_mode"
+        sub="Decide which token is actually written from the model's probabilities using temperature, filters, and penalties."
+        analogy="Like rolling a weighted dice whose faces you can reshape to make the model safer or more surprising."
+      />
       <NextToken />
       <Controls />
       <div className="grid2">

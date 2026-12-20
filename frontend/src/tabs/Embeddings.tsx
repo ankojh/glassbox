@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { api, decode } from "../api";
 import { useApi, useLab } from "../store";
-import { Card, Explain, Loading, Slider, TabHead } from "../components/ui";
+import { Card, Explain, Loading, Skeleton, Slider, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
 import { VecStrip } from "../components/charts";
 import { fmt, getRamp, vis } from "../lib/color";
@@ -56,10 +56,10 @@ function Cloud({ extra }: { extra: { point: number[]; label: string } | null }) 
       actions={<input className="input" placeholder="find a token" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find token" />}>
       <div className="three-wrap" style={{ height: 480 }}>
         {built ? (
-          <Suspense fallback={<div className="faint" style={{ padding: 20 }}>loading 3D…</div>}>
+          <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
             <PointCloud3D points={built.pts} labels={labels} theme={theme} />
           </Suspense>
-        ) : <div style={{ padding: 20 }}><Loading on={loading} /></div>}
+        ) : <div style={{ padding: 20 }}><Loading on={loading} kind="three" /></div>}
         <div className="overlay">orange = tokens in your context · hover for names · drag to orbit</div>
       </div>
       <Explain title="What you're looking at">
@@ -164,7 +164,12 @@ export default function Embeddings() {
   const [extra, setExtra] = useState<{ point: number[]; label: string } | null>(null);
   return (
     <>
-      <TabHead title="Embeddings" info="embedding" sub="Explore the 576-number vectors each token starts as, do vector arithmetic, and blend or perturb them." />
+      <TabHead
+        title="Embeddings"
+        info="embedding"
+        sub="Explore the 576-number vectors each token starts as, do vector arithmetic, and blend or perturb them."
+        analogy="Like giving every token a street address on a map of meaning where similar words live in the same neighbourhood."
+      />
       <Cloud extra={extra} />
       <div className="grid2">
         <Arithmetic onResult={setExtra} />

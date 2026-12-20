@@ -22,7 +22,7 @@ export function LayerPicker() {
 function HeadGrid() {
   const { selLayer, selHead, select } = useLab();
   const { data, loading } = useApi<any>("/attention", { slot: selLayer });
-  if (!data) return <Loading on={loading} />;
+  if (!data) return <Loading on={loading} kind="heatmap" />;
   const H = data.heads.length;
   return (
     <div className="col">
@@ -49,7 +49,7 @@ function HeadDetail() {
   const { state, selLayer, selHead, selPos, select } = useLab((s) => s) as any;
   const { data, loading } = useApi<any>("/attention", { slot: selLayer, head: selHead });
   const toks: string[] = state.tokens.map((t: any) => t.text);
-  if (!data) return <Loading on={loading} />;
+  if (!data) return <Loading on={loading} kind="heatmap" />;
   const a = decode(data.pattern)!;
   const T = a.shape[0];
   const row = selPos !== null && selPos < T ? Array.from(a.data.slice(selPos * T, selPos * T + T)) : null;
@@ -119,7 +119,7 @@ function HeadAtlas() {
           rowLabels={order.map((l) => `L${l}`)} colLabels={Array.from({ length: arr.shape[1] }, (_, h) => `h${h}`)} labelW={40} labelH={28}
           selRow={selLayer} selCol={selHead} ramp={metric === "entropy" ? "warm" : "seq"}
           tip={(r, c, v) => `L${order[r]} head ${c}: ${fmt(v, 3)}`} onClick={(r, c) => select({ selLayer: r, selHead: c })} />
-      ) : <Loading on />}
+      ) : <Loading on kind="heatmap" />}
     </Card>
   );
 }
@@ -129,7 +129,7 @@ function RopeView() {
   const pos = selPos ?? (state?.tokens.length ?? 1) - 1;
   const { data } = useApi<any>(state?.tokens.length ? "/qk" : null, { slot: selLayer, head: selHead, pos });
   const toks = state!.tokens.map((t) => t.text);
-  if (!data) return <Loading on />;
+  if (!data) return <Loading on kind="heatmap" />;
   const c = decode(data.contrib)!;
   const [T, F] = c.shape;
   return (
@@ -199,7 +199,12 @@ export function Attention() {
   if (!state?.tokens.length) return <Empty>Apply a prompt first.</Empty>;
   return (
     <>
-      <TabHead title="Attention" info="attention" sub="Inspect which earlier tokens each attention head reads from, and ablate or reshape individual heads." />
+      <TabHead
+        title="Attention"
+        info="attention"
+        sub="Inspect which earlier tokens each attention head reads from, and ablate or reshape individual heads."
+        analogy="Like a reader glancing back at earlier words to make sense of the current one."
+      />
       <Card title="Heads in this layer" info="head" actions={<LayerPicker />}>
         <HeadGrid />
       </Card>

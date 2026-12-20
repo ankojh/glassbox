@@ -1,11 +1,12 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { api, decode } from "../api";
 import { useApi, useLab } from "../store";
-import { Card, Empty, Explain, Seg, Stat, TabHead, Num } from "../components/ui";
+import { Card, Empty, Explain, Seg, Skeleton, Stat, TabHead, Num } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { Bars } from "../components/charts";
 import { bytes, fmt, vis } from "../lib/color";
+import { AnimatedNumber } from "../lib/motion";
 
 const Cache3D = lazy(() => import("../three/Cache3D"));
 
@@ -47,12 +48,22 @@ export function Cache() {
 
   return (
     <>
-      <TabHead title="KV cache" info="kv_cache" sub="Inspect and directly edit the stored keys and values the model uses as its working memory." />
+      <TabHead
+        title="KV cache"
+        info="kv_cache"
+        sub="Inspect and directly edit the stored keys and values the model uses as its working memory."
+        analogy="The model’s short-term memory of everything it has read so far, so it never has to re-read earlier words."
+      />
       <Card title="Cache state" info="cache_slot">
         <div className="grid3">
-          <Stat label="slots" info="cache_slot" value={c.slots} sub={`${c.ghost} ghost · ${c.stale} stale · ${c.edited} edited`} />
+          <Stat label="slots" info="cache_slot" value={<AnimatedNumber value={c.slots} format={(v) => Math.round(v).toLocaleString()} />} sub={`${c.ghost} ghost · ${c.stale} stale · ${c.edited} edited`} />
           <Stat label="memory" value={bytes(c.bytes)} sub="fp32, 30 layers × 3 KV heads × 64 × 2" />
-          <Stat label="tokens reused / computed" info="decode" value={`${c.hits.toLocaleString()} / ${c.misses.toLocaleString()}`} sub="since the server started" />
+          <Stat
+            label="tokens reused / computed"
+            info="decode"
+            value={<><AnimatedNumber value={c.hits} format={(v) => Math.round(v).toLocaleString()} /> / <AnimatedNumber value={c.misses} format={(v) => Math.round(v).toLocaleString()} /></>}
+            sub="since the server started"
+          />
         </div>
         <div className="row">
           <span className="label-row"><span className="label">When the context changes</span><Info term="cache_policy" /></span>
@@ -73,14 +84,14 @@ export function Cache() {
       </Card>
 
       {!data?.slots?.length ? (
-        <Empty>{loading ? "loading…" : "The cache is empty. Press Generate or 'Process pending tokens' to fill it."}</Empty>
+        <Empty>{loading ? <Skeleton kind="heatmap" /> : "The cache is empty. Press Generate or 'Process pending tokens' to fill it."}</Empty>
       ) : (
         <>
           <Card title="The cache in 3D" hint={`${S} slots × ${L} layers × ${Hkv} KV heads, sized and coloured by vector length`}
             actions={<Seg value={which} onChange={setWhich} label="Show" options={[{ v: "k", l: "keys" }, { v: "v", l: "values" }]} />}>
             <div className="three-wrap" style={{ height: 420 }}>
               {norms && (
-                <Suspense fallback={<div className="faint" style={{ padding: 20 }}>loading 3D…</div>}>
+                <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
                   <Cache3D norms={norms.data} L={L} Hkv={Hkv} S={S} flags={flags} sel={sel} theme={theme} onPick={(slot, layer, head) => setSel({ slot, layer, head })} />
                 </Suspense>
               )}

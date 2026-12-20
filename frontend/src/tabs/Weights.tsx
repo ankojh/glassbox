@@ -97,7 +97,7 @@ function Window({ name, r0, c0, onSet }: { name: string; r0: number; c0: number;
   const [v, setV] = useState("0");
   const { act } = useLab();
   const a = decode(data?.data);
-  if (!a) return <Loading on />;
+  if (!a) return <Loading on kind="heatmap" />;
   return (
     <div className="col">
       <span className="label">Zoom: rows {r0}–{r0 + a.shape[0] - 1}, columns {c0}–{c0 + a.shape[1] - 1}. Click a cell to edit that single number.</span>
@@ -133,7 +133,12 @@ export function Weights() {
   const st = stats.data;
   return (
     <>
-      <TabHead title="Weights" info="weights" sub="Browse, visualize, and edit any of the model's 134.5 million learned parameter numbers." />
+      <TabHead
+        title="Weights"
+        info="weights"
+        sub="Browse, visualize, and edit any of the model's 134.5 million learned parameter numbers."
+        analogy="Like the model’s long-term memory — millions of tuned dials frozen after pre-training."
+      />
       <div className="grid2" style={{ gridTemplateColumns: "minmax(260px, 340px) minmax(0, 1fr)" }}>
         <Card title="Tensors" info="tensor" hint={`${tensors.length} total`}>
           <select className="input" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group">
@@ -182,7 +187,7 @@ export function Weights() {
                     onClick={(r, c) => setZoom([Math.max(0, r * view.data.block[0] - 8), Math.max(0, c * view.data.block[1] - 8)])} />
                 </div>
               </div>
-            ) : <Loading on={view.loading} />}
+            ) : <Loading on={view.loading} kind="heatmap" />}
             {zoom && <Window name={name} r0={zoom[0]} c0={zoom[1]} onSet={() => setBump(bump + 1)} />}
             {st && <><span className="label-row"><span className="label">Distribution of values (square-root height)</span><Info term="histogram" /></span><Histogram counts={st.hist} lo={st.hist_lo} hi={st.hist_hi} /></>}
           </Card>
@@ -202,7 +207,7 @@ export function Weights() {
 
 function SvdView({ name }: { name: string }) {
   const { data, loading, error } = useApi<any>("/weights/svd", { name });
-  if (loading && !data) return <Loading on />;
+  if (loading && !data) return <Loading on kind="line" />;
   if (error) return <ErrorBox error={error} />;
   if (!data || data.error) return <span className="faint">{data?.error ?? "—"}</span>;
   return (

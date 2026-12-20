@@ -6,6 +6,7 @@ import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { ProbBars, TokenHeat } from "../components/charts";
 import { fmt, pct, vis } from "../lib/color";
+import { AnimatedNumber } from "../lib/motion";
 
 function Compare() {
   const { state } = useLab();
@@ -25,7 +26,10 @@ function Compare() {
       </div>
       {d && (
         <>
-          <p className="small">Difference between the two next-token distributions (KL divergence <Info term="kl_divergence" />): <b className="num">{fmt(d.kl, 3)}</b> nats. 0 means identical.</p>
+          <p className="small">
+            Difference between the two next-token distributions (KL divergence <Info term="kl_divergence" />):{" "}
+            <b className="num"><AnimatedNumber value={d.kl} format={(v) => fmt(v, 3)} /></b> nats. 0 means identical.
+          </p>
           <div className="grid2" style={{ gap: 14 }}>
             <div className="col"><span className="label">With edits: next token</span><ProbBars rows={d.with.slice(0, 8)} max={1} /></div>
             <div className="col"><span className="label">Without: next token</span><ProbBars rows={d.without.slice(0, 8)} max={1} /></div>
@@ -37,7 +41,15 @@ function Compare() {
           <span className="label">Tokens whose probability moved the most</span>
           <table className="t">
             <thead><tr><th>token</th><th style={{ textAlign: "right" }}>with</th><th style={{ textAlign: "right" }}>without</th></tr></thead>
-            <tbody>{d.movers.map((m: any) => <tr key={m.id}><td><span className="chip-tok">{vis(m.text)}</span></td><td className="num" style={{ textAlign: "right" }}>{pct(m.with, 2)}</td><td className="num" style={{ textAlign: "right" }}>{pct(m.without, 2)}</td></tr>)}</tbody>
+            <tbody>
+              {d.movers.map((m: any) => (
+                <tr key={m.id}>
+                  <td><span className="chip-tok">{vis(m.text)}</span></td>
+                  <td className="num" style={{ textAlign: "right" }}><AnimatedNumber value={m.with} format={(v) => pct(v, 2)} /></td>
+                  <td className="num" style={{ textAlign: "right" }}><AnimatedNumber value={m.without} format={(v) => pct(v, 2)} /></td>
+                </tr>
+              ))}
+            </tbody>
           </table>
         </>
       )}
@@ -126,7 +138,11 @@ function Patching() {
 export function Experiments() {
   return (
     <>
-      <TabHead title="Experiments" sub="Run controlled tests to compare edits, patch activations, and measure which input tokens mattered." />
+      <TabHead
+        title="Experiments"
+        sub="Run controlled tests to compare edits, patch activations, and measure which input tokens mattered."
+        analogy="Like A/B testing inside the model’s brain — changing one piece at a time to see what actually caused the output."
+      />
       <Compare />
       <Patching />
       <Attribution />

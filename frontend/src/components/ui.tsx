@@ -2,7 +2,19 @@ import React, { useEffect, useRef, useState } from "react";
 import { gradientCss, RampName } from "../lib/color";
 import { Info } from "./Info";
 
-export function TabHead({ title, sub, info, children }: { title: string; sub: React.ReactNode; info?: string; children?: React.ReactNode }) {
+export function TabHead({
+  title,
+  sub,
+  analogy,
+  info,
+  children,
+}: {
+  title: string;
+  sub: React.ReactNode;
+  analogy?: React.ReactNode;
+  info?: string;
+  children?: React.ReactNode;
+}) {
   return (
     <div className="tab-head">
       <div className="row">
@@ -14,13 +26,30 @@ export function TabHead({ title, sub, info, children }: { title: string; sub: Re
         {children}
       </div>
       <p className="sub">{sub}</p>
+      {analogy && <p className="tab-analogy"><i>{analogy}</i></p>}
     </div>
   );
 }
 
-export function Card({ title, hint, info, actions, children, style }: { title?: React.ReactNode; hint?: React.ReactNode; info?: string; actions?: React.ReactNode; children: React.ReactNode; style?: React.CSSProperties }) {
+export function Card({
+  title,
+  hint,
+  info,
+  actions,
+  children,
+  style,
+  interactive,
+}: {
+  title?: React.ReactNode;
+  hint?: React.ReactNode;
+  info?: string;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+  style?: React.CSSProperties;
+  interactive?: boolean;
+}) {
   return (
-    <section className="card" style={style}>
+    <section className={`card${interactive ? " interactive" : ""}`} style={style}>
       {(title || actions) && (
         <div className="card-head">
           <h3>
@@ -135,6 +164,31 @@ export function Check({ label, checked, onChange, info }: { label: React.ReactNo
   );
 }
 
+/** Accessible toggle switch (thumb slides over 150ms). Used for enabling/disabling edits. */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label ?? (checked ? "Disable" : "Enable")}
+      disabled={disabled}
+      className={`switch${checked ? " on" : ""}`}
+      onClick={() => !disabled && onChange(!checked)}
+    />
+  );
+}
+
 export function Field({ label, info, children }: { label: string; info?: string; children: React.ReactNode }) {
   return (
     <div className="field">
@@ -161,12 +215,77 @@ export function Empty({ children }: { children: React.ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
-export function Loading({ on, label }: { on: boolean; label?: string }) {
-  if (!on) return null;
+export type SkeletonKind = "bars" | "heatmap" | "three" | "line" | "inline";
+
+/** Shimmer skeleton shaped like the content being loaded. Never mounted when idle. */
+export function Skeleton({ kind = "bars", rows = 4, height }: { kind?: SkeletonKind; rows?: number; height?: number }) {
+  if (kind === "inline") {
+    return <span className="skel skel-inline" aria-hidden="true" />;
+  }
+  if (kind === "heatmap") {
+    return <div className="skel skel-block" style={{ height: height ?? 220 }} aria-hidden="true" />;
+  }
+  if (kind === "three") {
+    return <div className="skel skel-block" style={{ height: height ?? 360 }} aria-hidden="true" />;
+  }
+  if (kind === "line") {
+    return <div className="skel skel-line" style={{ height: height ?? 16 }} aria-hidden="true" />;
+  }
   return (
-    <span className="row faint">
-      <span className="spinner" /> {label ?? "computing on the Mac Mini…"}
-    </span>
+    <div className="skel-bars" aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="skel-bar-row">
+          <span className="skel skel-lbl" />
+          <span className="skel skel-track" />
+          <span className="skel skel-val" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Loading placeholder using content-shaped Skeleton blocks.
+ * Shows a small caption only if loading lasts longer than 2 seconds (or immediately when inline).
+ */
+export function Loading({
+  on,
+  label,
+  kind = "inline",
+  rows,
+}: {
+  on: boolean;
+  label?: string;
+  kind?: SkeletonKind;
+  rows?: number;
+}) {
+  const [showCaption, setShowCaption] = useState(false);
+
+  useEffect(() => {
+    if (!on) {
+      setShowCaption(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowCaption(true), 2000);
+    return () => window.clearTimeout(timer);
+  }, [on]);
+
+  if (!on) return null;
+
+  if (kind === "inline") {
+    return (
+      <span className="row faint" role="status" aria-live="polite">
+        <Skeleton kind="inline" />
+        {showCaption && <span>{label ?? "still working…"}</span>}
+      </span>
+    );
+  }
+
+  return (
+    <div className="col" style={{ gap: 6 }} role="status" aria-live="polite">
+      <Skeleton kind={kind} rows={rows} />
+      {showCaption && <span className="faint">{label ?? "still working…"}</span>}
+    </div>
   );
 }
 

@@ -11,7 +11,11 @@ export function Learn() {
   const hit = (c: (typeof CONCEPTS)[0]) => !ql || (c.title + c.body).toLowerCase().includes(ql);
   return (
     <>
-      <TabHead title="Learn" sub={`${CONCEPTS.length} concepts in the order a token meets them, each linking straight to where you can try it.`}>
+      <TabHead
+        title="Learn"
+        sub={`${CONCEPTS.length} concepts in the order a token meets them, each linking straight to where you can try it.`}
+        analogy="A field guide to every mechanism inside the box, in the order a word meets it."
+      >
         <input className="input" placeholder="search concepts" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search concepts" />
       </TabHead>
       <div className="grid2">

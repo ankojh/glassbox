@@ -1,8 +1,66 @@
-import React, { useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWidth, Tooltip } from "./Heatmap";
 import { css, fmt, heatStyle, pct, vis } from "../lib/color";
+import { AnimatedNumber, useFlipList, useReducedMotion } from "../lib/motion";
 
 type Series = { name: string; values: (number | null)[]; color?: string; dashed?: boolean };
+
+function AnimatedLinePath({
+  d,
+  color,
+  dashed,
+  animateFirst,
+}: {
+  d: string;
+  color: string;
+  dashed?: boolean;
+  animateFirst: boolean;
+}) {
+  const pathRef = useRef<SVGPathElement>(null);
+  const hasAnimated = useRef(false);
+  const reduced = useReducedMotion();
+
+  useLayoutEffect(() => {
+    const el = pathRef.current;
+    if (!el || hasAnimated.current || !d || dashed || !animateFirst || reduced) {
+      if (d) hasAnimated.current = true;
+      return;
+    }
+    let len = 0;
+    try {
+      len = el.getTotalLength();
+    } catch {
+      len = 0;
+    }
+    hasAnimated.current = true;
+    if (!len || len < 2) return;
+    el.style.strokeDasharray = `${len}`;
+    el.style.setProperty("--len", `${len}`);
+    el.classList.add("line-draw-in");
+    const timer = window.setTimeout(() => {
+      el.classList.remove("line-draw-in");
+      el.style.strokeDasharray = "";
+      el.style.removeProperty("--len");
+    }, 540);
+    return () => {
+      window.clearTimeout(timer);
+      el.classList.remove("line-draw-in");
+      el.style.strokeDasharray = "";
+      el.style.removeProperty("--len");
+    };
+  }, [d, dashed, animateFirst, reduced]);
+
+  return (
+    <path
+      ref={pathRef}
+      d={d}
+      fill="none"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeDasharray={dashed ? "4 3" : undefined}
+    />
+  );
+}
 
 export function LineChart({
   series, height = 180, xLabels, yLabel, log, onClickX, selX, yFormat, markers,
@@ -12,6 +70,14 @@ export function LineChart({
 }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      mountedRef.current = false;
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, []);
+
   const n = Math.max(...series.map((s) => s.values.length), 1);
   const all = series.flatMap((s) => s.values.filter((v): v is number => v !== null && isFinite(v)));
   const tr = (v: number) => (log ? Math.log10(Math.max(v, 1e-9)) : v);
@@ -52,10 +118,11 @@ export function LineChart({
             if (v === null || !isFinite(v)) return;
             d += `${d ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
           });
+          const color = s.color ?? colors[si % colors.length];
           return (
             <g key={s.name}>
-              <path d={d} fill="none" stroke={s.color ?? colors[si % colors.length]} strokeWidth={1.8} strokeDasharray={s.dashed ? "4 3" : undefined} />
-              {markers && s.values.map((v, i) => v !== null && isFinite(v) && <circle key={i} cx={x(i)} cy={y(v)} r={2.2} fill={s.color ?? colors[si % colors.length]} />)}
+              <AnimatedLinePath d={d} color={color} dashed={s.dashed} animateFirst={mountedRef.current} />
+              {markers && s.values.map((v, i) => v !== null && isFinite(v) && <circle key={i} cx={x(i)} cy={y(v)} r={2.2} fill={color} />)}
             </g>
           );
         })}
@@ -92,15 +159,32 @@ export function ProbBars({
   rows: { id: number; text: string; p: number }[]; chosen?: number; max?: number; onPick?: (id: number) => void; valueFmt?: (v: number) => string;
 }) {
   const m = max ?? Math.max(...rows.map((r) => Math.abs(r.p)), 1e-9);
+  const orderKey = rows.map((r) => r.id).join(",");
+  const listRef = useFlipList(orderKey, 220);
+  const formatVal = valueFmt ?? ((v: number) => pct(v));
   return (
-    <div className="col" style={{ gap: 3 }}>
-      {rows.map((r) => (
-        <div key={r.id} className={`probrow ${r.id === chosen ? "chosen" : ""}`} title={`#${r.id}`}>
-          <span className="lbl">{onPick ? <button className="btn ghost sm" style={{ padding: "0 4px", fontFamily: "var(--mono)" }} onClick={() => onPick(r.id)}>{vis(r.text)}</button> : vis(r.text)}</span>
-          <span className="track"><span className="fill" style={{ display: "block", width: `${(Math.abs(r.p) / m) * 100}%`, background: r.p < 0 ? "#d97706" : undefined }} /></span>
-          <span className="v">{valueFmt ? valueFmt(r.p) : pct(r.p)}</span>
-        </div>
-      ))}
+    <div ref={listRef} className="col" style={{ gap: 3 }}>
+      {rows.map((r) => {
+        const ratio = Math.max(0, Math.min(1, Math.abs(r.p) / m));
+        return (
+          <div key={r.id} data-flip-key={String(r.id)} className={`probrow ${r.id === chosen ? "chosen" : ""}`} title={`#${r.id}`}>
+            <span className="lbl">{onPick ? <button className="btn ghost sm" style={{ padding: "0 4px", fontFamily: "var(--mono)" }} onClick={() => onPick(r.id)}>{vis(r.text)}</button> : vis(r.text)}</span>
+            <span className="track">
+              <span
+                className="fill"
+                style={{
+                  display: "block",
+                  transform: `scaleX(${ratio})`,
+                  background: r.p < 0 ? "#d97706" : undefined,
+                }}
+              />
+            </span>
+            <span className="v">
+              <AnimatedNumber value={r.p} format={formatVal} />
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }

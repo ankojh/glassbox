@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "reac
 import { createPortal } from "react-dom";
 import { GLOSSARY } from "../glossary";
 import { useLab } from "../store";
+import { useReducedMotion } from "../lib/motion";
 
 // Singleton coordination: only one info popover is open at a time.
 let activeCloser: (() => void) | null = null;
@@ -16,15 +17,24 @@ function releaseActive(closeFn: () => void) {
 export function Info({ term }: { term: string }) {
   const entry = GLOSSARY[term];
   const popId = useId();
+  const reduced = useReducedMotion();
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const learnBtnRef = useRef<HTMLButtonElement>(null);
   const openedByKeyRef = useRef(false);
   const hoverTimer = useRef<number | null>(null);
   const leaveTimer = useRef<number | null>(null);
+  const closeTimer = useRef<number | null>(null);
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; ready: boolean }>({ top: -9999, left: -9999, ready: false });
+  const [pos, setPos] = useState<{ top: number; left: number; ox: number; oy: number; ready: boolean }>({
+    top: -9999,
+    left: -9999,
+    ox: 12,
+    oy: 0,
+    ready: false,
+  });
 
   useEffect(() => {
     if (!entry && import.meta.env.DEV) {
@@ -41,27 +51,41 @@ export function Info({ term }: { term: string }) {
       window.clearTimeout(leaveTimer.current);
       leaveTimer.current = null;
     }
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
   };
 
-  const closeRef = useRef<() => void>(() => {});
-  closeRef.current = () => {
+  const closeRef = useRef<(immediate?: boolean) => void>(() => {});
+  closeRef.current = (immediate = false) => {
     clearTimers();
     openedByKeyRef.current = false;
-    setOpen(false);
     setPinned(false);
     releaseActive(closeStable);
+    if (immediate || reduced || !open) {
+      setClosing(false);
+      setOpen(false);
+      return;
+    }
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null;
+      setClosing(false);
+      setOpen(false);
+    }, 100);
   };
-  const closeStable = useRef(() => closeRef.current()).current;
+  const closeStable = useRef(() => closeRef.current(false)).current;
 
   useEffect(() => () => {
     clearTimers();
     releaseActive(closeStable);
   }, [closeStable]);
 
-  // Reposition popover so it stays within viewport and flips above/left as needed.
+  // Reposition popover so it stays within viewport and anchors transform-origin to the icon.
   useLayoutEffect(() => {
     if (!open) {
-      setPos({ top: -9999, left: -9999, ready: false });
+      setPos({ top: -9999, left: -9999, ox: 12, oy: 0, ready: false });
       return;
     }
     const update = () => {
@@ -88,7 +112,10 @@ export function Info({ term }: { term: string }) {
       }
       if (left < pad) left = pad;
 
-      setPos({ top, left, ready: true });
+      const ox = Math.max(0, Math.min(pr.width, r.left + r.width / 2 - left));
+      const oy = Math.max(0, Math.min(pr.height, r.top + r.height / 2 - top));
+
+      setPos({ top, left, ox, oy, ready: true });
     };
     update();
     window.addEventListener("resize", update);
@@ -101,14 +128,14 @@ export function Info({ term }: { term: string }) {
 
   // When opened via keyboard, move focus into the popover (preferring the "Learn more" link).
   useEffect(() => {
-    if (!open || !pos.ready || !openedByKeyRef.current) return;
+    if (!open || closing || !pos.ready || !openedByKeyRef.current) return;
     openedByKeyRef.current = false;
     if (learnBtnRef.current) {
       learnBtnRef.current.focus();
     } else {
       popRef.current?.focus();
     }
-  }, [open, pos.ready]);
+  }, [open, closing, pos.ready]);
 
   // Escape & outside click handlers
   useEffect(() => {
@@ -138,6 +165,8 @@ export function Info({ term }: { term: string }) {
   if (!entry) return null;
 
   const openPreview = () => {
+    clearTimers();
+    setClosing(false);
     claimActive(closeStable);
     setOpen(true);
   };
@@ -146,10 +175,11 @@ export function Info({ term }: { term: string }) {
     e.preventDefault();
     e.stopPropagation();
     clearTimers();
-    if (open && pinned) {
+    if (open && !closing && pinned) {
       closeStable();
     } else {
       openedByKeyRef.current = e.detail === 0;
+      setClosing(false);
       claimActive(closeStable);
       setOpen(true);
       setPinned(true);
@@ -160,6 +190,11 @@ export function Info({ term }: { term: string }) {
     if (leaveTimer.current !== null) {
       window.clearTimeout(leaveTimer.current);
       leaveTimer.current = null;
+    }
+    if (closing) {
+      clearTimers();
+      setClosing(false);
+      return;
     }
     if (!open) {
       hoverTimer.current = window.setTimeout(() => {
@@ -174,7 +209,7 @@ export function Info({ term }: { term: string }) {
       window.clearTimeout(hoverTimer.current);
       hoverTimer.current = null;
     }
-    if (!pinned && open) {
+    if (!pinned && open && !closing) {
       leaveTimer.current = window.setTimeout(() => {
         leaveTimer.current = null;
         closeStable();
@@ -186,30 +221,32 @@ export function Info({ term }: { term: string }) {
     e.preventDefault();
     e.stopPropagation();
     const id = entry.learn;
-    closeStable();
+    closeRef.current(true);
     if (!id) return;
     useLab.getState().setTab("learn");
     window.setTimeout(() => {
       const el = document.getElementById(`concept-${id}`);
       if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
         el.classList.add("concept-flash");
         window.setTimeout(() => el.classList.remove("concept-flash"), 1400);
       }
     }, 80);
   };
 
+  const isShown = open && !closing;
+
   return (
     <>
       <button
         ref={btnRef}
         type="button"
-        className={`info-btn${open ? " open" : ""}`}
+        className={`info-btn${isShown ? " open" : ""}`}
         aria-label={`What is ${entry.title}?`}
-        aria-expanded={open}
+        aria-expanded={isShown}
         aria-haspopup="dialog"
-        aria-controls={open ? popId : undefined}
-        aria-describedby={open ? popId : undefined}
+        aria-controls={isShown ? popId : undefined}
+        aria-describedby={isShown ? popId : undefined}
         onClick={onBtnClick}
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
@@ -222,10 +259,15 @@ export function Info({ term }: { term: string }) {
             id={popId}
             ref={popRef}
             tabIndex={-1}
-            className="info-popover"
+            className={`info-popover${pos.ready ? (closing ? " closing" : " ready") : ""}`}
             role="dialog"
             aria-label={entry.title}
-            style={{ top: pos.top, left: pos.left, visibility: pos.ready ? "visible" : "hidden" }}
+            style={{
+              top: pos.top,
+              left: pos.left,
+              transformOrigin: `${pos.ox}px ${pos.oy}px`,
+              visibility: pos.ready ? "visible" : "hidden",
+            }}
             onMouseEnter={onEnter}
             onMouseLeave={onLeave}
           >

@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { generate } from "../gen";
 import { useLab, Token, Intervention, layerName } from "../store";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
-import { Seg } from "../components/ui";
+import { Seg, Skeleton, Switch } from "../components/ui";
 import { Info } from "../components/Info";
+import { useReducedMotion } from "../lib/motion";
 
 export function tokDisplay(t: string) {
   return t.replace(/\n/g, "↵") || "∅";
@@ -39,7 +40,7 @@ export function TokenPicker({ onPick, placeholder }: { onPick: (id: number) => v
   );
 }
 
-function Compose() {
+function Compose({ onCollapse }: { onCollapse?: () => void }) {
   const state = useLab((s) => s.state)!;
   const act = useLab((s) => s.act);
   const [c, setC] = useState(state.compose);
@@ -50,7 +51,20 @@ function Compose() {
     <div className="side-section">
       <h4>
         <span className="title-with-info">Prompt <Info term="prompt" /></span>
-        <button className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? "hide" : "show"}</button>
+        <span className="row" style={{ gap: 4 }}>
+          <button type="button" className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? "hide" : "show"}</button>
+          {onCollapse && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              aria-label="Collapse context panel"
+              title="Collapse context panel"
+              onClick={onCollapse}
+            >
+              «
+            </button>
+          )}
+        </span>
       </h4>
       {open && (
         <>
@@ -77,14 +91,14 @@ function Compose() {
                     </select>
                     {i === 0 && <Info term="role" />}
                     <span className="spacer" />
-                    <button className="btn ghost sm" onClick={() => setC({ ...c, messages: c.messages.filter((_, j) => j !== i) })}>remove</button>
+                    <button type="button" className="btn ghost sm" onClick={() => setC({ ...c, messages: c.messages.filter((_, j) => j !== i) })}>remove</button>
                   </div>
                   <textarea className="input" rows={2} value={m.content} aria-label={`${m.role} message`}
                     onChange={(e) => setC({ ...c, messages: c.messages.map((x, j) => (j === i ? { ...x, content: e.target.value } : x)) })} />
                 </div>
               ))}
               <div className="row">
-                <button className="btn sm" onClick={() => setC({ ...c, messages: [...c.messages, { role: c.messages.at(-1)?.role === "user" ? "assistant" : "user", content: "" }] })}>+ message</button>
+                <button type="button" className="btn sm" onClick={() => setC({ ...c, messages: [...c.messages, { role: c.messages.at(-1)?.role === "user" ? "assistant" : "user", content: "" }] })}>+ message</button>
                 <span className="faint">An assistant message here is a fake reply the model will treat as its own.</span>
               </div>
             </div>
@@ -92,8 +106,8 @@ function Compose() {
             <textarea className="input" rows={4} value={c.raw} onChange={(e) => setC({ ...c, raw: e.target.value })} aria-label="Raw prompt" />
           )}
           <div className="row">
-            <button className="btn primary" disabled={!dirty} onClick={() => act("/compose", c)}>Apply prompt</button>
-            {dirty && <button className="btn ghost" onClick={() => setC(state.compose)}>discard</button>}
+            <button type="button" className="btn primary" disabled={!dirty} onClick={() => act("/compose", c)}>Apply prompt</button>
+            {dirty && <button type="button" className="btn ghost" onClick={() => setC(state.compose)}>discard</button>}
             <span className="faint">Unchanged leading tokens keep their cache (prefix reuse).</span>
           </div>
         </>
@@ -119,7 +133,34 @@ function TokenStrip() {
   const selHead = useLab((s) => s.selHead);
   const rev = useLab((s) => s.rev);
   const generating = useLab((s) => s.generating);
+  const reduced = useReducedMotion();
   const [attn, setAttn] = useState<number[] | null>(null);
+  const [freshUid, setFreshUid] = useState<number | null>(null);
+  const prevLenRef = useRef<number>(state.tokens.length);
+  const prevLastUidRef = useRef<number | null>(state.tokens.at(-1)?.uid ?? null);
+  const freshTimer = useRef<number | null>(null);
+
+  // Pop + glow ONLY the newest generated token when appended, then clear so nothing animates at rest.
+  useEffect(() => {
+    const toks = state.tokens;
+    const last = toks.at(-1);
+    const grew = toks.length > prevLenRef.current && last && last.src === "gen" && last.uid !== prevLastUidRef.current;
+    prevLenRef.current = toks.length;
+    prevLastUidRef.current = last?.uid ?? null;
+    if (grew && !reduced) {
+      setFreshUid(last.uid);
+      if (freshTimer.current !== null) window.clearTimeout(freshTimer.current);
+      freshTimer.current = window.setTimeout(() => {
+        freshTimer.current = null;
+        setFreshUid(null);
+      }, 1450);
+    }
+  }, [state.tokens, reduced]);
+
+  useEffect(() => () => {
+    if (freshTimer.current !== null) window.clearTimeout(freshTimer.current);
+  }, []);
+
   useEffect(() => {
     if (colorBy !== "attention" || selPos === null || generating) return;
     api.get("/attention", { slot: selLayer, head: selHead }).then((d) => {
@@ -156,7 +197,17 @@ function TokenStrip() {
       <div className="tokens" style={{ maxHeight: 340, overflowY: "auto", padding: 2 }}>
         {state.tokens.map((t) => {
           const special = t.piece.startsWith("<|") || t.piece.startsWith("<");
-          const cls = ["tk", selPos === t.i ? "sel" : "", t.src === "gen" ? "gen" : "", t.hidden ? "hidden" : "", t.stale ? "stale" : "", !t.cached ? "uncached" : "", special && t.text.startsWith("<") ? "special" : ""].join(" ");
+          const isNew = freshUid === t.uid;
+          const cls = [
+            "tk",
+            selPos === t.i ? "sel" : "",
+            t.src === "gen" ? "gen" : "",
+            t.hidden ? "hidden" : "",
+            t.stale ? "stale" : "",
+            !t.cached ? "uncached" : "",
+            special && t.text.startsWith("<") ? "special" : "",
+            isNew ? "tok-arrive" : "",
+          ].filter(Boolean).join(" ");
           return (
             <React.Fragment key={t.uid}>
               <span className={cls} style={colorFor(t, colorBy, attn)} onClick={() => set({ selPos: t.i })}
@@ -190,16 +241,16 @@ function GenerateControls() {
   return (
     <div className="side-section">
       <div className="row">
-        <button className="btn primary" disabled={generating} onClick={() => run(n)}>Generate</button>
+        <button type="button" className="btn primary" disabled={generating} onClick={() => run(n)}>Generate</button>
         <Info term="generate" />
         <input className="input num" type="number" min={1} max={512} value={n} onChange={(e) => setN(parseInt(e.target.value) || 1)} aria-label="Tokens to generate" style={{ width: 64 }} />
         <span className="faint">tokens</span>
-        <button className="btn" disabled={generating} onClick={() => run(1)} title="Generate exactly one token">Step</button>
+        <button type="button" className="btn" disabled={generating} onClick={() => run(1)} title="Generate exactly one token">Step</button>
         <Info term="step" />
-        <button className="btn" disabled={!generating} onClick={() => api.post("/stop")}>Stop</button>
+        <button type="button" className="btn" disabled={!generating} onClick={() => api.post("/stop")}>Stop</button>
       </div>
       <div className="row faint">
-        {generating ? <><span className="spinner" /> generating on the Mac Mini…</> : speed || "Step adds one token so you can inspect every tab in between."}
+        {generating ? <><Skeleton kind="inline" /> generating…</> : speed || "Step adds one token so you can inspect every tab in between."}
       </div>
       {state.compose.mode === "chat" && (
         <div className="row" style={{ flexWrap: "nowrap" }}>
@@ -244,13 +295,13 @@ function SelectedToken() {
         {t.hidden && <span className="pill danger">hidden from attention</span>}
       </div>
       <div className="row" style={{ gap: 6 }}>
-        <button className="btn sm" onClick={() => setReplacing(!replacing)}>Replace…</button>
-        <button className="btn sm" onClick={() => act("/context", { op: "hide", indices: [t.i], hidden: !t.hidden })}>{t.hidden ? "Unhide" : "Hide"}</button>
+        <button type="button" className="btn sm" onClick={() => setReplacing(!replacing)}>Replace…</button>
+        <button type="button" className="btn sm" onClick={() => act("/context", { op: "hide", indices: [t.i], hidden: !t.hidden })}>{t.hidden ? "Unhide" : "Hide"}</button>
         <Info term="hide_token" />
-        <button className="btn sm" onClick={() => act("/context", { op: "delete", start: t.i })}>Delete</button>
-        <button className="btn sm" onClick={() => act("/branch/fork", { at: t.i })} title="New branch containing everything before this token">Fork before</button>
+        <button type="button" className="btn sm" onClick={() => act("/context", { op: "delete", start: t.i })}>Delete</button>
+        <button type="button" className="btn sm" onClick={() => act("/branch/fork", { at: t.i })} title="New branch containing everything before this token">Fork before</button>
         <Info term="fork" />
-        <button className="btn sm" onClick={() => act("/context", { op: "truncate", at: t.i + 1 })}>Cut after</button>
+        <button type="button" className="btn sm" onClick={() => act("/context", { op: "truncate", at: t.i + 1 })}>Cut after</button>
       </div>
       {replacing && <TokenPicker onPick={(id) => { act("/context", { op: "replace", index: t.i, id }); setReplacing(false); }} placeholder="replace with… (word or #id)" />}
       <div className="row" style={{ flexWrap: "nowrap" }}>
@@ -287,36 +338,67 @@ function ActiveEdits() {
   const state = useLab((s) => s.state)!;
   const act = useLab((s) => s.act);
   const setTab = useLab((s) => s.setTab);
+  const reduced = useReducedMotion();
+  const [leaving, setLeaving] = useState<Record<number, boolean>>({});
   const knobDiff = Object.keys(state.knobs).filter((k) => JSON.stringify(state.knobs[k]) !== JSON.stringify(state.default_knobs[k]));
   const c = state.cache;
   const total = state.interventions.length + knobDiff.length + state.modified_weights.length;
+
+  const removeIntervention = (id: number) => {
+    if (reduced) {
+      api.del(`/interventions/${id}`).then((s) => useLab.getState().setState(s));
+      return;
+    }
+    setLeaving((prev) => ({ ...prev, [id]: true }));
+    window.setTimeout(() => {
+      api.del(`/interventions/${id}`).then((s) => {
+        setLeaving((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        useLab.getState().setState(s);
+      });
+    }, 180);
+  };
+
   return (
     <div className="side-section">
       <h4>
         <span>Active edits {total ? `(${total})` : ""}</span>
-        {total > 0 && <button className="btn sm" onClick={() => setTab("experiments")}>Compare with / without</button>}
+        {total > 0 && <button type="button" className="btn sm" onClick={() => setTab("experiments")}>Compare with / without</button>}
       </h4>
       {total === 0 && <span className="faint">Nothing changed yet: the model is running exactly as trained. Ablations, steering, weight edits and knob changes all show up here, each with its own switch.</span>}
       {state.interventions.map((iv) => (
-        <div key={iv.id} className={`edit-chip ${iv.enabled ? "" : "off"}`}>
-          <input type="checkbox" checked={iv.enabled} aria-label="Enable" onChange={(e) => act(`/interventions/${iv.id}`, { enabled: e.target.checked })} />
-          <span className="edit-kind">{iv.type.replace("_", " ")}</span>
-          <span className="edit-label" title={ivLabel(iv, state)}>{ivLabel(iv, state)}</span>
-          <button className="btn ghost sm" aria-label="Remove" onClick={() => api.del(`/interventions/${iv.id}`).then((s) => useLab.getState().setState(s))}>✕</button>
+        <div key={iv.id} className={`edit-chip-wrap${leaving[iv.id] ? " leaving" : ""}`}>
+          <div className={`edit-chip${iv.enabled ? "" : " off"}`}>
+            <Switch
+              checked={iv.enabled}
+              label={`Toggle ${ivLabel(iv, state)}`}
+              onChange={(checked) => act(`/interventions/${iv.id}`, { enabled: checked })}
+            />
+            <span className="edit-kind">{iv.type.replace("_", " ")}</span>
+            <span className="edit-label" title={ivLabel(iv, state)}>{ivLabel(iv, state)}</span>
+            <button type="button" className="btn ghost sm" aria-label="Remove" onClick={() => removeIntervention(iv.id)}>✕</button>
+          </div>
         </div>
       ))}
       {knobDiff.length > 0 && (
-        <div className="edit-chip">
-          <span className="edit-kind">knobs</span>
-          <span className="edit-label">{knobDiff.map((k) => `${k}=${JSON.stringify(state.knobs[k]).slice(0, 24)}`).join(", ")}</span>
-          <button className="btn ghost sm" onClick={() => act("/knobs/reset")}>reset</button>
+        <div className="edit-chip-wrap">
+          <div className="edit-chip">
+            <span className="edit-kind">knobs</span>
+            <span className="edit-label">{knobDiff.map((k) => `${k}=${JSON.stringify(state.knobs[k]).slice(0, 24)}`).join(", ")}</span>
+            <button type="button" className="btn ghost sm" onClick={() => act("/knobs/reset")}>reset</button>
+          </div>
         </div>
       )}
       {state.modified_weights.length > 0 && (
-        <div className="edit-chip">
-          <span className="edit-kind">weights</span>
-          <span className="edit-label">{state.modified_weights.length} tensor(s) modified</span>
-          <button className="btn ghost sm" onClick={() => act("/weights/edit", { op: "reset_all" })}>reset</button>
+        <div className="edit-chip-wrap">
+          <div className="edit-chip">
+            <span className="edit-kind">weights</span>
+            <span className="edit-label">{state.modified_weights.length} tensor(s) modified</span>
+            <button type="button" className="btn ghost sm" onClick={() => act("/weights/edit", { op: "reset_all" })}>reset</button>
+          </div>
         </div>
       )}
       {(c.ghost > 0 || c.stale > 0 || c.edited > 0 || c.disabled > 0) && (
@@ -328,7 +410,7 @@ function ActiveEdits() {
           {c.disabled > 0 && <span className="pill">{c.disabled} masked</span>}
         </div>
       )}
-      {state.interventions.length > 1 && <button className="btn sm ghost" onClick={() => act("/interventions_clear")}>Remove all interventions</button>}
+      {state.interventions.length > 1 && <button type="button" className="btn sm ghost" onClick={() => act("/interventions_clear")}>Remove all interventions</button>}
     </div>
   );
 }
@@ -343,23 +425,23 @@ function Branches() {
       <h4><span className="title-with-info">Branches <Info term="branch" /></span></h4>
       {state.branches.map((b) => (
         <div key={b.id} className="row" style={{ paddingLeft: depth(b) * 14, flexWrap: "nowrap" }}>
-          <button className={`btn sm ${b.current ? "primary" : ""}`} onClick={() => act("/branch/checkout", { id: b.id })}>{b.name}</button>
+          <button type="button" className={`btn sm ${b.current ? "primary" : ""}`} onClick={() => act("/branch/checkout", { id: b.id })}>{b.name}</button>
           <span className="faint" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }} title={b.tail}>
             {b.fork_at !== null ? `@${b.fork_at} ` : ""}…{b.tail.slice(-50).replace(/\n/g, "↵")}
           </span>
-          {!b.current && <button className="btn ghost sm" aria-label="Delete branch" onClick={() => act("/branch/delete", { id: b.id })}>✕</button>}
+          {!b.current && <button type="button" className="btn ghost sm" aria-label="Delete branch" onClick={() => act("/branch/delete", { id: b.id })}>✕</button>}
         </div>
       ))}
     </div>
   );
 }
 
-export function ContextPanel() {
+export function ContextPanel({ onCollapse }: { onCollapse?: () => void }) {
   const state = useLab((s) => s.state);
   if (!state) return <div className="side-section faint">Connecting to the backend…</div>;
   return (
     <>
-      <Compose />
+      <Compose onCollapse={onCollapse} />
       <div className="side-section">
         <h4>
           <span className="title-with-info">Context · {state.tokens.length} tokens <Info term="context" /></span>

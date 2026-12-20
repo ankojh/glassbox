@@ -82,7 +82,14 @@ type Store = {
   tourOpen: boolean; // lesson panel expanded
   tourDone: Record<string, boolean>; // "lessonId:stepIndex" ticked steps
   tourData: Record<string, any>; // results stored by lesson actions
+  flowSpeed: 1 | 2;
+  flowDetailed: boolean;
+  railCollapsed: Record<string, boolean>;
   flowState: FlowStoreState;
+  setFlowSpeed: (v: 1 | 2) => void;
+  setFlowDetailed: (v: boolean) => void;
+  setRailCollapsed: (tab: TabId, collapsed: boolean) => void;
+  toggleRail: (tab: TabId) => void;
   setFlowState: (patch: Partial<FlowStoreState> | ((prev: FlowStoreState) => Partial<FlowStoreState>)) => void;
   tickStep: (key: string, v: boolean) => void;
   setTab: (t: TabId) => void;
@@ -106,6 +113,32 @@ function loadDone(): Record<string, boolean> {
   try { return JSON.parse(localStorage.getItem("lab-tour") || "{}"); } catch { return {}; }
 }
 
+function loadFlowSpeed(): 1 | 2 {
+  try {
+    const v = localStorage.getItem("lab-flow-speed");
+    if (v === "2") return 2;
+  } catch {}
+  return 1;
+}
+
+function loadFlowDetailed(): boolean {
+  try {
+    return localStorage.getItem("lab-flow-detailed") === "1";
+  } catch {}
+  return false;
+}
+
+function loadRailCollapsed(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem("lab-rail");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return { flow: true, ...parsed };
+    }
+  } catch {}
+  return { flow: true };
+}
+
 export const useLab = create<Store>((set, get) => ({
   state: null,
   info: null,
@@ -125,7 +158,27 @@ export const useLab = create<Store>((set, get) => ({
   tourOpen: true,
   tourDone: loadDone(),
   tourData: {},
+  flowSpeed: loadFlowSpeed(),
+  flowDetailed: loadFlowDetailed(),
+  railCollapsed: loadRailCollapsed(),
   flowState: INITIAL_FLOW_STATE,
+  setFlowSpeed: (v) => {
+    set({ flowSpeed: v });
+    try { localStorage.setItem("lab-flow-speed", String(v)); } catch {}
+  },
+  setFlowDetailed: (v) => {
+    set({ flowDetailed: v });
+    try { localStorage.setItem("lab-flow-detailed", v ? "1" : "0"); } catch {}
+  },
+  setRailCollapsed: (tab, collapsed) => {
+    const next = { ...get().railCollapsed, [tab]: collapsed };
+    set({ railCollapsed: next });
+    try { localStorage.setItem("lab-rail", JSON.stringify(next)); } catch {}
+  },
+  toggleRail: (tab) => {
+    const cur = get().railCollapsed[tab] ?? (tab === "flow");
+    get().setRailCollapsed(tab, !cur);
+  },
   setFlowState: (patch) =>
     set((s) => ({
       flowState: {

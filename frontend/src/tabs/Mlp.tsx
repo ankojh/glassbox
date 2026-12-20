@@ -35,7 +35,7 @@ function NeuronDetail({ layer, n }: { layer: number; n: number }) {
   const { act, select, selPos } = useLab();
   const { data, loading } = useApi<any>("/neuron", { layer, n });
   const [val, setVal] = useState(5);
-  if (!data) return <Loading on={loading} />;
+  if (!data) return <Loading on={loading} kind="bars" />;
   return (
     <Card title={`Neuron L${layer}.${n}`} info="neuron" hint={`input weight size ${fmt(data.w_in_norm, 2)} · output weight size ${fmt(data.w_out_norm, 2)}`}>
       {data.acts && (
@@ -74,7 +74,12 @@ export function Mlp() {
   const li = layerOf(selLayer, state);
   return (
     <>
-      <TabHead title="MLP and neurons" info="mlp" sub="Inspect the 1,536 gated neurons in each layer's MLP, see which tokens fire them, and clamp or zero them." />
+      <TabHead
+        title="MLP and neurons"
+        info="mlp"
+        sub="Inspect the 1,536 gated neurons in each layer's MLP, see which tokens fire them, and clamp or zero them."
+        analogy="Like a bank of specialist switches in every layer that recognise patterns and nudge the next-word prediction."
+      />
       <Card title="Most active neurons" info="neuron" hint={`${layerName(selLayer, state)} · token #${pos} ${vis(toks[pos] ?? "")}`}
         actions={<><LayerPicker /><Seg value={k} onChange={setK} label="How many" options={[{ v: 12, l: "12" }, { v: 24, l: "24" }, { v: 48, l: "48" }]} /></>}>
         {data ? (
@@ -106,7 +111,7 @@ export function Mlp() {
               </table>
             </div>
           </div>
-        ) : <Loading on={loading} />}
+        ) : <Loading on={loading} kind="heatmap" />}
       </Card>
       {neuron !== null ? <NeuronDetail layer={li} n={neuron} /> : <Empty>Click a neuron in the heatmap or table to inspect it.</Empty>}
       <Card title="How the MLP computes" info="swiglu" hint="SwiGLU, as used by Llama, Qwen, Mistral and SmolLM">

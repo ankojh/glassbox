@@ -4,6 +4,7 @@ import { Card, Check, ErrorBox, Explain, Field, Loading, Num, Seg, Slider, TabHe
 import { Info } from "../components/Info";
 import { LineChart, TokenHeat } from "../components/charts";
 import { fmt } from "../lib/color";
+import { AnimatedNumber } from "../lib/motion";
 
 export function Training() {
   const { act } = useLab();
@@ -21,7 +22,12 @@ export function Training() {
   const losses: number[] = tr.data?.losses ?? [];
   return (
     <>
-      <TabHead title="Training" info="loss" sub="Run live gradient descent on custom text, watch the loss drop, and check what the model forgets." />
+      <TabHead
+        title="Training"
+        info="loss"
+        sub="Run live gradient descent on custom text, watch the loss drop, and check what the model forgets."
+        analogy="Like nudging millions of dials a tiny bit after every wrong guess so the model is less surprised next time."
+      />
       <div className="grid2">
         <Card title="Teach the model something" info="gradient">
           <Field label="training text"><textarea className="input" rows={4} value={text} onChange={(e) => setText(e.target.value)} /></Field>
@@ -48,7 +54,7 @@ export function Training() {
             <Seg value={opt} onChange={setOpt} label="Optimizer" info="optimizer" options={[{ v: "adam", l: "Adam" }, { v: "sgd", l: "plain SGD" }]} />
             <span className="faint"><Info term="adam" /> Adam · <Info term="sgd" /> SGD</span>
             <button className="btn primary" disabled={tr.loading} onClick={() => tr.run("/train", { text, steps, lr, scope, layer, optimizer: opt, prompt: onlyAnswer ? prompt : null })}>Train</button>
-            <Loading on={tr.loading} label="training on the Mac Mini…" />
+            <Loading on={tr.loading} label="training…" />
             <button className="btn danger" onClick={() => act("/weights/edit", { op: "reset_all" })}>Undo all training</button>
           </div>
           <ErrorBox error={tr.error || tr.data?.error} />
@@ -57,6 +63,12 @@ export function Training() {
         <Card title="Result" info="loss" hint={tr.data && !tr.data.error ? `${tr.data.params.toLocaleString()} trainable numbers · ${fmt(tr.data.seconds, 1)} s` : ""}>
           {losses.length > 0 ? (
             <>
+              <div className="row small">
+                <span>
+                  loss: <b className="num">{fmt(losses[0], 3)}</b> →{" "}
+                  <b className="num"><AnimatedNumber value={losses[losses.length - 1]} from={losses[0]} format={(v) => fmt(v, 3)} /></b> nats
+                </span>
+              </div>
               <LineChart height={180} markers series={[{ name: "loss (nats per token)", values: losses }]} xLabels={losses.map((_, i) => String(i + 1))} />
               <span className="label-row"><span className="label">Gradient size per step</span><Info term="gradient" /></span>
               <LineChart height={120} series={[{ name: "gradient size", values: tr.data.grad_norms }]} xLabels={losses.map((_, i) => String(i + 1))} />
@@ -73,7 +85,13 @@ export function Training() {
           <div className="row">
             <button className="btn" onClick={() => ev.run("/loss", { text: evalText })}>Measure</button>
             <Loading on={ev.loading} />
-            {ev.data && !ev.data.error && <span className="small">mean loss <Info term="loss" /> <b className="num">{fmt(ev.data.mean, 3)}</b> nats · perplexity <Info term="perplexity" /> <b className="num">{fmt(Math.exp(ev.data.mean), 1)}</b></span>}
+            {ev.data && !ev.data.error && (
+              <span className="small">
+                mean loss <Info term="loss" />{" "}
+                <b className="num"><AnimatedNumber value={ev.data.mean} format={(v) => fmt(v, 3)} /></b> nats · perplexity <Info term="perplexity" />{" "}
+                <b className="num"><AnimatedNumber value={Math.exp(ev.data.mean)} format={(v) => fmt(v, 1)} /></b>
+              </span>
+            )}
           </div>
           {ev.data?.losses && <TokenHeat tokens={ev.data.tokens.slice(1)} values={ev.data.losses.map((l: number) => l / Math.LN2)} fmtV={(v) => `${fmt(v, 2)} bits`} />}
           <p className="faint">Measure before and after training. If unrelated text gets harder, the update damaged general knowledge (catastrophic forgetting <Info term="catastrophic_forgetting" />). Smaller learning rates and narrower scopes forget less.</p>

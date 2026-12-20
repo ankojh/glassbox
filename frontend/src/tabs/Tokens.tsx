@@ -200,7 +200,12 @@ function Positions() {
 export function Tokens() {
   return (
     <>
-      <TabHead title="Tokens" info="token" sub="See how text splits into token ids, edit the chat format, and adjust token positions or visibility." />
+      <TabHead
+        title="Tokens"
+        info="token"
+        sub="See how text splits into token ids, edit the chat format, and adjust token positions or visibility."
+        analogy="Like cutting a sentence into Lego bricks — the model only ever reads and writes those pieces."
+      />
       <div className="grid2">
         <Playground />
         <BpeReplay />

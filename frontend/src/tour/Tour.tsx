@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLab } from "../store";
 import { Card, TabHead } from "../components/ui";
 import { Ctx, LESSONS, Lesson, Step } from "./lessons";
@@ -28,26 +28,58 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
   const st: Step = l.steps[i];
   const key = `${l.id}:${i}`;
   const isDone = stepDone(l, i, c, tourDone);
+  const prevDone = useRef(isDone);
+  const [justDone, setJustDone] = useState(false);
+
+  useEffect(() => {
+    if (isDone && !prevDone.current) {
+      setJustDone(true);
+      const t = window.setTimeout(() => setJustDone(false), 320);
+      prevDone.current = isDone;
+      return () => window.clearTimeout(t);
+    }
+    prevDone.current = isDone;
+  }, [isDone]);
+
   const text = typeof st.text === "function" ? st.text(c) : st.text;
   return (
     <li className={`tour-step ${isDone ? "done" : ""} ${current ? "current" : ""}`}>
-      <input type="checkbox" checked={isDone} aria-label={`Step ${i + 1} done`} onChange={(e) => tickStep(key, e.target.checked)} />
+      <label className="tour-check">
+        <input
+          type="checkbox"
+          className="sr-only"
+          checked={isDone}
+          aria-label={`Step ${i + 1} done`}
+          onChange={(e) => tickStep(key, e.target.checked)}
+        />
+        <span className={`tour-check-box${isDone ? " done" : ""}${justDone ? " animate" : ""}`} aria-hidden="true">
+          <svg className="tour-check-svg" width="12" height="12" viewBox="0 0 14 14">
+            <path d="M2.5 7.5l3 3 6-7" />
+          </svg>
+        </span>
+      </label>
       <div className="col" style={{ gap: 6 }}>
         <div>{text}</div>
         {(st.action || (st.tab && st.tab !== tab)) && (
           <div className="row" style={{ gap: 6 }}>
             {st.action && (
-              <button className={`btn sm ${current ? "primary" : ""}`} disabled={busy || generating}
+              <button
+                type="button"
+                className={`btn sm ${current ? "primary" : ""}`}
+                disabled={busy || generating}
                 onClick={async () => {
                   setBusy(true); setErr(null);
                   try { await st.action!.run(); if (!st.check) tickStep(key, true); }
                   catch (e: any) { setErr(String(e.message || e)); }
                   finally { setBusy(false); }
-                }}>
+                }}
+              >
                 {busy ? "working…" : st.action.label}
               </button>
             )}
-            {st.tab && st.tab !== tab && <button className="btn sm ghost" onClick={() => setTab(st.tab!)}>open {st.tab} →</button>}
+            {st.tab && st.tab !== tab && (
+              <button type="button" className="btn sm ghost" onClick={() => setTab(st.tab!)}>open {st.tab} →</button>
+            )}
           </div>
         )}
         {err && <span className="error small">{err}</span>}
@@ -82,7 +114,7 @@ export function TourPanel() {
   };
   if (!tourOpen) {
     return (
-      <button className="tour-pill" onClick={() => set({ tourOpen: true })} aria-label="Open lesson">
+      <button type="button" className="tour-pill" onClick={() => set({ tourOpen: true })} aria-label="Open lesson">
         <span className="pill accent">Lesson {lesson + 1}/10</span> {l.title} · {n}/{l.steps.length}
       </button>
     );
@@ -95,11 +127,11 @@ export function TourPanel() {
           <h3>{l.title}</h3>
         </div>
         <div className="row" style={{ gap: 2 }}>
-          <button className="btn ghost sm" onClick={() => set({ tourOpen: false })} aria-label="Minimise">–</button>
-          <button className="btn ghost sm" onClick={() => set({ lesson: null })} aria-label="Leave tour">✕</button>
+          <button type="button" className="btn ghost sm" onClick={() => set({ tourOpen: false })} aria-label="Minimise">–</button>
+          <button type="button" className="btn ghost sm" onClick={() => set({ lesson: null })} aria-label="Leave tour">✕</button>
         </div>
       </div>
-      <div className="tour-bar"><span style={{ width: `${(n / l.steps.length) * 100}%` }} /></div>
+      <div className="tour-bar"><span style={{ transform: `scaleX(${n / l.steps.length})` }} /></div>
       <div className="tour-body">
         <p className="muted small">{l.goal}</p>
         <ol className="tour-steps">
@@ -112,12 +144,12 @@ export function TourPanel() {
         )}
       </div>
       <div className="tour-foot">
-        <button className="btn sm" disabled={lesson === 0} onClick={() => go(lesson - 1)}>← Previous</button>
-        <button className="btn sm ghost" onClick={() => setTab("tour")}>All lessons</button>
+        <button type="button" className="btn sm" disabled={lesson === 0} onClick={() => go(lesson - 1)}>← Previous</button>
+        <button type="button" className="btn sm ghost" onClick={() => setTab("tour")}>All lessons</button>
         <span className="spacer" />
         {lesson < LESSONS.length - 1
-          ? <button className={`btn sm ${finished ? "primary" : ""}`} onClick={() => go(lesson + 1)}>Next lesson →</button>
-          : <button className="btn sm primary" onClick={() => set({ lesson: null })}>Finish tour</button>}
+          ? <button type="button" className={`btn sm ${finished ? "primary" : ""}`} onClick={() => go(lesson + 1)}>Next lesson →</button>
+          : <button type="button" className="btn sm primary" onClick={() => set({ lesson: null })}>Finish tour</button>}
       </div>
     </aside>
   );
@@ -135,8 +167,12 @@ export function TourIndex() {
   const doneSteps = LESSONS.reduce((a, l) => a + lessonProgress(l, c, tourDone), 0);
   return (
     <>
-      <TabHead title="Guided tour" sub="Ten hands-on lessons, each a real experiment on the live model. A lesson card follows you across tabs; buttons in it can set things up for you, and steps tick themselves off when the lab reaches the right state.">
-        <button className="btn ghost sm" onClick={() => { set({ tourDone: {}, tourData: {} }); try { localStorage.removeItem("lab-tour"); } catch {} }}>Reset progress</button>
+      <TabHead
+        title="Guided tour"
+        sub="Ten hands-on lessons, each a real experiment on the live model. A lesson card follows you across tabs; buttons in it can set things up for you, and steps tick themselves off when the lab reaches the right state."
+        analogy="Like lab bench notebooks: short experiments you can run in any order, each revealing one piece of how the model works."
+      >
+        <button type="button" className="btn ghost sm" onClick={() => { set({ tourDone: {}, tourData: {} }); try { localStorage.removeItem("lab-tour"); } catch {} }}>Reset progress</button>
       </TabHead>
       <div className="row faint">
         <span>{doneSteps} of {total} steps done</span>
@@ -148,11 +184,11 @@ export function TourIndex() {
           const n = lessonProgress(l, c, tourDone);
           const finished = n === l.steps.length;
           return (
-            <Card key={l.id} title={<><span className="num faint">{k + 1}</span> {l.title}</>} hint={`${l.tab} · ~${l.minutes} min`}
-              actions={<button className={`btn sm ${lesson === k ? "" : "primary"}`} onClick={() => start(k)}>{lesson === k ? "Continue" : finished ? "Redo" : n > 0 ? "Resume" : "Start"}</button>}>
+            <Card key={l.id} interactive title={<><span className="num faint">{k + 1}</span> {l.title}</>} hint={`${l.tab} · ~${l.minutes} min`}
+              actions={<button type="button" className={`btn sm ${lesson === k ? "" : "primary"}`} onClick={() => start(k)}>{lesson === k ? "Continue" : finished ? "Redo" : n > 0 ? "Resume" : "Start"}</button>}>
               <p className="muted">{l.goal}</p>
               <div className="row" style={{ gap: 8 }}>
-                <div className="tour-bar" style={{ flex: 1 }}><span style={{ width: `${(n / l.steps.length) * 100}%` }} /></div>
+                <div className="tour-bar" style={{ flex: 1 }}><span style={{ transform: `scaleX(${n / l.steps.length})` }} /></div>
                 <span className="faint num">{n}/{l.steps.length}</span>
                 {finished && <span className="pill ok">done</span>}
               </div>

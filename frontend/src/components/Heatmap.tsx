@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getRamp, RampName, vis } from "../lib/color";
 import { useLab } from "../store";
+import { useReducedMotion } from "../lib/motion";
 
 export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -47,8 +48,12 @@ type Props = {
 
 export function Heatmap(p: Props) {
   const theme = useLab((s) => s.theme);
+  const reduced = useReducedMotion();
   const [wrap, width] = useWidth<HTMLDivElement>();
-  const cv = useRef<HTMLCanvasElement>(null);
+  const backCv = useRef<HTMLCanvasElement>(null);
+  const frontCv = useRef<HTMLCanvasElement>(null);
+  const hasDrawn = useRef(false);
+  const fadeTimer = useRef<number | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const labelW = p.rowLabels ? p.labelW ?? 70 : 0;
   const labelH = p.colLabels ? p.labelH ?? 56 : 0;
@@ -76,14 +81,43 @@ export function Heatmap(p: Props) {
   }
 
   useEffect(() => {
-    const c = cv.current;
-    if (!c) return;
+    const front = frontCv.current;
+    const back = backCv.current;
+    if (!front || !back) return;
     const dpr = window.devicePixelRatio || 1;
-    c.width = Math.ceil(W * dpr);
-    c.height = Math.ceil(H * dpr);
-    c.style.width = `${W}px`;
-    c.style.height = `${H}px`;
-    const g = c.getContext("2d")!;
+    const cwPx = Math.ceil(W * dpr);
+    const chPx = Math.ceil(H * dpr);
+
+    // Snapshot previous front canvas onto back canvas for 240ms cross-fade when dimensions match
+    const canCrossFade =
+      hasDrawn.current && !reduced && front.width === cwPx && front.height === chPx && front.width > 0 && front.height > 0;
+
+    if (fadeTimer.current !== null) {
+      window.clearTimeout(fadeTimer.current);
+      fadeTimer.current = null;
+    }
+
+    if (canCrossFade) {
+      back.width = cwPx;
+      back.height = chPx;
+      back.style.width = `${W}px`;
+      back.style.height = `${H}px`;
+      const bg = back.getContext("2d");
+      if (bg) {
+        bg.setTransform(1, 0, 0, 1, 0, 0);
+        bg.clearRect(0, 0, cwPx, chPx);
+        bg.drawImage(front, 0, 0);
+      }
+      back.style.opacity = "1";
+    } else {
+      back.style.opacity = "0";
+    }
+
+    front.width = cwPx;
+    front.height = chPx;
+    front.style.width = `${W}px`;
+    front.style.height = `${H}px`;
+    const g = front.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     const ramp = getRamp(p.ramp ?? "seq");
@@ -134,7 +168,32 @@ export function Heatmap(p: Props) {
     g.lineWidth = 1.5;
     if (p.selRow !== null && p.selRow !== undefined && p.selRow < p.rows) g.strokeRect(labelW + 0.75, labelH + ch * p.selRow + 0.75, cw * p.cols - 1.5, ch - 1.5);
     if (p.selCol !== null && p.selCol !== undefined && p.selCol < p.cols) g.strokeRect(labelW + cw * p.selCol + 0.75, labelH + 0.75, cw - 1.5, ch * p.rows - 1.5);
-  }, [p.data, p.rows, p.cols, W, H, cw, ch, lo, hi, p.ramp, p.selRow, p.selCol, theme, p.rowLabels, p.colLabels]);
+
+    hasDrawn.current = true;
+
+    if (canCrossFade) {
+      front.style.transition = "none";
+      front.style.opacity = "0";
+      void front.offsetWidth;
+      front.style.transition = "opacity 240ms var(--ease-out)";
+      front.style.opacity = "1";
+      fadeTimer.current = window.setTimeout(() => {
+        fadeTimer.current = null;
+        if (backCv.current) backCv.current.style.opacity = "0";
+        if (frontCv.current) frontCv.current.style.transition = "";
+      }, 260);
+    } else {
+      front.style.transition = "";
+      front.style.opacity = "1";
+    }
+
+    return () => {
+      if (fadeTimer.current !== null) {
+        window.clearTimeout(fadeTimer.current);
+        fadeTimer.current = null;
+      }
+    };
+  }, [p.data, p.rows, p.cols, W, H, cw, ch, lo, hi, p.ramp, p.selRow, p.selCol, theme, p.rowLabels, p.colLabels, reduced]);
 
   const cell = (e: React.MouseEvent) => {
     const r = (e.target as HTMLCanvasElement).getBoundingClientRect();
@@ -147,8 +206,10 @@ export function Heatmap(p: Props) {
 
   return (
     <div className="heat-wrap" ref={wrap}>
+      <canvas ref={backCv} className="heat-back" aria-hidden="true" />
       <canvas
-        ref={cv}
+        ref={frontCv}
+        className="heat-front"
         onMouseMove={(e) => {
           const c = cell(e);
           if (!c || !p.tip) return setTip(null);
