@@ -4,7 +4,7 @@ import { Card, Check, ErrorBox, Explain, Field, Loading, Num, Seg, Slider, TabHe
 import { Info } from "../components/Info";
 import { LineChart, TokenHeat } from "../components/charts";
 import { fmt } from "../lib/color";
-import { AnimatedNumber } from "../lib/motion";
+import { FormattedNumber } from "../components/FormattedNumber";
 
 export function Training() {
   const { act } = useLab();
@@ -66,7 +66,7 @@ export function Training() {
               <div className="row small">
                 <span>
                   loss: <b className="num">{fmt(losses[0], 3)}</b> →{" "}
-                  <b className="num"><AnimatedNumber value={losses[losses.length - 1]} from={losses[0]} format={(v) => fmt(v, 3)} /></b> nats
+                  <b className="num"><FormattedNumber value={losses[losses.length - 1]} format={(v) => fmt(v, 3)} /></b> nats
                 </span>
               </div>
               <LineChart height={180} markers series={[{ name: "loss (nats per token)", values: losses }]} xLabels={losses.map((_, i) => String(i + 1))} />
@@ -88,8 +88,8 @@ export function Training() {
             {ev.data && !ev.data.error && (
               <span className="small">
                 mean loss <Info term="loss" />{" "}
-                <b className="num"><AnimatedNumber value={ev.data.mean} format={(v) => fmt(v, 3)} /></b> nats · perplexity <Info term="perplexity" />{" "}
-                <b className="num"><AnimatedNumber value={Math.exp(ev.data.mean)} format={(v) => fmt(v, 1)} /></b>
+                <b className="num"><FormattedNumber value={ev.data.mean} format={(v) => fmt(v, 3)} /></b> nats · perplexity <Info term="perplexity" />{" "}
+                <b className="num"><FormattedNumber value={Math.exp(ev.data.mean)} format={(v) => fmt(v, 1)} /></b>
               </span>
             )}
           </div>

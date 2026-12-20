@@ -2,7 +2,6 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "reac
 import { createPortal } from "react-dom";
 import { GLOSSARY } from "../glossary";
 import { useLab } from "../store";
-import { useReducedMotion } from "../lib/motion";
 
 // Singleton coordination: only one info popover is open at a time.
 let activeCloser: (() => void) | null = null;
@@ -17,16 +16,13 @@ function releaseActive(closeFn: () => void) {
 export function Info({ term }: { term: string }) {
   const entry = GLOSSARY[term];
   const popId = useId();
-  const reduced = useReducedMotion();
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const learnBtnRef = useRef<HTMLButtonElement>(null);
   const openedByKeyRef = useRef(false);
   const hoverTimer = useRef<number | null>(null);
   const leaveTimer = useRef<number | null>(null);
-  const closeTimer = useRef<number | null>(null);
   const [open, setOpen] = useState(false);
-  const [closing, setClosing] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; ox: number; oy: number; ready: boolean }>({
     top: -9999,
@@ -51,31 +47,17 @@ export function Info({ term }: { term: string }) {
       window.clearTimeout(leaveTimer.current);
       leaveTimer.current = null;
     }
-    if (closeTimer.current !== null) {
-      window.clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
   };
 
-  const closeRef = useRef<(immediate?: boolean) => void>(() => {});
-  closeRef.current = (immediate = false) => {
+  const closeRef = useRef<() => void>(() => {});
+  closeRef.current = () => {
     clearTimers();
     openedByKeyRef.current = false;
     setPinned(false);
     releaseActive(closeStable);
-    if (immediate || reduced || !open) {
-      setClosing(false);
-      setOpen(false);
-      return;
-    }
-    setClosing(true);
-    closeTimer.current = window.setTimeout(() => {
-      closeTimer.current = null;
-      setClosing(false);
-      setOpen(false);
-    }, 100);
+    setOpen(false);
   };
-  const closeStable = useRef(() => closeRef.current(false)).current;
+  const closeStable = useRef(() => closeRef.current()).current;
 
   useEffect(() => () => {
     clearTimers();
@@ -128,14 +110,14 @@ export function Info({ term }: { term: string }) {
 
   // When opened via keyboard, move focus into the popover (preferring the "Learn more" link).
   useEffect(() => {
-    if (!open || closing || !pos.ready || !openedByKeyRef.current) return;
+    if (!open || !pos.ready || !openedByKeyRef.current) return;
     openedByKeyRef.current = false;
     if (learnBtnRef.current) {
       learnBtnRef.current.focus();
     } else {
       popRef.current?.focus();
     }
-  }, [open, closing, pos.ready]);
+  }, [open, pos.ready]);
 
   // Escape & outside click handlers
   useEffect(() => {
@@ -166,7 +148,6 @@ export function Info({ term }: { term: string }) {
 
   const openPreview = () => {
     clearTimers();
-    setClosing(false);
     claimActive(closeStable);
     setOpen(true);
   };
@@ -175,11 +156,10 @@ export function Info({ term }: { term: string }) {
     e.preventDefault();
     e.stopPropagation();
     clearTimers();
-    if (open && !closing && pinned) {
+    if (open && pinned) {
       closeStable();
     } else {
       openedByKeyRef.current = e.detail === 0;
-      setClosing(false);
       claimActive(closeStable);
       setOpen(true);
       setPinned(true);
@@ -190,11 +170,6 @@ export function Info({ term }: { term: string }) {
     if (leaveTimer.current !== null) {
       window.clearTimeout(leaveTimer.current);
       leaveTimer.current = null;
-    }
-    if (closing) {
-      clearTimers();
-      setClosing(false);
-      return;
     }
     if (!open) {
       hoverTimer.current = window.setTimeout(() => {
@@ -209,7 +184,7 @@ export function Info({ term }: { term: string }) {
       window.clearTimeout(hoverTimer.current);
       hoverTimer.current = null;
     }
-    if (!pinned && open && !closing) {
+    if (!pinned && open) {
       leaveTimer.current = window.setTimeout(() => {
         leaveTimer.current = null;
         closeStable();
@@ -221,20 +196,18 @@ export function Info({ term }: { term: string }) {
     e.preventDefault();
     e.stopPropagation();
     const id = entry.learn;
-    closeRef.current(true);
+    closeRef.current();
     if (!id) return;
     useLab.getState().setTab("learn");
     window.setTimeout(() => {
       const el = document.getElementById(`concept-${id}`);
       if (el) {
-        el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
-        el.classList.add("concept-flash");
-        window.setTimeout(() => el.classList.remove("concept-flash"), 1400);
+        el.scrollIntoView({ behavior: "instant", block: "center" });
       }
     }, 80);
   };
 
-  const isShown = open && !closing;
+  const isShown = open;
 
   return (
     <>
@@ -259,7 +232,7 @@ export function Info({ term }: { term: string }) {
             id={popId}
             ref={popRef}
             tabIndex={-1}
-            className={`info-popover${pos.ready ? (closing ? " closing" : " ready") : ""}`}
+            className={`info-popover${pos.ready ? " ready" : ""}`}
             role="dialog"
             aria-label={entry.title}
             style={{

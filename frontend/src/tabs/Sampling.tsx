@@ -5,7 +5,7 @@ import { Card, Check, Explain, Field, Loading, Seg, Slider, TabHead } from "../c
 import { Info } from "../components/Info";
 import { LineChart, ProbBars } from "../components/charts";
 import { fmt, pct, vis } from "../lib/color";
-import { AnimatedNumber } from "../lib/motion";
+import { FormattedNumber } from "../components/FormattedNumber";
 import { TokenPicker } from "../panels/ContextPanel";
 
 const STAGE_NAMES: Record<string, string> = {
@@ -135,7 +135,7 @@ function Pipeline({ rec, onPick }: { rec: any; onPick?: (id: number) => void }) 
               </h5>
               <span className="note">{st.note}</span>
               <span className="faint num">
-                <AnimatedNumber value={st.alive} format={(v) => Math.round(v).toLocaleString()} /> tokens left · {fmt(st.entropy, 2)} bits
+                <FormattedNumber value={st.alive} format={(v) => Math.round(v).toLocaleString()} /> tokens left · {fmt(st.entropy, 2)} bits
               </span>
               <ProbBars rows={st.top.slice(0, 8)} chosen={chosen} max={1} onPick={onPick} />
               {rec.chosen_path && <span className="faint">chosen token: <b className="num">{pct(rec.chosen_path[i], 2)}</b></span>}

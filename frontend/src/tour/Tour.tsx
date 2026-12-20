@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLab } from "../store";
 import { Card, TabHead } from "../components/ui";
 import { Ctx, LESSONS, Lesson, Step } from "./lessons";
@@ -28,19 +28,6 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
   const st: Step = l.steps[i];
   const key = `${l.id}:${i}`;
   const isDone = stepDone(l, i, c, tourDone);
-  const prevDone = useRef(isDone);
-  const [justDone, setJustDone] = useState(false);
-
-  useEffect(() => {
-    if (isDone && !prevDone.current) {
-      setJustDone(true);
-      const t = window.setTimeout(() => setJustDone(false), 320);
-      prevDone.current = isDone;
-      return () => window.clearTimeout(t);
-    }
-    prevDone.current = isDone;
-  }, [isDone]);
-
   const text = typeof st.text === "function" ? st.text(c) : st.text;
   return (
     <li className={`tour-step ${isDone ? "done" : ""} ${current ? "current" : ""}`}>
@@ -52,7 +39,7 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
           aria-label={`Step ${i + 1} done`}
           onChange={(e) => tickStep(key, e.target.checked)}
         />
-        <span className={`tour-check-box${isDone ? " done" : ""}${justDone ? " animate" : ""}`} aria-hidden="true">
+        <span className={`tour-check-box${isDone ? " done" : ""}`} aria-hidden="true">
           <svg className="tour-check-svg" width="12" height="12" viewBox="0 0 14 14">
             <path d="M2.5 7.5l3 3 6-7" />
           </svg>

@@ -5,11 +5,10 @@ import { FlowChange, useLab } from "../store";
 import { Info } from "../components/Info";
 import { Skeleton, Slider } from "../components/ui";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
-import { AnimatedNumber } from "../lib/motion";
+import { FormattedNumber } from "../components/FormattedNumber";
 import { AttentionBeams } from "./AttentionBeams";
 import type { FlowData } from "./samplerPreview";
 
-type TimelineState = "idle" | "pending" | "on" | "done";
 
 type Props = {
   flow: FlowData;
@@ -23,7 +22,6 @@ type Props = {
   onUndo: (changeId: string) => void;
   runMuted: <T>(fn: () => Promise<T>) => Promise<T>;
   withEditLock: (fn: () => Promise<void>) => Promise<void>;
-  timelineState: TimelineState;
   stationRef?: React.Ref<HTMLElement>;
   onInteract?: () => void;
 };
@@ -40,7 +38,6 @@ export function StationLayers({
   onUndo,
   runMuted,
   withEditLock,
-  timelineState,
   stationRef,
   onInteract,
 }: Props) {
@@ -249,8 +246,6 @@ export function StationLayers({
   const stCls = [
     "flow-station",
     isStale ? "stale" : "",
-    timelineState === "on" ? "on" : "",
-    timelineState === "done" ? "done" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -336,8 +331,8 @@ export function StationLayers({
                   <button
                     key={`${l.name}-${idx}`}
                     type="button"
-                    className={`flow-lc anim${idx === safeIdx ? " sel" : ""}`}
-                    style={{ ...st, "--i": idx } as React.CSSProperties}
+                    className={`flow-lc${idx === safeIdx ? " sel" : ""}`}
+                    style={st}
                     title={`${label}: best guess ${vis(l.guess.text)} (${pct(l.guess.p, 0)})`}
                     onClick={() => {
                       onInteract?.();
@@ -391,7 +386,7 @@ export function StationLayers({
                       <b>Layer {cell.layer}</b>
                       <span className="faint">
                         best guess “{cell.guess.text}”{" "}
-                        <AnimatedNumber value={cell.guess.p} format={(v) => pct(v, 0)} className="num" />
+                        <FormattedNumber value={cell.guess.p} format={(v) => pct(v, 0)} className="num" />
                       </span>
                       <span className="faint detail-only label-row">
                         · attn size {fmt(cell.attn_norm, 1)} · MLP size {fmt(cell.mlp_norm, 1)}
@@ -407,8 +402,6 @@ export function StationLayers({
                       attends={cell.attends}
                       lastPos={flow.pos}
                       lastText={tokenCaption(lastTok?.text ?? "")}
-                      layerKey={cell.layer}
-                      isTimelineActive={timelineState === "on"}
                     />
 
                     <div className="row" style={{ gap: 6 }}>

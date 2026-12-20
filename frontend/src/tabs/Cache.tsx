@@ -6,7 +6,7 @@ import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { Bars } from "../components/charts";
 import { bytes, fmt, vis } from "../lib/color";
-import { AnimatedNumber } from "../lib/motion";
+import { FormattedNumber } from "../components/FormattedNumber";
 
 const Cache3D = lazy(() => import("../three/Cache3D"));
 
@@ -56,12 +56,12 @@ export function Cache() {
       />
       <Card title="Cache state" info="cache_slot">
         <div className="grid3">
-          <Stat label="slots" info="cache_slot" value={<AnimatedNumber value={c.slots} format={(v) => Math.round(v).toLocaleString()} />} sub={`${c.ghost} ghost · ${c.stale} stale · ${c.edited} edited`} />
+          <Stat label="slots" info="cache_slot" value={<FormattedNumber value={c.slots} format={(v) => Math.round(v).toLocaleString()} />} sub={`${c.ghost} ghost · ${c.stale} stale · ${c.edited} edited`} />
           <Stat label="memory" value={bytes(c.bytes)} sub="fp32, 30 layers × 3 KV heads × 64 × 2" />
           <Stat
             label="tokens reused / computed"
             info="decode"
-            value={<><AnimatedNumber value={c.hits} format={(v) => Math.round(v).toLocaleString()} /> / <AnimatedNumber value={c.misses} format={(v) => Math.round(v).toLocaleString()} /></>}
+            value={<><FormattedNumber value={c.hits} format={(v) => Math.round(v).toLocaleString()} /> / <FormattedNumber value={c.misses} format={(v) => Math.round(v).toLocaleString()} /></>}
             sub="since the server started"
           />
         </div>

@@ -217,7 +217,7 @@ export function Empty({ children }: { children: React.ReactNode }) {
 
 export type SkeletonKind = "bars" | "heatmap" | "three" | "line" | "inline";
 
-/** Shimmer skeleton shaped like the content being loaded. Never mounted when idle. */
+/** Static placeholder shaped like the content being loaded. Never mounted when idle. */
 export function Skeleton({ kind = "bars", rows = 4, height }: { kind?: SkeletonKind; rows?: number; height?: number }) {
   if (kind === "inline") {
     return <span className="skel skel-inline" aria-hidden="true" />;

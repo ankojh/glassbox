@@ -6,7 +6,7 @@ import { Info } from "../components/Info";
 import { Narrator } from "../components/Narrator";
 import { Check, Empty, ErrorBox, Loading, Seg, Skeleton, Slider } from "../components/ui";
 import { css, fmt, pct, vis } from "../lib/color";
-import { AnimatedNumber, useFlipList, useReducedMotion } from "../lib/motion";
+import { FormattedNumber } from "../components/FormattedNumber";
 import { TokenPicker } from "../panels/ContextPanel";
 import {
   computeSamplerPreview,
@@ -17,10 +17,8 @@ import {
   SamplerPreview,
   summarizeShift,
 } from "../flow/samplerPreview";
-import { Walkthrough, walkthroughCaption, stageCaption } from "../flow/Walkthrough";
-import { useWalkthrough, visibleSamplerStages, STEP_STATIONS, STEP_NAMES } from "../flow/useWalkthrough";
-import { FlightController, type FlightOrigin } from "../flow/flight";
-import { buildNarratorScript, computeLayerCues } from "../flow/narratorScript";
+import { Walkthrough, walkthroughCaption } from "../flow/Walkthrough";
+import { useWalkthrough, STEP_NAMES } from "../flow/useWalkthrough";
 import { StationLayers } from "../flow/StationLayers";
 import { StationResult, StationSampler } from "../flow/StationSampler";
 
@@ -71,7 +69,6 @@ function renderTemplateText(rendered: string) {
   );
 }
 
-type TimelineState = "idle" | "pending" | "on" | "done";
 
 export function Flow() {
   const {
@@ -82,13 +79,10 @@ export function Flow() {
     theme,
     flowState,
     setFlowState,
-    flowSpeed,
-    setFlowSpeed,
     flowDetailed,
     setFlowDetailed,
   } = useLab();
   const { flow, before, staleFrom, changes, flowInterventions, flowSamplerCfg } = flowState;
-  const reduced = useReducedMotion();
 
   const [loading, setLoading] = useState(false);
   const [rerunning, setRerunning] = useState(false);
@@ -96,14 +90,13 @@ export function Flow() {
   const samplerPendingRef = useRef(0);
   const samplerCommitSeq = useRef(0);
   const [samplerFailure, setSamplerFailure] = useState<{ phase: "save" | "result"; message: string; patch?: Partial<LocalSamplerCfg> } | null>(null);
-  const generationOrigin = useRef<FlightOrigin | undefined>(undefined);
   const [editBusy, setEditBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Inline "Change" drawers
   const [openEdit, setOpenEdit] = useState<Record<number, boolean>>({});
   const toggleEdit = (k: number) => {
-    cancelTimeline();
+    closeGuide();
     setOpenEdit((prev) => ({ ...prev, [k]: !prev[k] }));
   };
 
@@ -143,20 +136,8 @@ export function Flow() {
   const [playing, setPlaying] = useState(false);
   const playRunRef = useRef<{ id: number; abort: AbortController } | null>(null);
   const playSeqRef = useRef(0);
-  const [justAddedPulse, setJustAddedPulse] = useState(0);
-
-  // Rerun morph state: flips false -> true on rAF after rerun arrives so bars spring before -> after
-  const [morphReady, setMorphReady] = useState(true);
-
-  // "Watch it think" timeline state
-  const walk = useWalkthrough(reduced, flowSpeed);
-  const tlPlaying = walk.step > 0;
-  const tlActive = tlPlaying ? STEP_STATIONS[walk.step-1] : 0;
-  const tlDoneMax = tlActive - 1;
-  const tlScale = tlPlaying ? walk.scale : 1;
-  const [tlFinished, setTlFinished] = useState(false);
-  const [tlCaption, setTlCaption] = useState<string|null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const walk = useWalkthrough();
+  const guideOpen = walk.step > 0;
   const stationRefs = useRef<Record<number, HTMLElement | null>>({});
   // Edit lock to prevent overlapping intervention/context writes
   const editBusyRef = useRef(false);
@@ -172,19 +153,7 @@ export function Flow() {
       isSamplerInitialized(live.state?.sampler) && matchesServerCfg(localSampler, live.flowState.flowSamplerCfg ?? undefined);
   };
 
-  const captureOrigin = () => {
-    const root = rootRef.current;
-    const source = root?.querySelector('.flow-result-pick');
-    if (!root || !source) return undefined;
-    const base = root.getBoundingClientRect(), rect = source.getBoundingClientRect();
-    return { x: rect.left-base.left+rect.width/2, y: rect.top-base.top+rect.height/2, label: source.textContent ?? "", id: -1 };
-  };
-
-  const cancelTimeline = useCallback(() => {
-    walk.cancel();
-    setTlFinished(false);
-    setTlCaption(null);
-  }, [walk.cancel]);
+  const closeGuide = walk.cancel;
 
   const withEditLock = useCallback(async (fn: () => Promise<void>) => {
     if (editBusyRef.current) return;
@@ -212,7 +181,6 @@ export function Flow() {
       try {
         const d = await api.get<FlowData>("/flow");
         if (my !== seqRef.current) return null;
-        const live = useLab.getState();
         const snapIvs = requestedInterventions;
         const snapSampler = requestedSampler;
         setFlowState((prev) => ({
@@ -288,7 +256,7 @@ export function Flow() {
       return;
     }
     if (rev !== fs.knownRev) {
-      cancelTimeline();
+      closeGuide();
       const hadPendingStale = fs.staleFrom !== null;
       if (!hadPendingStale) {
         setFlowState({ before: null, staleFrom: 2 });
@@ -303,9 +271,9 @@ export function Flow() {
         }
       });
     }
-  }, [rev, generating, fetchFlow, setFlowState, cancelTimeline]);
+  }, [rev, generating, fetchFlow, setFlowState, closeGuide]);
 
-  // Cancel Keep going & Watch it think cleanly on unmount / tab switch
+  // Cancel Keep going & Step-by-step guide cleanly on unmount / tab switch
   useEffect(() => {
     return () => {
       const run = playRunRef.current;
@@ -315,27 +283,10 @@ export function Flow() {
     };
   }, []);
 
-  // Trigger before->after bar spring morph when `before` updates after a rerun
-  useEffect(() => {
-    if (!before || reduced) {
-      setMorphReady(true);
-      return;
-    }
-    setMorphReady(false);
-    let r2 = 0;
-    const r1 = requestAnimationFrame(() => {
-      r2 = requestAnimationFrame(() => setMorphReady(true));
-    });
-    return () => {
-      cancelAnimationFrame(r1);
-      cancelAnimationFrame(r2);
-    };
-  }, [before, reduced]);
 
   const markEdited = useCallback(
     (station: number, change: Omit<FlowChange, "id">) => {
-      cancelTimeline();
-      setTlFinished(false);
+      closeGuide();
       const id = `ch-${nextChangeSeq++}`;
       setFlowState((prev) => ({
         changes: {
@@ -347,12 +298,12 @@ export function Flow() {
         editCounter: prev.editCounter + 1,
       }));
     },
-    [setFlowState, cancelTimeline],
+    [setFlowState, closeGuide],
   );
 
   const handleUndo = useCallback(
     (station: number, changeId: string) => {
-      cancelTimeline();
+      closeGuide();
       return withEditLock(async () => {
         const list = useLab.getState().flowState.changes[station] ?? [];
         const ch = list.find((c) => c.id === changeId);
@@ -373,7 +324,7 @@ export function Flow() {
         });
       });
     },
-    [withEditLock, setFlowState, cancelTimeline],
+    [withEditLock, setFlowState, closeGuide],
   );
 
   // Preview uses the interventions & sampler config frozen at fetch time, NOT live edits
@@ -391,38 +342,14 @@ export function Flow() {
   const dModel = info?.arch?.d_model ?? 576;
   const vocabSize = info?.arch?.vocab ?? 49152;
 
-  const narratorScript = useMemo(() => {
-    if (!flow || flow.empty || !preview) return null;
-    return buildNarratorScript(flow, state, preview, { dModel, vocab: vocabSize });
-  }, [flow, state, preview, dModel, vocabSize]);
-
-  // Launch the complete walkthrough, or the abbreviated generation replay.
-  const startTimeline = useCallback(
-    (opts?: { fromStation?: number; flowOverride?: FlowData; previewOverride?: SamplerPreview; origin?: FlightOrigin }) => {
-      const f = opts?.flowOverride ?? useLab.getState().flowState.flow;
-      if (!f || f.empty) return;
-      const p =
-        opts?.previewOverride ??
-        computeSamplerPreview(
-          f,
-          localSampler,
-          useLab.getState().flowState.flowInterventions,
-          useLab.getState().flowState.flowSamplerCfg ?? undefined,
-          info?.arch?.vocab ?? 49152,
-        );
-      if (!isSamplerInitialized(useLab.getState().state?.sampler) || !p || p.approximate || samplerPendingRef.current > 0 ||
-          !matchesServerCfg(localSampler, useLab.getState().flowState.flowSamplerCfg ?? undefined)) return;
-
-      setTlFinished(false);
-      setTlCaption(null);
-      walk.start(f, p, (opts?.fromStation ?? 1) > 1, opts?.origin);
-    },
-    [walk.start, info?.arch?.vocab, localSampler],
-  );
+  const startGuide = () => {
+    if (!canGenerate() || !flow || flow.empty || !preview || preview.approximate) return;
+    walk.start(flow, preview);
+  };
 
 
   const handleRerun = async () => {
-    cancelTimeline();
+    closeGuide();
     const cur = useLab.getState().flowState;
     if (!cur.flow || cur.flow.empty) return;
     const prevFlow = cur.flow;
@@ -436,35 +363,20 @@ export function Flow() {
           before: { flow: prevFlow, preview: prevPreview, fromStation },
           staleFrom: null,
         });
-        setTlFinished(false);
       }
     }
   };
 
   const handleNextToken = async () => {
     if (generating || playRunRef.current || editBusyRef.current || !canGenerate()) return;
-    const origin = captureOrigin();
-    cancelTimeline();
+    closeGuide();
     setFlowState({ before: null, staleFrom: null });
     await runMuted(() => generate(1, false));
-    const picked = useLab.getState().lastStep?.chosen;
-    if (origin && picked) { origin.label = picked.text; origin.id = picked.id; }
-    const d = await fetchFlow({ keepChanges: true });
-    if (d && !d.empty) {
-      const fs = useLab.getState().flowState;
-      const nextPreview = computeSamplerPreview(
-        d,
-        localSampler,
-        fs.flowInterventions,
-        fs.flowSamplerCfg ?? undefined,
-        info?.arch?.vocab ?? 49152,
-      );
-      startTimeline({ fromStation: 5, flowOverride: d, previewOverride: nextPreview, origin });
-    }
+    await fetchFlow({ keepChanges: true });
   };
 
   const handleStop = () => {
-    cancelTimeline();
+    closeGuide();
     const run = playRunRef.current;
     playRunRef.current = null;
     if (run) run.abort.abort();
@@ -474,7 +386,7 @@ export function Flow() {
 
   const handlePlay = async () => {
     if (generating || playRunRef.current || editBusyRef.current || !canGenerate()) return;
-    cancelTimeline();
+    closeGuide();
     const myId = ++playSeqRef.current;
     const ac = new AbortController();
     playRunRef.current = { id: myId, abort: ac };
@@ -483,15 +395,11 @@ export function Flow() {
     try {
       for (let step = 0; step < 40; step++) {
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
-        const origin = captureOrigin();
         const r = await runMuted(() => generate(1, false));
-        const picked = useLab.getState().lastStep?.chosen;
-        if (origin && picked) generationOrigin.current = { ...origin, label: picked.text, id: picked.id };
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
         await fetchFlow({ keepChanges: true });
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
         setFlowState({ before: null, staleFrom: null });
-        setJustAddedPulse((n) => n + 1);
         const lastId = useLab.getState().lastStep?.chosen?.id;
         const eos = useLab.getState().info?.eos;
         if (r.count === 0 || lastId === eos || lastId === 0) break;
@@ -508,20 +416,11 @@ export function Flow() {
   const isStale = (station: number) => staleFrom !== null && station >= staleFrom;
   const isFirstStale = (station: number) => staleFrom !== null && station === staleFrom;
 
-  const timelineStateFor = (station: number): TimelineState => {
-    if (!tlPlaying) return "idle";
-    if (tlActive === station) return "on";
-    if (station <= tlDoneMax) return "done";
-    return "pending";
-  };
 
   const stationClass = (station: number) => {
-    const ts = timelineStateFor(station);
     return [
       "flow-station",
       isStale(station) ? "stale" : "",
-      ts === "on" ? "on" : "",
-      ts === "done" ? "done" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -547,7 +446,7 @@ export function Flow() {
 
   // Station 1 actions
   const applyPrompt = () => {
-    cancelTimeline();
+    closeGuide();
     return withEditLock(async () => {
       const curState = useLab.getState().state;
       if (!curState) return;
@@ -570,7 +469,7 @@ export function Flow() {
   // Station 2 action
   const toggleChatTemplate = (useChat: boolean) => {
     if (busy) return;
-    cancelTimeline();
+    closeGuide();
     withEditLock(async () => {
       const curState = useLab.getState().state;
       if (!curState) return;
@@ -622,7 +521,7 @@ export function Flow() {
   }, [displayTokens, selTokUid]);
 
   const hideToken = (uid: number, idx: number, currentlyHidden: boolean, tokText: string) => {
-    cancelTimeline();
+    closeGuide();
     return withEditLock(async () => {
       const op = uid !== undefined ? { op: "hide_uid", uid, hidden: !currentlyHidden } : { op: "hide", indices: [idx], hidden: !currentlyHidden };
       await runMuted(() => useLab.getState().act("/context", op));
@@ -638,7 +537,7 @@ export function Flow() {
   };
 
   const replaceToken = (uid: number, idx: number, oldId: number, newId: number, oldText: string) => {
-    cancelTimeline();
+    closeGuide();
     return withEditLock(async () => {
       const prevTokens = useLab.getState().state?.tokens ?? [];
       const curIdx = prevTokens.findIndex((t) => t.uid === uid);
@@ -659,7 +558,7 @@ export function Flow() {
   };
 
   const deleteToken = (uid: number, idx: number, oldId: number, oldText: string) => {
-    cancelTimeline();
+    closeGuide();
     return withEditLock(async () => {
       const prevTokens = useLab.getState().state?.tokens ?? [];
       const curIdx = prevTokens.findIndex((t) => t.uid === uid);
@@ -692,7 +591,7 @@ export function Flow() {
   }, [flow, theme]);
 
   const addEmbNoise = () => {
-    cancelTimeline();
+    closeGuide();
     return withEditLock(async () => {
       const std = noiseStd;
       const res = await runMuted(() =>
@@ -714,7 +613,7 @@ export function Flow() {
   };
 
   const addEmbBlend = () => {
-    cancelTimeline();
+    closeGuide();
     return withEditLock(async () => {
       if (!flow || flow.empty || mixTok === null) return;
       const targetIdx = selEmbIdx !== null && selEmbIdx < flow.tokens.length ? selEmbIdx : flow.pos;
@@ -745,7 +644,7 @@ export function Flow() {
 
   // Station 6 actions (Ban / Boost +5 / Pick)
   const addLogitBias = (id: number, text: string, ban: boolean) => {
-    cancelTimeline();
+    closeGuide();
     return withEditLock(async () => {
       const res = await runMuted(() =>
         useLab.getState().act("/interventions", {
@@ -773,28 +672,17 @@ export function Flow() {
 
   const pickToken = (id: number) => {
     if (!canGenerate()) return;
-    cancelTimeline();
+    closeGuide();
     return withEditLock(async () => {
       setFlowState({ before: null, staleFrom: null });
       await runMuted(() => useLab.getState().act("/pick", { id }));
-      const d = await fetchFlow({ keepChanges: true });
-      if (d && !d.empty) {
-        const fs = useLab.getState().flowState;
-        const nextPreview = computeSamplerPreview(
-          d,
-          localSampler,
-          fs.flowInterventions,
-          fs.flowSamplerCfg ?? undefined,
-          info?.arch?.vocab ?? 49152,
-        );
-        startTimeline({ fromStation: 5, flowOverride: d, previewOverride: nextPreview });
-      }
+      await fetchFlow({ keepChanges: true });
     });
   };
 
   // Station 7 actions
   const handleSamplerDraft = (patch: Partial<LocalSamplerCfg>) => {
-    cancelTimeline();
+    closeGuide();
     setLocalSampler((prev) => ({ ...prev, ...patch }));
   };
 
@@ -878,7 +766,6 @@ export function Flow() {
   }, [showStation7Diff, before, preview]);
 
   const station6Top = useMemo(() => (flow && !flow.empty ? flow.top.slice(0, 6) : []), [flow]);
-  const s6FlipRef = useFlipList(station6Top.map((r) => r.id).join(","), 220);
 
   // Visible embedding indices (cap to last 8 tokens if long, keeping selected)
   const visibleEmbIndices = useMemo(() => {
@@ -908,47 +795,13 @@ export function Flow() {
     return flow.top.find((r) => r.id === id) ?? station6Top[0] ?? null;
   }, [flow, selLogitId, station6Top]);
 
-  useEffect(() => {
-    if (walk.snapshot && !walk.step) setTlFinished(true);
-    if (!walk.snapshot || !walk.step) return;
-    const instant = reduced || walk.settled;
-    if (instant && walk.step === 8) {
-      setTlCaption(computeLayerCues(walk.snapshot.flow).at(-1)?.text ?? "The final layer has made its guess.");
-    } else if (instant && walk.step === 10 && !walk.snapshot.preview.greedy) {
-      setTlCaption(stageCaption(visibleSamplerStages(walk.snapshot.preview).at(-1), localSampler));
-    } else {
-      setTlCaption(walkthroughCaption(walk.snapshot, walk.step, localSampler, vocabSize, dModel));
-    }
-  }, [walk.snapshot, walk.step, walk.epoch, walk.settled, reduced, localSampler, vocabSize, dModel]);
-
-  // Lightweight generation flight. A new token finishes the previous flight immediately.
-  useEffect(() => {
-    if (!justAddedPulse || reduced || !rootRef.current) return;
-    const root = rootRef.current, overlay = document.createElement('div');
-    overlay.className = 'flight-layer'; root.append(overlay);
-    const controller = new FlightController(); controller.attach(overlay);
-    const last = useLab.getState().state?.tokens.at(-1);
-    controller.flyChip({origin:generationOrigin.current,toEl:root.querySelector('.flow-tok:last-child'),label:last?.text??'',duration:400});
-    const slot=Array.from(root.querySelectorAll('.flow-slot:not(.new):not(.ghost):not(.more)')).at(-1);
-    const a=slot?.animate([{transform:'translateY(-24px)',opacity:0},{transform:'none',opacity:1}],{duration:350});
-    if(a)a.onfinish=()=>a.cancel();
-    return ()=>{controller.finishAll();overlay.remove();a?.cancel();};
-  }, [justAddedPulse,reduced]);
-
   // Compute Narrator bar display state
   const narratorDisplay = useMemo(() => {
-    if (tlPlaying && tlActive > 0) {
+    if (walk.step && walk.snapshot) {
       return {
-        stepLabel: `${walk.snapshot?.replay ? "Replay" : "Step"} ${walk.index + 1} of ${walk.snapshot?.sequence.length ?? 12} · ${STEP_NAMES[walk.step-1]}`,
-        caption: tlCaption ?? narratorScript?.stations[tlActive - 1] ?? "",
+        stepLabel: `Step ${walk.index + 1} of ${walk.snapshot.sequence.length} · ${STEP_NAMES[walk.step-1]}`,
+        caption: walkthroughCaption(walk.snapshot, walk.step, localSampler, vocabSize, dModel),
         progress: (walk.index + 1) / (walk.snapshot?.sequence.length ?? 12),
-      };
-    }
-    if (tlFinished && tlCaption) {
-      return {
-        stepLabel: "Done",
-        caption: tlCaption,
-        progress: 1,
       };
     }
     const diffSummary = station6Summary ?? station7Summary;
@@ -961,57 +814,39 @@ export function Flow() {
     }
     return {
       stepLabel: "Ready",
-      caption: "Press “Watch it think” to see the model work, one step at a time.",
+      caption: "Press “Step-by-step guide” to see the model work, one step at a time.",
       progress: 0,
     };
-  }, [walk.index, walk.snapshot, walk.step, tlPlaying, tlActive, tlCaption, tlFinished, narratorScript, station6Summary, station7Summary]);
+  }, [walk.index, walk.snapshot, walk.step, localSampler, vocabSize, dModel, station6Summary, station7Summary]);
 
-  const effectiveSpeed = flowSpeed * tlScale;
-  const rootStyle = {
-    "--speed": effectiveSpeed,
-    "--stg": `${Math.round(70 * effectiveSpeed)}ms`,
-    "--lstg": `${Math.round(55 * effectiveSpeed)}ms`,
-    "--layer-count": flow && !flow.empty ? flow.layers.length : 31,
-  } as React.CSSProperties;
 
   const rootCls = [
     "flow-col",
     flowDetailed ? "detailed" : "",
-    tlPlaying ? "walkthrough" : "",
-    walk.snapshot?.replay && tlPlaying ? "walk-replay" : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <div ref={rootRef} className={rootCls} style={rootStyle} data-walk-station={tlActive} data-walk-step={walk.step}>
+    <div className={rootCls} data-walk-step={walk.step}>
       <div className="flow-head">
         <h1>How the next word is chosen</h1>
         <p className="flow-lede">
-          Your text goes in at the top, one new word comes out at the bottom. Watch it happen, or change any step and see what changes.
+          Your text goes in at the top, one new word comes out at the bottom. Explore each step or change a setting to compare results.
         </p>
       </div>
 
       <div className="row flow-controls">
         <button
-          id="watch-think"
+          id="step-guide"
           type="button"
           className="btn primary flow-play-btn"
           disabled={generating || playing || editBusy || generationBlocked || staleFrom !== null || !flow || !!flow.empty}
-          onClick={() => startTimeline({ fromStation: 1 })}
+          onClick={startGuide}
         >
-          ▶ Watch it think
+          Step-by-step guide
         </button>
         {(samplerPending > 0 || !matchesServerCfg(localSampler, flowSamplerCfg ?? undefined)) && <span role="status" className="faint">Waiting for the confirmed sampler result…</span>}
-        <Seg
-          value={flowSpeed}
-          onChange={(v) => setFlowSpeed(v)}
-          label="Animation speed"
-          options={[
-            { v: 1 as const, l: "Normal" },
-            { v: 2 as const, l: "Slow" },
-          ]}
-        />
         <Seg
           value={flowDetailed ? 1 : 0}
           onChange={(v) => setFlowDetailed(v === 1)}
@@ -1059,16 +894,15 @@ export function Flow() {
           stepLabel={narratorDisplay.stepLabel}
           caption={narratorDisplay.caption}
           progress={narratorDisplay.progress}
-          action={tlPlaying && <div className="row walk-controls">
-            <button className="btn sm" onClick={walk.back} disabled={walk.index <= 0}>◀ Back</button>
-            <button className="btn sm" onClick={walk.playing?walk.pause:walk.play}>{walk.playing?'❚❚ Pause':'▶ Play'}</button>
-            <button className="btn sm" onClick={walk.next}>Next ▶</button>
-            <button className="btn sm ghost" onClick={cancelTimeline}>Close</button>
+          action={guideOpen && <div className="row walk-controls">
+            <button className="btn sm" onClick={walk.back} disabled={walk.index <= 0}>Back</button>
+            <button className="btn sm" onClick={walk.next}>{walk.last ? "Finish" : "Next"}</button>
+            <button className="btn sm ghost" onClick={closeGuide}>Close</button>
           </div>}
         />
       )}
 
-      {walk.snapshot && walk.step>0 && <Walkthrough snapshot={walk.snapshot} step={walk.step} epoch={walk.epoch} paused={walk.settled} reduced={reduced} mult={flowSpeed*walk.scale} root={rootRef.current} cfg={localSampler} onCaption={setTlCaption} />}
+      {walk.snapshot && <Walkthrough key={walk.step} snapshot={walk.snapshot} step={walk.step} cfg={localSampler} />}
 
       <ErrorBox error={error} />
 
@@ -1112,9 +946,9 @@ export function Flow() {
 
               {!openEdit[1] ? (
                 state.compose.mode === "raw" ? (
-                  <p className="mono flow-prompt-text anim">{state.compose.raw || "(empty)"}</p>
+                  <p className="mono flow-prompt-text">{state.compose.raw || "(empty)"}</p>
                 ) : (
-                  <div className="col anim" style={{ gap: 6 }}>
+                  <div className="col" style={{ gap: 6 }}>
                     {state.compose.messages.map((m, i) => (
                       <div key={i} className="row" style={{ alignItems: "baseline" }}>
                         <span className="pill">{m.role}</span>
@@ -1199,18 +1033,18 @@ export function Flow() {
               )}
 
               {!useChatChecked ? (
-                <p className="flow-analogy anim">
+                <p className="flow-analogy">
                   Off, so the model sees plain text and simply continues it. <i>Like handing someone half a sentence.</i>
                 </p>
               ) : (
                 <>
-                  <p className="flow-analogy anim">
+                  <p className="flow-analogy">
                     <i>Like the envelope a letter comes in.</i>{" "}
                     <span className="faint label-row">
                       Special marker tokens are dimmed below. <Info term="special_tokens" />
                     </span>
                   </p>
-                  <div className="flow-rendered anim">
+                  <div className="flow-rendered">
                     {renderTemplateText(isStale(2) ? flow.compose.rendered : state.text)}
                   </div>
                 </>
@@ -1264,11 +1098,10 @@ export function Flow() {
               )}
 
               <div className="flow-tok-list">
-                {displayTokens.map((t, idx) => {
+                {displayTokens.map((t) => {
                   const keyUid = t.uid ?? t.i;
                   const cls = [
                     "flow-tok",
-                    "anim",
                     selTokUid === keyUid ? "sel" : "",
                     t.special ? "special" : "",
                     t.hidden ? "hidden" : "",
@@ -1280,10 +1113,9 @@ export function Flow() {
                       key={`${keyUid}-${t.id}`}
                       type="button"
                       className={cls}
-                      style={{ "--i": Math.min(idx, 12) } as React.CSSProperties}
                       title={`#${t.i} · id ${t.id}${t.hidden ? " · hidden" : ""}`}
                       onClick={() => {
-                        cancelTimeline();
+                        closeGuide();
                         setSelTokUid(keyUid);
                         setOpenEdit((p) => ({ ...p, 3: true }));
                         setReplacingTok(false);
@@ -1294,10 +1126,8 @@ export function Flow() {
                     </button>
                   );
                 })}
-                {tlPlaying && walk.step===12 && !walk.snapshot?.replay && <span className="walk-new-token chip-tok">{vis(preview.chosen?.text??"")}<small> +1 preview</small></span>}
               </div>
 
-              {walk.snapshot?.replay && tlPlaying && <small className="walk-remembered">Earlier tokens: remembered · only the newest token is processed</small>}
               {openEdit[3] && !isStale(3) && (
                 <div className="flow-inline-edit">
                   {activeTok ? (
@@ -1427,7 +1257,7 @@ export function Flow() {
                           data-token-index={ti}
                           className={`flow-vec-row${isSelected ? " sel" : ""}`}
                           onClick={() => {
-                            cancelTimeline();
+                            closeGuide();
                             setSelEmbIdx(ti);
                           }}
                           title={`#${ti} ${vis(tok.text)} · size ${fmt(flow.embeddings.norms[ti], 2)}`}
@@ -1436,8 +1266,8 @@ export function Flow() {
                             {vis(tok.text)}
                           </span>
                           <div
-                            className="flow-vec anim"
-                            style={{ height: isLast ? 20 : 16, "--i": rowIdx } as React.CSSProperties}
+                            className="flow-vec"
+                            style={{ height: isLast ? 20 : 16 } as React.CSSProperties}
                           >
                             {vals.map((v, j) => (
                               <span
@@ -1525,9 +1355,8 @@ export function Flow() {
             onUndo={(id) => handleUndo(5, id)}
             runMuted={runMuted}
             withEditLock={withEditLock}
-            timelineState={timelineStateFor(5)}
             stationRef={(el) => { stationRefs.current[5] = el; }}
-            onInteract={cancelTimeline}
+            onInteract={closeGuide}
           />
 
           {/* Station 6: Every word gets a score */}
@@ -1584,16 +1413,14 @@ export function Flow() {
                 <Skeleton kind="bars" rows={5} />
               ) : (
                 <>
-                  <div ref={s6FlipRef} className="col" style={{ gap: 4 }}>
-                    {station6Top.map((r, idx) => {
+                  <div className="col" style={{ gap: 4 }}>
+                    {station6Top.map((r) => {
                       const prevP = beforeTopMap.get(r.id);
                       const badge = biasBadges.get(r.id);
-                      const useStart = showStation6Diff && !morphReady && prevP !== undefined;
-                      const barVal = Math.max(0, Math.min(1, useStart ? prevP : r.p));
+                      const barVal = Math.max(0, Math.min(1, r.p));
                       return (
                         <div
                           key={r.id}
-                          data-flip-key={String(r.id)}
                           className={`flow-prob${selLogitId === r.id ? " chosen" : ""}`}
                         >
                           <button
@@ -1601,7 +1428,7 @@ export function Flow() {
                             className="lbl-btn"
                             title={`#${r.id} · click to ban, boost, or pick`}
                             onClick={() => {
-                              cancelTimeline();
+                              closeGuide();
                               setSelLogitId(r.id);
                               setOpenEdit((p) => ({ ...p, 6: true }));
                             }}
@@ -1611,11 +1438,10 @@ export function Flow() {
                           </button>
                           <span className="track">
                             <span
-                              className="fill anim"
+                              className="fill"
                               style={
                                 {
                                   display: "block",
-                                  "--i": idx,
                                   "--bar": barVal,
                                 } as React.CSSProperties
                               }
@@ -1625,15 +1451,14 @@ export function Flow() {
                             {showStation6Diff ? (
                               <>
                                 {prevP !== undefined ? `${Math.round(prevP * 100)}%` : "new"} →{" "}
-                                <AnimatedNumber
-                                  from={prevP ?? 0}
+                                <FormattedNumber
                                   value={r.p}
                                   format={(v) => `${Math.round(v * 100)}%`}
                                 />
                               </>
                             ) : (
                               <>
-                                <AnimatedNumber value={r.p} format={(v) => pct(v, 1)} />
+                                <FormattedNumber value={r.p} format={(v) => pct(v, 1)} />
                                 <span className="detail-only"> · {fmt(r.logit, 1)}</span>
                               </>
                             )}
@@ -1692,7 +1517,6 @@ export function Flow() {
             preview={preview}
             beforePreview={before?.preview ?? null}
             showBeforeAfter={showStation7Diff}
-            morphReady={morphReady}
             localCfg={localSampler}
             onDraftChange={handleSamplerDraft}
             onCommitCfg={handleSamplerCommit}
@@ -1701,9 +1525,8 @@ export function Flow() {
             onRerun={handleRerun}
             rerunning={rerunning}
             busy={busy}
-            timelineState={timelineStateFor(7)}
             stationRef={(el) => { stationRefs.current[7] = el; }}
-            onInteract={cancelTimeline}
+            onInteract={closeGuide}
           />
 
           {/* Station 8: The new word */}
@@ -1720,8 +1543,6 @@ export function Flow() {
             onNext={handleNextToken}
             onPlay={handlePlay}
             onStop={handleStop}
-            timelineState={timelineStateFor(8)}
-            justAddedPulse={justAddedPulse}
             stationRef={(el) => { stationRefs.current[8] = el; }}
           />
         </div>

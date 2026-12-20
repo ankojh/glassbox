@@ -82,11 +82,9 @@ type Store = {
   tourOpen: boolean; // lesson panel expanded
   tourDone: Record<string, boolean>; // "lessonId:stepIndex" ticked steps
   tourData: Record<string, any>; // results stored by lesson actions
-  flowSpeed: 1 | 2;
   flowDetailed: boolean;
   railCollapsed: Record<string, boolean>;
   flowState: FlowStoreState;
-  setFlowSpeed: (v: 1 | 2) => void;
   setFlowDetailed: (v: boolean) => void;
   setRailCollapsed: (tab: TabId, collapsed: boolean) => void;
   toggleRail: (tab: TabId) => void;
@@ -111,14 +109,6 @@ const initialTheme = (): "light" | "dark" => {
 
 function loadDone(): Record<string, boolean> {
   try { return JSON.parse(localStorage.getItem("lab-tour") || "{}"); } catch { return {}; }
-}
-
-function loadFlowSpeed(): 1 | 2 {
-  try {
-    const v = localStorage.getItem("lab-flow-speed");
-    if (v === "2") return 2;
-  } catch {}
-  return 1;
 }
 
 function loadFlowDetailed(): boolean {
@@ -158,14 +148,9 @@ export const useLab = create<Store>((set, get) => ({
   tourOpen: true,
   tourDone: loadDone(),
   tourData: {},
-  flowSpeed: loadFlowSpeed(),
   flowDetailed: loadFlowDetailed(),
   railCollapsed: loadRailCollapsed(),
   flowState: INITIAL_FLOW_STATE,
-  setFlowSpeed: (v) => {
-    set({ flowSpeed: v });
-    try { localStorage.setItem("lab-flow-speed", String(v)); } catch {}
-  },
   setFlowDetailed: (v) => {
     set({ flowDetailed: v });
     try { localStorage.setItem("lab-flow-detailed", v ? "1" : "0"); } catch {}

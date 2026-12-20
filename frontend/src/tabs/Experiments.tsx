@@ -6,7 +6,7 @@ import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { ProbBars, TokenHeat } from "../components/charts";
 import { fmt, pct, vis } from "../lib/color";
-import { AnimatedNumber } from "../lib/motion";
+import { FormattedNumber } from "../components/FormattedNumber";
 
 function Compare() {
   const { state } = useLab();
@@ -28,7 +28,7 @@ function Compare() {
         <>
           <p className="small">
             Difference between the two next-token distributions (KL divergence <Info term="kl_divergence" />):{" "}
-            <b className="num"><AnimatedNumber value={d.kl} format={(v) => fmt(v, 3)} /></b> nats. 0 means identical.
+            <b className="num"><FormattedNumber value={d.kl} format={(v) => fmt(v, 3)} /></b> nats. 0 means identical.
           </p>
           <div className="grid2" style={{ gap: 14 }}>
             <div className="col"><span className="label">With edits: next token</span><ProbBars rows={d.with.slice(0, 8)} max={1} /></div>
@@ -45,8 +45,8 @@ function Compare() {
               {d.movers.map((m: any) => (
                 <tr key={m.id}>
                   <td><span className="chip-tok">{vis(m.text)}</span></td>
-                  <td className="num" style={{ textAlign: "right" }}><AnimatedNumber value={m.with} format={(v) => pct(v, 2)} /></td>
-                  <td className="num" style={{ textAlign: "right" }}><AnimatedNumber value={m.without} format={(v) => pct(v, 2)} /></td>
+                  <td className="num" style={{ textAlign: "right" }}><FormattedNumber value={m.with} format={(v) => pct(v, 2)} /></td>
+                  <td className="num" style={{ textAlign: "right" }}><FormattedNumber value={m.without} format={(v) => pct(v, 2)} /></td>
                 </tr>
               ))}
             </tbody>

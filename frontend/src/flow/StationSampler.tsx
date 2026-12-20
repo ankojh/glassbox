@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useLab } from "../store";
 import { Info } from "../components/Info";
 import { Seg, Skeleton, Slider } from "../components/ui";
 import { pct, vis } from "../lib/color";
-import { AnimatedNumber, useFlipList } from "../lib/motion";
+import { FormattedNumber } from "../components/FormattedNumber";
 import {
   FlowData,
   LocalSamplerCfg,
@@ -11,14 +11,12 @@ import {
   summarizeShift,
 } from "./samplerPreview";
 
-type TimelineState = "idle" | "pending" | "on" | "done";
 
 type Station7Props = {
   flow: FlowData;
   preview: SamplerPreview;
   beforePreview: SamplerPreview | null;
   showBeforeAfter: boolean;
-  morphReady: boolean;
   localCfg: LocalSamplerCfg;
   onDraftChange: (patch: Partial<LocalSamplerCfg>) => void;
   onCommitCfg: (patch: Partial<LocalSamplerCfg>) => void;
@@ -27,7 +25,6 @@ type Station7Props = {
   onRerun: () => void;
   rerunning: boolean;
   busy: boolean;
-  timelineState: TimelineState;
   stationRef?: React.Ref<HTMLElement>;
   onInteract?: () => void;
 };
@@ -37,7 +34,6 @@ export function StationSampler({
   preview,
   beforePreview,
   showBeforeAfter,
-  morphReady,
   localCfg,
   onDraftChange,
   onCommitCfg,
@@ -46,7 +42,6 @@ export function StationSampler({
   onRerun,
   rerunning,
   busy,
-  timelineState,
   stationRef,
   onInteract,
 }: Station7Props) {
@@ -57,8 +52,6 @@ export function StationSampler({
   const chosen = preview.chosen;
   const top0 = topRows[0];
 
-  const orderKey = topRows.map((r) => r.id).join(",");
-  const listRef = useFlipList(orderKey, 220);
 
   const beforeMap = new Map<number, number>();
   if (showBeforeAfter && beforePreview) {
@@ -82,15 +75,10 @@ export function StationSampler({
   const remW = Math.max(0, 1 - acc);
 
   const uPct = preview.u !== null ? Math.max(0, Math.min(100, preview.u * 100)) : 50;
-  const uOver = Math.min(98, Math.max(uPct + 9, 92));
-  const uUnder = Math.max(2, uPct - 6);
-  const uSettle = Math.min(99, uPct + 2);
 
   const stCls = [
     "flow-station",
     isStale ? "stale" : "",
-    timelineState === "on" ? "on" : "",
-    timelineState === "done" ? "done" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -166,7 +154,7 @@ export function StationSampler({
                 After the sampler:{" "}
                 <b className="num">
                   {preview.approximate ? "~" : ""}
-                  <AnimatedNumber value={preview.alive} format={(v) => Math.round(v).toLocaleString()} />
+                  <FormattedNumber value={preview.alive} format={(v) => Math.round(v).toLocaleString()} />
                 </b>{" "}
                 {preview.alive === 1 ? "token" : "tokens"} left
                 {preview.approximate ? " (live estimate)" : ""}
@@ -177,15 +165,13 @@ export function StationSampler({
               </button>
             </div>
 
-            <div ref={listRef} className="col" style={{ gap: 4 }}>
-              {topRows.map((r, idx) => {
+            <div className="col" style={{ gap: 4 }}>
+              {topRows.map((r) => {
                 const prevP = beforeMap.get(r.id);
-                const useStart = showBeforeAfter && !morphReady && prevP !== undefined;
-                const barVal = Math.max(0, Math.min(1, useStart ? prevP : r.p));
+                const barVal = Math.max(0, Math.min(1, r.p));
                 return (
                   <div
                     key={r.id}
-                    data-flip-key={String(r.id)}
                     className={`flow-prob${chosen && !preview.approximate && r.id === chosen.id ? " chosen" : ""}`}
                   >
                     <span className="lbl" title={`#${r.id}`}>
@@ -193,11 +179,10 @@ export function StationSampler({
                     </span>
                     <span className="track">
                       <span
-                        className="fill anim"
+                        className="fill"
                         style={
                           {
                             display: "block",
-                            "--i": idx,
                             "--bar": barVal,
                           } as React.CSSProperties
                         }
@@ -207,14 +192,13 @@ export function StationSampler({
                       {showBeforeAfter && beforePreview ? (
                         <>
                           {prevP !== undefined ? `${Math.round(prevP * 100)}%` : "new"} →{" "}
-                          <AnimatedNumber
-                            from={prevP ?? 0}
+                          <FormattedNumber
                             value={r.p}
                             format={(v) => `${Math.round(v * 100)}%`}
                           />
                         </>
                       ) : (
-                        <AnimatedNumber value={r.p} format={(v) => pct(v, 1)} />
+                        <FormattedNumber value={r.p} format={(v) => pct(v, 1)} />
                       )}
                     </span>
                   </div>
@@ -226,7 +210,7 @@ export function StationSampler({
 
             {chosen && !preview.greedy && preview.u !== null && !preview.approximate && (
               <>
-                <div className="flow-dice anim" role="img" aria-label={`Dice roll at ${preview.u.toFixed(2)}`}>
+                <div className="flow-dice" role="img" aria-label={`Dice roll at ${preview.u.toFixed(2)}`}>
                   <div className="flow-dice-bar">
                     {diceSegs.map((seg) => (
                       <span
@@ -246,14 +230,11 @@ export function StationSampler({
                       {
                         left: `${uPct}%`,
                         "--u-pct": `${uPct}%`,
-                        "--u-over": `${uOver}%`,
-                        "--u-under": `${uUnder}%`,
-                        "--u-settle": `${uSettle}%`,
                       } as React.CSSProperties
                     }
                   />
                 </div>
-                <p className="flow-say anim">
+                <p className="flow-say">
                   {top0 && chosen.id !== top0.id
                     ? `The dice landed at ${preview.u.toFixed(2)}, inside “${chosen.text}” (${Math.round(chosen.p * 100)}%), not “${top0.text}” (${Math.round(top0.p * 100)}%). Unlikely picks happen.`
                     : `The dice landed at ${preview.u.toFixed(2)}, inside “${chosen.text}” (${Math.round(chosen.p * 100)}%), the top choice.`}
@@ -263,7 +244,7 @@ export function StationSampler({
             )}
 
             {chosen && !preview.greedy && (preview.approximate || preview.u === null) && (
-              <p className="flow-say anim">
+              <p className="flow-say">
                 Next token will most likely pick “{(top0 ?? chosen).text}” ({Math.round((top0 ?? chosen).p * 100)}%)
                 {preview.u === null ? " — loading exact dice roll…" : " — release slider to confirm exact roll."}
                 <Info term="seed" />
@@ -271,7 +252,7 @@ export function StationSampler({
             )}
 
             {chosen && preview.greedy && (
-              <p className="flow-say anim">
+              <p className="flow-say">
                 Greedy mode: always picks the top token “{chosen.text}” ({Math.round(chosen.p * 100)}%), no dice roll.
                 <Info term="greedy" />
               </p>
@@ -384,8 +365,6 @@ type Station8Props = {
   onNext: () => void;
   onPlay: () => void;
   onStop: () => void;
-  timelineState: TimelineState;
-  justAddedPulse: number;
   stationRef?: React.Ref<HTMLElement>;
 };
 
@@ -402,21 +381,9 @@ export function StationResult({
   controlsDisabled = false,
   onPlay,
   onStop,
-  timelineState,
-  justAddedPulse,
   stationRef,
 }: Station8Props) {
   const { state, setTab } = useLab();
-  const [pulseActive, setPulseActive] = useState(false);
-
-  // Brief one-shot pop + glow when a new token arrives during Keep going (no timeline),
-  // cleared cleanly after 1450ms so document.getAnimations() stays empty at rest.
-  useEffect(() => {
-    if (justAddedPulse === 0) return;
-    setPulseActive(true);
-    const t = window.setTimeout(() => setPulseActive(false), 1450);
-    return () => window.clearTimeout(t);
-  }, [justAddedPulse]);
 
   const tail = flow.tokens.slice(-12);
   const tailText = tail.map((t) => t.text).join("");
@@ -434,8 +401,6 @@ export function StationResult({
   const stCls = [
     "flow-station",
     isStale ? "stale" : "",
-    timelineState === "on" ? "on" : "",
-    timelineState === "done" ? "done" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -469,7 +434,7 @@ export function StationResult({
           {prefix}
           {tailText}
           {chosen && (
-            <span className={`flow-result-pick newtok anim${pulseActive ? " tok-arrive" : ""}`}>
+            <span className="flow-result-pick newtok">
               {chosen.text}
             </span>
           )}
@@ -521,7 +486,7 @@ export function StationResult({
             )}
             {chosen && (
               <span
-                className={`flow-slot new anim${pulseActive ? " tok-arrive" : ""}`}
+                className="flow-slot new"
                 title={`Next token slot: ${vis(chosen.text)}`}
               >
                 {vis(chosen.text)}

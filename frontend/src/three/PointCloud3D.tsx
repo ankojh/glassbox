@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import { Canvas, ThreeEvent } from "@react-three/fiber";
 import { Html, Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { CameraEaseIn } from "../lib/motion";
 
 export type Pt = { x: number; y: number; z: number; label: string; color: [number, number, number]; size?: number; id?: number };
 
@@ -39,7 +38,6 @@ export default function PointCloud3D({
     <div style={{ position: "absolute", inset: 0 }}>
     <div ref={portal} style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }} />
     <Canvas frameloop="demand" dpr={[1, 1.5]} camera={{ position: [0, 0, 6.5], fov: 50 }} raycaster={{ params: { Points: { threshold: 0.06 } } as any }}>
-      <CameraEaseIn />
       <points geometry={geo}
         onPointerMove={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); setHover(e.index ?? null); }}
         onPointerOut={() => setHover(null)}

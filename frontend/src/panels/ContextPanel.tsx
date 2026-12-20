@@ -1,12 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import { generate } from "../gen";
 import { useLab, Token, Intervention, layerName } from "../store";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { Seg, Skeleton, Switch } from "../components/ui";
 import { Info } from "../components/Info";
-import { FlightController } from "../flow/flight";
-import { useReducedMotion } from "../lib/motion";
 
 export function tokDisplay(t: string) {
   return t.replace(/\n/g, "↵") || "∅";
@@ -134,45 +132,7 @@ function TokenStrip() {
   const selHead = useLab((s) => s.selHead);
   const rev = useLab((s) => s.rev);
   const generating = useLab((s) => s.generating);
-  const reduced = useReducedMotion();
   const [attn, setAttn] = useState<number[] | null>(null);
-  const [freshUid, setFreshUid] = useState<number | null>(null);
-  const prevLenRef = useRef<number>(state.tokens.length);
-  const prevLastUidRef = useRef<number | null>(state.tokens.at(-1)?.uid ?? null);
-  const stripRef=useRef<HTMLDivElement>(null);
-  const freshFlight=useRef(new FlightController());
-  const freshTimer = useRef<number | null>(null);
-
-  // Pop + glow ONLY the newest generated token when appended, then clear so nothing animates at rest.
-  useEffect(() => {
-    const toks = state.tokens;
-    const last = toks.at(-1);
-    const grew = toks.length > prevLenRef.current && last && last.src === "gen" && last.uid !== prevLastUidRef.current;
-    prevLenRef.current = toks.length;
-    prevLastUidRef.current = last?.uid ?? null;
-    if (grew && !reduced) {
-      const target=Array.from(stripRef.current?.querySelectorAll('.tk') ?? []).at(-1);
-      if(stripRef.current && target){
-        freshFlight.current.finishAll();
-        let overlay=stripRef.current.querySelector<HTMLDivElement>('.flight-layer');
-        if(!overlay){overlay=document.createElement('div');overlay.className='flight-layer';stripRef.current.append(overlay);}
-        freshFlight.current.attach(overlay);
-        freshFlight.current.flyChip({fromEl:document.querySelector('.flow-result-pick')??stripRef.current.querySelector('.row'),toEl:target,label:vis(last.text),duration:400});
-      }
-      setFreshUid(last.uid);
-      if (freshTimer.current !== null) window.clearTimeout(freshTimer.current);
-      freshTimer.current = window.setTimeout(() => {
-        freshTimer.current = null;
-        setFreshUid(null);
-      }, 1450);
-    }
-  }, [state.tokens, reduced]);
-
-  useEffect(() => () => {
-    freshFlight.current.clearAll();
-    if (freshTimer.current !== null) window.clearTimeout(freshTimer.current);
-  }, []);
-
   useEffect(() => {
     if (colorBy !== "attention" || selPos === null || generating) return;
     api.get("/attention", { slot: selLayer, head: selHead }).then((d) => {
@@ -186,7 +146,7 @@ function TokenStrip() {
   }, [colorBy, selPos, selLayer, selHead, rev, generating]);
 
   return (
-    <div ref={stripRef} className="col" style={{ gap: 8, position:"relative" }}>
+    <div className="col" style={{ gap: 8, position:"relative" }}>
       <div className="row">
         <select className="input" value={colorBy} onChange={(e) => set({ colorBy: e.target.value as any })} aria-label="Colour tokens by" style={{ fontSize: 12 }}>
           <option value="none">plain</option>
@@ -209,7 +169,6 @@ function TokenStrip() {
       <div className="tokens" style={{ maxHeight: 340, overflowY: "auto", padding: 2 }}>
         {state.tokens.map((t) => {
           const special = t.piece.startsWith("<|") || t.piece.startsWith("<");
-          const isNew = freshUid === t.uid;
           const cls = [
             "tk",
             selPos === t.i ? "sel" : "",
@@ -218,7 +177,6 @@ function TokenStrip() {
             t.stale ? "stale" : "",
             !t.cached ? "uncached" : "",
             special && t.text.startsWith("<") ? "special" : "",
-            isNew ? "tok-arrive" : "",
           ].filter(Boolean).join(" ");
           return (
             <React.Fragment key={t.uid}>
@@ -350,28 +308,12 @@ function ActiveEdits() {
   const state = useLab((s) => s.state)!;
   const act = useLab((s) => s.act);
   const setTab = useLab((s) => s.setTab);
-  const reduced = useReducedMotion();
-  const [leaving, setLeaving] = useState<Record<number, boolean>>({});
   const knobDiff = Object.keys(state.knobs).filter((k) => JSON.stringify(state.knobs[k]) !== JSON.stringify(state.default_knobs[k]));
   const c = state.cache;
   const total = state.interventions.length + knobDiff.length + state.modified_weights.length;
 
   const removeIntervention = (id: number) => {
-    if (reduced) {
-      api.del(`/interventions/${id}`).then((s) => useLab.getState().setState(s));
-      return;
-    }
-    setLeaving((prev) => ({ ...prev, [id]: true }));
-    window.setTimeout(() => {
-      api.del(`/interventions/${id}`).then((s) => {
-        setLeaving((prev) => {
-          const next = { ...prev };
-          delete next[id];
-          return next;
-        });
-        useLab.getState().setState(s);
-      });
-    }, 180);
+    api.del(`/interventions/${id}`).then((s) => useLab.getState().setState(s));
   };
 
   return (
@@ -382,7 +324,7 @@ function ActiveEdits() {
       </h4>
       {total === 0 && <span className="faint">Nothing changed yet: the model is running exactly as trained. Ablations, steering, weight edits and knob changes all show up here, each with its own switch.</span>}
       {state.interventions.map((iv) => (
-        <div key={iv.id} className={`edit-chip-wrap${leaving[iv.id] ? " leaving" : ""}`}>
+        <div key={iv.id} className="edit-chip-wrap">
           <div className={`edit-chip${iv.enabled ? "" : " off"}`}>
             <Switch
               checked={iv.enabled}

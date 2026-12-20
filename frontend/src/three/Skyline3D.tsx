@@ -3,7 +3,6 @@ import { Canvas, ThreeEvent, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { getRamp } from "../lib/color";
-import { CameraEaseIn } from "../lib/motion";
 
 /** Layers × tokens as a field of columns. Height and colour = a per-(layer, token) value. */
 function Scene({
@@ -49,7 +48,6 @@ function Scene({
 
   return (
     <>
-      <CameraEaseIn />
       <ambientLight intensity={0.75} />
       <directionalLight position={[10, 25, 10]} intensity={1.2} />
       <instancedMesh

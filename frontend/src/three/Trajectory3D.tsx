@@ -2,7 +2,6 @@ import { useMemo, useRef } from "react";
 import { Canvas, ThreeEvent } from "@react-three/fiber";
 import { Html, Line, OrbitControls } from "@react-three/drei";
 import { getRamp, vis } from "../lib/color";
-import { CameraEaseIn } from "../lib/motion";
 
 /** Each token's residual vector, layer by layer, as a path through PCA space. */
 export default function Trajectory3D({
@@ -36,7 +35,6 @@ export default function Trajectory3D({
     <div style={{ position: "absolute", inset: 0 }}>
     <div ref={portal} style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }} />
     <Canvas frameloop="demand" dpr={[1, 1.5]} camera={{ position: [0, 1.5, 7], fov: 50 }}>
-      <CameraEaseIn />
       {paths.map((p, t) => {
         const on = sel === t;
         return (
