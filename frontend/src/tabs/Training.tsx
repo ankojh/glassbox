@@ -1,0 +1,89 @@
+import { useState } from "react";
+import { useLab, useRun } from "../store";
+import { Card, Check, ErrorBox, Explain, Field, Loading, Num, Seg, Slider, TabHead } from "../components/ui";
+import { Info } from "../components/Info";
+import { LineChart, TokenHeat } from "../components/charts";
+import { fmt } from "../lib/color";
+
+export function Training() {
+  const { act } = useLab();
+  const tr = useRun<any>();
+  const ev = useRun<any>();
+  const [text, setText] = useState("Q: What is the name of the lab's mascot?\nA: The lab's mascot is a purple axolotl named Ziggy.");
+  const [prompt, setPrompt] = useState("Q: What is the name of the lab's mascot?\nA:");
+  const [onlyAnswer, setOnlyAnswer] = useState(true);
+  const [steps, setSteps] = useState(10);
+  const [lr, setLr] = useState(3e-4);
+  const [scope, setScope] = useState("mlp");
+  const [layer, setLayer] = useState(20);
+  const [opt, setOpt] = useState<"adam" | "sgd">("adam");
+  const [evalText, setEvalText] = useState("The capital of France is Paris. Water boils at 100 degrees Celsius.");
+  const losses: number[] = tr.data?.losses ?? [];
+  return (
+    <>
+      <TabHead title="Training" info="loss" sub="Run live gradient descent on custom text, watch the loss drop, and check what the model forgets." />
+      <div className="grid2">
+        <Card title="Teach the model something" info="gradient">
+          <Field label="training text"><textarea className="input" rows={4} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+          <Check label="only learn the answer (don't train on the prompt part)" checked={onlyAnswer} onChange={setOnlyAnswer} />
+          {onlyAnswer && <Field label="prompt part (must be the start of the training text)"><input className="input mono" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></Field>}
+          <div className="row">
+            <span className="label">Weights allowed to change</span>
+            <select className="input" value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Scope">
+              <option value="all">everything (134.5M)</option>
+              <option value="mlp">all MLPs</option>
+              <option value="attention">all attention</option>
+              <option value="layer">one whole layer</option>
+              <option value="layer_mlp">one layer's MLP</option>
+              <option value="norms">norm gains only</option>
+              <option value="embedding">embedding table</option>
+            </select>
+            {(scope === "layer" || scope === "layer_mlp") && <><span className="faint">layer</span><Num value={layer} onChange={setLayer} min={0} max={29} label="Layer" /></>}
+          </div>
+          <div className="grid3">
+            <Slider label="learning rate" info="learning_rate" value={lr} min={1e-6} max={1e-2} log onChange={setLr} format={(v) => v.toExponential(1)} />
+            <Slider label="steps" info="training_steps" value={steps} min={1} max={60} step={1} onChange={setSteps} />
+          </div>
+          <div className="row">
+            <Seg value={opt} onChange={setOpt} label="Optimizer" info="optimizer" options={[{ v: "adam", l: "Adam" }, { v: "sgd", l: "plain SGD" }]} />
+            <span className="faint"><Info term="adam" /> Adam · <Info term="sgd" /> SGD</span>
+            <button className="btn primary" disabled={tr.loading} onClick={() => tr.run("/train", { text, steps, lr, scope, layer, optimizer: opt, prompt: onlyAnswer ? prompt : null })}>Train</button>
+            <Loading on={tr.loading} label="training on the Mac Mini…" />
+            <button className="btn danger" onClick={() => act("/weights/edit", { op: "reset_all" })}>Undo all training</button>
+          </div>
+          <ErrorBox error={tr.error || tr.data?.error} />
+          <p className="faint">Afterwards, put the question in the prompt (without the answer) and generate. Training is cumulative until you undo it.</p>
+        </Card>
+        <Card title="Result" info="loss" hint={tr.data && !tr.data.error ? `${tr.data.params.toLocaleString()} trainable numbers · ${fmt(tr.data.seconds, 1)} s` : ""}>
+          {losses.length > 0 ? (
+            <>
+              <LineChart height={180} markers series={[{ name: "loss (nats per token)", values: losses }]} xLabels={losses.map((_, i) => String(i + 1))} />
+              <span className="label-row"><span className="label">Gradient size per step</span><Info term="gradient" /></span>
+              <LineChart height={120} series={[{ name: "gradient size", values: tr.data.grad_norms }]} xLabels={losses.map((_, i) => String(i + 1))} />
+              <span className="label">How surprised the model is by each token, before → after (bits)</span>
+              <TokenHeat tokens={tr.data.tokens.slice(1)} values={tr.data.before.map((b: number) => b / Math.LN2)} fmtV={(v) => `${fmt(v, 2)} bits before`} />
+              <TokenHeat tokens={tr.data.tokens.slice(1)} values={tr.data.after.map((b: number) => b / Math.LN2)} fmtV={(v) => `${fmt(v, 2)} bits after`} />
+            </>
+          ) : <p className="faint">Loss curves and per-token surprise appear here after training.</p>}
+        </Card>
+      </div>
+      <div className="grid2">
+        <Card title="Did it forget anything?" info="catastrophic_forgetting" hint="measure loss on any other text">
+          <textarea className="input" rows={3} value={evalText} onChange={(e) => setEvalText(e.target.value)} aria-label="Evaluation text" />
+          <div className="row">
+            <button className="btn" onClick={() => ev.run("/loss", { text: evalText })}>Measure</button>
+            <Loading on={ev.loading} />
+            {ev.data && !ev.data.error && <span className="small">mean loss <Info term="loss" /> <b className="num">{fmt(ev.data.mean, 3)}</b> nats · perplexity <Info term="perplexity" /> <b className="num">{fmt(Math.exp(ev.data.mean), 1)}</b></span>}
+          </div>
+          {ev.data?.losses && <TokenHeat tokens={ev.data.tokens.slice(1)} values={ev.data.losses.map((l: number) => l / Math.LN2)} fmtV={(v) => `${fmt(v, 2)} bits`} />}
+          <p className="faint">Measure before and after training. If unrelated text gets harder, the update damaged general knowledge (catastrophic forgetting <Info term="catastrophic_forgetting" />). Smaller learning rates and narrower scopes forget less.</p>
+        </Card>
+        <Explain title="What training actually does" open>
+          <p>The loss <Info term="loss" /> is the average surprise (cross-entropy) of each true next token. <b>Backpropagation</b> computes, for every allowed weight, which direction would reduce it. The optimizer then nudges each weight a tiny step that way. Adam keeps running averages of past gradients so each weight gets its own step size.</p>
+          <p>Pre-training did exactly this on trillions of tokens. Here you're doing it on one sentence, so the model memorises quickly, and overwrites other things just as quickly. Too high a learning rate makes the loss jump around or explode.</p>
+          <p><b>Perplexity</b> <Info term="perplexity" /> is e<sup>loss</sup>: roughly how many equally likely options the model is choosing between per token.</p>
+        </Explain>
+      </div>
+    </>
+  );
+}

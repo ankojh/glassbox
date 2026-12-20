@@ -1,0 +1,1249 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, decode } from "../api";
+import { generate } from "../gen";
+import { FlowChange, useLab } from "../store";
+import { Info } from "../components/Info";
+import { Check, Empty, ErrorBox, Loading, Slider, TabHead } from "../components/ui";
+import { css, fmt, pct, vis } from "../lib/color";
+import { TokenPicker } from "../panels/ContextPanel";
+import {
+  computeSamplerPreview,
+  FlowData,
+  LocalSamplerCfg,
+  SamplerPreview,
+  summarizeShift,
+} from "../flow/samplerPreview";
+import { StationLayers } from "../flow/StationLayers";
+import { StationResult, StationSampler } from "../flow/StationSampler";
+
+let nextChangeSeq = 1;
+let flowMutedDepth = 0;
+
+async function runMutedFlow<T>(fn: () => Promise<T>): Promise<T> {
+  flowMutedDepth += 1;
+  try {
+    const res = await fn();
+    useLab.getState().setFlowState({ knownRev: useLab.getState().rev });
+    return res;
+  } finally {
+    window.setTimeout(() => {
+      flowMutedDepth = Math.max(0, flowMutedDepth - 1);
+    }, 0);
+  }
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function renderTemplateText(rendered: string) {
+  const parts = rendered.split(/(<\|[^|]+\|>)/g);
+  return parts.map((part, i) =>
+    part.startsWith("<|") && part.endsWith("|>") ? (
+      <span key={i} className="flow-special">
+        {part}
+      </span>
+    ) : (
+      <React.Fragment key={i}>{part}</React.Fragment>
+    ),
+  );
+}
+
+export function Flow() {
+  const { state, info, rev, generating, theme, flowState, setFlowState } = useLab();
+  const { flow, before, staleFrom, changes, flowInterventions, flowSamplerCfg } = flowState;
+
+  const [loading, setLoading] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Inline "Change this" drawers
+  const [openEdit, setOpenEdit] = useState<Record<number, boolean>>({});
+  const toggleEdit = (k: number) => setOpenEdit((prev) => ({ ...prev, [k]: !prev[k] }));
+
+  // Station 1 draft compose state
+  const [draftRaw, setDraftRaw] = useState("");
+  const [draftMsgs, setDraftMsgs] = useState<{ role: string; content: string }[]>([]);
+
+  // Station 2 optimistic checkbox state
+  const [pendingTemplate, setPendingTemplate] = useState<boolean | null>(null);
+
+  // Station 3 selected token (keyed by uid when available, fallback index)
+  const [selTokUid, setSelTokUid] = useState<number | null>(null);
+  const [replacingTok, setReplacingTok] = useState(false);
+
+  // Station 4 embedding edit state
+  const [selEmbIdx, setSelEmbIdx] = useState<number | null>(null);
+  const [noiseStd, setNoiseStd] = useState(0.5);
+  const [mixTok, setMixTok] = useState<number | null>(null);
+  const [mixAlpha, setMixAlpha] = useState(0.5);
+
+  // Station 7 local sampler draft (never fires network requests while dragging)
+  const [localSampler, setLocalSampler] = useState<LocalSamplerCfg>(() => {
+    const s = useLab.getState().state?.sampler;
+    return {
+      mode: s?.mode === "greedy" ? "greedy" : "sample",
+      temperature: Number(s?.temperature ?? 0.7),
+      top_k: Number(s?.top_k ?? 50),
+      top_p: Number(s?.top_p ?? 0.95),
+      min_p: Number(s?.min_p ?? 0),
+    };
+  });
+
+  // Play loop state (per-run token + AbortController so Stop->Play never overlaps)
+  const [playing, setPlaying] = useState(false);
+  const playRunRef = useRef<{ id: number; abort: AbortController } | null>(null);
+  const playSeqRef = useRef(0);
+
+  // Edit lock to prevent overlapping intervention/context writes
+  const editBusyRef = useRef(false);
+  const seqRef = useRef(0);
+
+  const busy = editBusy || playing || generating || rerunning;
+
+  const withEditLock = useCallback(async (fn: () => Promise<void>) => {
+    if (editBusyRef.current) return;
+    editBusyRef.current = true;
+    setEditBusy(true);
+    try {
+      await fn();
+    } finally {
+      editBusyRef.current = false;
+      setEditBusy(false);
+    }
+  }, []);
+
+  // Run a Flow-originated mutation (module-scoped depth so undo closures survive tab switches)
+  const runMuted = runMutedFlow;
+
+  const fetchFlow = useCallback(
+    async (opts?: { isRerun?: boolean; keepChanges?: boolean }) => {
+      const my = ++seqRef.current;
+      if (opts?.isRerun) setRerunning(true);
+      else setLoading(true);
+      try {
+        const d = await api.get<FlowData>("/flow");
+        if (my !== seqRef.current) return null;
+        const live = useLab.getState();
+        const snapIvs = (live.state?.interventions ?? []).map((iv) => ({ ...iv }));
+        const snapSampler = live.state?.sampler ? { ...live.state.sampler } : null;
+        setFlowState((prev) => ({
+          flow: d,
+          knownRev: live.rev,
+          flowInterventions: snapIvs,
+          flowSamplerCfg: snapSampler,
+          changes: opts?.keepChanges ? prev.changes : {},
+        }));
+        setError(null);
+        return d;
+      } catch (e: any) {
+        if (my === seqRef.current) setError(String(e.message || e));
+        return null;
+      } finally {
+        if (my === seqRef.current) {
+          setLoading(false);
+          setRerunning(false);
+        }
+      }
+    },
+    [setFlowState],
+  );
+
+  // Sync local sampler sliders when server sampler config changes
+  useEffect(() => {
+    if (!state?.sampler) return;
+    const s = state.sampler;
+    setLocalSampler({
+      mode: s.mode === "greedy" ? "greedy" : "sample",
+      temperature: Number(s.temperature ?? 0.7),
+      top_k: Number(s.top_k ?? 50),
+      top_p: Number(s.top_p ?? 0.95),
+      min_p: Number(s.min_p ?? 0),
+    });
+  }, [
+    state?.sampler?.mode,
+    state?.sampler?.temperature,
+    state?.sampler?.top_k,
+    state?.sampler?.top_p,
+    state?.sampler?.min_p,
+  ]);
+
+  // Sync Station 1 draft when state.compose updates
+  useEffect(() => {
+    if (!state?.compose) return;
+    setDraftRaw(state.compose.raw);
+    setDraftMsgs(state.compose.messages.map((m) => ({ ...m })));
+  }, [JSON.stringify(state?.compose)]);
+
+  // Clean up any Change pill whose intervention was deleted from outside Flow
+  useEffect(() => {
+    if (!state) return;
+    const ids = new Set(state.interventions.map((i) => i.id));
+    setFlowState((prev) => {
+      let dirty = false;
+      const next: Record<number, FlowChange[]> = {};
+      for (const [k, list] of Object.entries(prev.changes)) {
+        const filtered = list.filter((ch) => ch.ivId === undefined || ids.has(ch.ivId));
+        if (filtered.length !== list.length) dirty = true;
+        if (filtered.length > 0) next[Number(k)] = filtered;
+      }
+      return dirty ? { changes: next } : {};
+    });
+  }, [state?.interventions, setFlowState]);
+
+  // Initial load + refetch on external rev changes (preserving edit state across tab switches & outside edits)
+  useEffect(() => {
+    if (generating || playRunRef.current || flowMutedDepth > 0) return;
+    const fs = useLab.getState().flowState;
+    if (fs.flow === null) {
+      fetchFlow({ keepChanges: true });
+      return;
+    }
+    if (rev !== fs.knownRev) {
+      // Outside state change: keep recorded changes, mark downstream stale while refetching,
+      // then clear before/stale once fresh flow arrives.
+      const hadPendingStale = fs.staleFrom !== null;
+      if (!hadPendingStale) {
+        setFlowState({ before: null, staleFrom: 2 });
+      } else {
+        setFlowState({ before: null });
+      }
+      fetchFlow({ keepChanges: true }).then((d) => {
+        if (d) {
+          setFlowState((prev) => ({
+            staleFrom: prev.editCounter === fs.editCounter ? null : prev.staleFrom,
+          }));
+        }
+      });
+    }
+  }, [rev, generating, fetchFlow, setFlowState]);
+
+  useEffect(() => {
+    return () => {
+      const run = playRunRef.current;
+      playRunRef.current = null;
+      if (run) run.abort.abort();
+    };
+  }, []);
+
+  const markEdited = useCallback(
+    (station: number, change: Omit<FlowChange, "id">) => {
+      const id = `ch-${nextChangeSeq++}`;
+      setFlowState((prev) => ({
+        changes: {
+          ...prev.changes,
+          [station]: [...(prev.changes[station] ?? []), { ...change, id }],
+        },
+        staleFrom: prev.staleFrom === null ? station + 1 : Math.min(prev.staleFrom, station + 1),
+        before: null,
+        editCounter: prev.editCounter + 1,
+      }));
+    },
+    [setFlowState],
+  );
+
+  const handleUndo = useCallback(
+    (station: number, changeId: string) =>
+      withEditLock(async () => {
+        const list = useLab.getState().flowState.changes[station] ?? [];
+        const ch = list.find((c) => c.id === changeId);
+        if (!ch) return;
+        await ch.undo();
+        setFlowState((prev) => {
+          const cur = prev.changes[station] ?? [];
+          const nextList = cur.filter((c) => c.id !== changeId);
+          const nextChanges = { ...prev.changes };
+          if (nextList.length > 0) nextChanges[station] = nextList;
+          else delete nextChanges[station];
+          return {
+            changes: nextChanges,
+            staleFrom: prev.staleFrom === null ? station + 1 : Math.min(prev.staleFrom, station + 1),
+            before: null,
+            editCounter: prev.editCounter + 1,
+          };
+        });
+      }),
+    [withEditLock, setFlowState],
+  );
+
+  // B1: Preview uses the interventions & sampler config frozen at fetch time, NOT live edits,
+  // so Station 7 stays unchanged until Rerun and before->after reflects the real delta.
+  const preview = useMemo<SamplerPreview | null>(() => {
+    if (!flow || flow.empty) return null;
+    return computeSamplerPreview(
+      flow,
+      localSampler,
+      flowInterventions,
+      flowSamplerCfg ?? undefined,
+      info?.arch?.vocab ?? 49152,
+    );
+  }, [flow, localSampler, flowInterventions, flowSamplerCfg, info?.arch?.vocab]);
+
+  const handleRerun = async () => {
+    const cur = useLab.getState().flowState;
+    if (!cur.flow || cur.flow.empty) return;
+    const prevFlow = cur.flow;
+    const prevPreview = preview;
+    const fromStation = cur.staleFrom !== null ? cur.staleFrom - 1 : 5;
+    const startEditCounter = cur.editCounter;
+    const d = await fetchFlow({ isRerun: true, keepChanges: true });
+    if (d && !d.empty) {
+      // S1: Only clear stale state if no new edit arrived while the rerun was in flight
+      if (useLab.getState().flowState.editCounter === startEditCounter) {
+        setFlowState({
+          before: { flow: prevFlow, preview: prevPreview, fromStation },
+          staleFrom: null,
+        });
+      }
+    }
+  };
+
+  const handleNextToken = async () => {
+    if (generating || playRunRef.current || editBusyRef.current) return;
+    setFlowState({ before: null, staleFrom: null });
+    await runMuted(() => generate(1, false));
+    await fetchFlow({ keepChanges: true });
+  };
+
+  const handleStop = () => {
+    const run = playRunRef.current;
+    playRunRef.current = null;
+    if (run) run.abort.abort();
+    setPlaying(false);
+    api.post("/stop").catch(() => {});
+  };
+
+  const handlePlay = async () => {
+    if (generating || playRunRef.current || editBusyRef.current) return;
+    const myId = ++playSeqRef.current;
+    const ac = new AbortController();
+    playRunRef.current = { id: myId, abort: ac };
+    setPlaying(true);
+    setFlowState({ before: null, staleFrom: null });
+    try {
+      for (let step = 0; step < 40; step++) {
+        if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
+        const r = await runMuted(() => generate(1, false));
+        if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
+        await fetchFlow({ keepChanges: true });
+        if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
+        setFlowState({ before: null, staleFrom: null });
+        const lastId = useLab.getState().lastStep?.chosen?.id;
+        const eos = useLab.getState().info?.eos;
+        if (r.count === 0 || lastId === eos || lastId === 0) break;
+        await sleepAbortable(400, ac.signal);
+      }
+    } finally {
+      if (playRunRef.current?.id === myId) {
+        playRunRef.current = null;
+        setPlaying(false);
+      }
+    }
+  };
+
+  const isStale = (station: number) => staleFrom !== null && station >= staleFrom;
+  const isFirstStale = (station: number) => staleFrom !== null && station === staleFrom;
+
+  const renderChanges = (station: number) => {
+    const list = changes[station] ?? [];
+    if (!list.length) return null;
+    return list.map((ch) => (
+      <span key={ch.id} className="flow-change-item">
+        <span className="pill warn">Changed: {ch.label}</span>
+        <button
+          type="button"
+          className="link-btn"
+          disabled={busy}
+          onClick={() => handleUndo(station, ch.id)}
+        >
+          Undo
+        </button>
+      </span>
+    ));
+  };
+
+  // Station 1 actions
+  const applyPrompt = () =>
+    withEditLock(async () => {
+      const curState = useLab.getState().state;
+      if (!curState) return;
+      const prevCompose = JSON.parse(JSON.stringify(curState.compose));
+      const nextCompose =
+        curState.compose.mode === "raw"
+          ? { ...curState.compose, raw: draftRaw }
+          : { ...curState.compose, messages: draftMsgs };
+      await runMuted(() => useLab.getState().act("/compose", nextCompose));
+      setOpenEdit((p) => ({ ...p, 1: false }));
+      markEdited(1, {
+        label: "Prompt edited",
+        undo: async () => {
+          await runMuted(() => useLab.getState().act("/compose", prevCompose));
+        },
+      });
+    });
+
+  // Station 2 action
+  const toggleChatTemplate = (useChat: boolean) => {
+    if (busy) return;
+    withEditLock(async () => {
+      const curState = useLab.getState().state;
+      if (!curState) return;
+      const prevMode = curState.compose.mode;
+      const nextMode = useChat ? "chat" : "raw";
+      if (prevMode === nextMode) return;
+      setPendingTemplate(useChat);
+      try {
+        await runMuted(() => useLab.getState().act("/compose", { mode: nextMode }));
+        markEdited(2, {
+          label: useChat ? "Chat template on" : "Chat template off",
+          undo: async () => {
+            await runMuted(() => useLab.getState().act("/compose", { mode: prevMode }));
+          },
+        });
+      } finally {
+        setPendingTemplate(null);
+      }
+    });
+  };
+
+  // Station 3 actions (uid-targeted so edits survive re-tokenisation or index shifts)
+  const displayTokens = useMemo(() => {
+    if (!flow || flow.empty) return [];
+    if (isStale(3)) return flow.tokens;
+    if (!state) return flow.tokens;
+    return state.tokens.map((t) => ({
+      i: t.i,
+      uid: t.uid,
+      id: t.id,
+      text: t.text,
+      special: t.piece.startsWith("<|") && t.piece.endsWith("|>"),
+      hidden: t.hidden,
+    }));
+  }, [flow, state, staleFrom]);
+
+  const activeTok = useMemo(() => {
+    if (selTokUid === null) return null;
+    return displayTokens.find((t) => (t.uid ?? t.i) === selTokUid) ?? null;
+  }, [displayTokens, selTokUid]);
+
+  const hideToken = (uid: number, idx: number, currentlyHidden: boolean, tokText: string) =>
+    withEditLock(async () => {
+      const op = uid !== undefined ? { op: "hide_uid", uid, hidden: !currentlyHidden } : { op: "hide", indices: [idx], hidden: !currentlyHidden };
+      await runMuted(() => useLab.getState().act("/context", op));
+      markEdited(3, {
+        label: currentlyHidden ? `Unhid “${tokText}”` : `Hid “${tokText}”`,
+        uid,
+        undo: async () => {
+          const undoOp = uid !== undefined ? { op: "hide_uid", uid, hidden: currentlyHidden } : { op: "hide", indices: [idx], hidden: currentlyHidden };
+          await runMuted(() => useLab.getState().act("/context", undoOp));
+        },
+      });
+    });
+
+  const replaceToken = (uid: number, idx: number, oldId: number, newId: number, oldText: string) =>
+    withEditLock(async () => {
+      const prevTokens = useLab.getState().state?.tokens ?? [];
+      const curIdx = prevTokens.findIndex((t) => t.uid === uid);
+      const targetIdx = curIdx >= 0 ? curIdx : idx;
+      await runMuted(() => useLab.getState().act("/context", { op: "replace_uid", uid, id: newId }));
+      const nextTokens = useLab.getState().state?.tokens ?? [];
+      const replacedUid = nextTokens[targetIdx]?.uid ?? uid;
+      setSelTokUid(replacedUid);
+      setReplacingTok(false);
+      markEdited(3, {
+        label: `Replaced “${oldText}”`,
+        uid: replacedUid,
+        undo: async () => {
+          await runMuted(() => useLab.getState().act("/context", { op: "replace_uid", uid: replacedUid, id: oldId }));
+        },
+      });
+    });
+
+  const deleteToken = (uid: number, idx: number, oldId: number, oldText: string) =>
+    withEditLock(async () => {
+      const prevTokens = useLab.getState().state?.tokens ?? [];
+      const curIdx = prevTokens.findIndex((t) => t.uid === uid);
+      const targetIdx = curIdx >= 0 ? curIdx : idx;
+      const afterUid = targetIdx > 0 ? prevTokens[targetIdx - 1]?.uid ?? null : null;
+      const beforeUid = targetIdx + 1 < prevTokens.length ? prevTokens[targetIdx + 1]?.uid ?? null : null;
+      await runMuted(() => useLab.getState().act("/context", { op: "delete_uid", uid }));
+      setSelTokUid(null);
+      markEdited(3, {
+        label: `Deleted “${oldText}”`,
+        undo: async () => {
+          await runMuted(() =>
+            useLab.getState().act("/context", {
+              op: "insert_uid",
+              after_uid: afterUid,
+              before_uid: beforeUid,
+              fallback_at: targetIdx,
+              ids: [oldId],
+            }),
+          );
+        },
+      });
+    });
+
+  // Station 4 decoded embedding strips
+  const embStrips = useMemo(() => {
+    if (!flow || flow.empty) return null;
+    return decode(flow.embeddings.strips);
+  }, [flow, theme]);
+
+  const addEmbNoise = () =>
+    withEditLock(async () => {
+      const std = noiseStd;
+      const res = await runMuted(() =>
+        useLab.getState().act("/interventions", { type: "noise", hook: "embed", layer: "all", std, seed: 1 }),
+      );
+      const createdId: number | undefined = res?.created?.id;
+      markEdited(4, {
+        label: `Added noise σ=${std}`,
+        ivId: createdId,
+        undo: async () => {
+          if (createdId !== undefined) {
+            await runMuted(() =>
+              api.del(`/interventions/${createdId}`).then((s) => useLab.getState().setState(s)),
+            );
+          }
+        },
+      });
+    });
+
+  const addEmbBlend = () =>
+    withEditLock(async () => {
+      if (!flow || flow.empty || mixTok === null) return;
+      const targetIdx = selEmbIdx !== null && selEmbIdx < flow.tokens.length ? selEmbIdx : flow.pos;
+      const tok = mixTok;
+      const alpha = mixAlpha;
+      const res = await runMuted(() =>
+        useLab.getState().act("/interventions", {
+          type: "embed_mix",
+          token: tok,
+          alpha,
+          positions: [targetIdx],
+        }),
+      );
+      const createdId: number | undefined = res?.created?.id;
+      markEdited(4, {
+        label: `Blended #${tok} (α=${alpha})`,
+        ivId: createdId,
+        undo: async () => {
+          if (createdId !== undefined) {
+            await runMuted(() =>
+              api.del(`/interventions/${createdId}`).then((s) => useLab.getState().setState(s)),
+            );
+          }
+        },
+      });
+    });
+
+  // Station 6 actions (Ban / Boost +5 / Pick)
+  const addLogitBias = (id: number, text: string, ban: boolean) =>
+    withEditLock(async () => {
+      const res = await runMuted(() =>
+        useLab.getState().act("/interventions", {
+          type: "logit_bias",
+          token: id,
+          bias: ban ? 0 : 5,
+          ban,
+          label: text,
+        }),
+      );
+      const createdId: number | undefined = res?.created?.id;
+      markEdited(6, {
+        label: ban ? `Banned “${text}”` : `Boosted “${text}” +5`,
+        ivId: createdId,
+        undo: async () => {
+          if (createdId !== undefined) {
+            await runMuted(() =>
+              api.del(`/interventions/${createdId}`).then((s) => useLab.getState().setState(s)),
+            );
+          }
+        },
+      });
+    });
+
+  const pickToken = (id: number) =>
+    withEditLock(async () => {
+      setFlowState({ before: null, staleFrom: null });
+      await runMuted(() => useLab.getState().act("/pick", { id }));
+      await fetchFlow({ keepChanges: true });
+    });
+
+  // Station 7 actions (never dims anything; B3: refetch /api/flow on commit when Station 7 is fresh)
+  const handleSamplerDraft = (patch: Partial<LocalSamplerCfg>) => {
+    setLocalSampler((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleSamplerCommit = async (patch: Partial<LocalSamplerCfg>) => {
+    await runMuted(() => useLab.getState().act("/sampler", patch));
+    const curStale = useLab.getState().flowState.staleFrom;
+    if (curStale === null || curStale > 7) {
+      await fetchFlow({ keepChanges: true });
+    }
+  };
+
+  // Active logit bias map for badges in station 6
+  const biasBadges = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const iv of state?.interventions ?? []) {
+      if (iv.enabled && iv.type === "logit_bias") {
+        m.set(Number(iv.token), iv.ban ? "banned" : `${iv.bias > 0 ? "+" : ""}${iv.bias}`);
+      }
+    }
+    return m;
+  }, [state?.interventions]);
+
+  const lastTok = flow && !flow.empty ? flow.tokens[flow.pos] : null;
+  const showStation6Diff = Boolean(before && before.fromStation <= 5 && flow && !flow.empty);
+  const showStation7Diff = Boolean(before && before.fromStation === 6 && flow && !flow.empty);
+
+  const beforeTopMap = useMemo(() => {
+    const m = new Map<number, number>();
+    if (showStation6Diff && before) {
+      for (const r of before.flow.top) m.set(r.id, r.p);
+    }
+    return m;
+  }, [showStation6Diff, before]);
+
+  const station6Summary = useMemo(() => {
+    if (!showStation6Diff || !before || !flow || flow.empty) return null;
+    return summarizeShift(before.flow.top, flow.top);
+  }, [showStation6Diff, before, flow]);
+
+  // Visible embedding indices (cap to last 8 tokens if long, keeping selected)
+  const visibleEmbIndices = useMemo(() => {
+    if (!flow || flow.empty) return [];
+    const T = flow.tokens.length;
+    if (T <= 10) return Array.from({ length: T }, (_, i) => i);
+    const tail = Array.from({ length: 8 }, (_, k) => T - 8 + k);
+    if (selEmbIdx !== null && selEmbIdx >= 0 && selEmbIdx < T && !tail.includes(selEmbIdx)) {
+      return [selEmbIdx, ...tail];
+    }
+    return tail;
+  }, [flow, selEmbIdx]);
+
+  const embTargetIdx =
+    flow && !flow.empty ? (selEmbIdx !== null && selEmbIdx < flow.tokens.length ? selEmbIdx : flow.pos) : 0;
+  const useChatChecked =
+    pendingTemplate !== null
+      ? pendingTemplate
+      : flow && !flow.empty && isStale(2)
+        ? flow.compose.template_used
+        : state?.compose.mode === "chat";
+
+  return (
+    <div className="flow-col">
+      <TabHead
+        title="Flow"
+        sub="Follow your prompt through the model to the next token, changing anything along the way."
+      />
+
+      <div className="row">
+        <button
+          type="button"
+          className="btn primary"
+          disabled={generating || playing || editBusy || !flow || !!flow.empty}
+          onClick={handleNextToken}
+        >
+          Next token
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={generating || playing || editBusy || !flow || !!flow.empty}
+          onClick={handlePlay}
+        >
+          Play ▶
+        </button>
+        <button type="button" className="btn" disabled={!playing && !generating} onClick={handleStop}>
+          Stop
+        </button>
+        <Loading on={loading || rerunning} label={rerunning ? "rerunning…" : "loading flow…"} />
+        {lastTok && !loading && !rerunning && (
+          <span className="faint">
+            Predicting what comes after “{lastTok.text}” · {flow!.tokens.length}{" "}
+            {flow!.tokens.length === 1 ? "token" : "tokens"} so far
+          </span>
+        )}
+      </div>
+
+      <ErrorBox error={error} />
+
+      {!state && <Loading on label="connecting to the backend…" />}
+
+      {state && flow?.empty && (
+        <Empty>
+          Your context is empty. Enter a prompt in the left panel or switch to raw text to start the flow.
+        </Empty>
+      )}
+
+      {state && flow && !flow.empty && preview && (
+        <div className="flow-stations">
+          {/* Station 1: Your prompt */}
+          <section className="flow-station" data-station="1">
+            <span className="flow-num">1</span>
+            <div className="card">
+              <div className="card-head">
+                <h3>Your prompt</h3>
+                <div className="row">
+                  {renderChanges(1)}
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    disabled={busy}
+                    onClick={() => toggleEdit(1)}
+                  >
+                    {openEdit[1] ? "Close ▴" : "Change this ▾"}
+                  </button>
+                </div>
+              </div>
+              <p className="flow-say">
+                This is the text the model starts from.
+                <Info term="prompt" />
+              </p>
+
+              {!openEdit[1] ? (
+                state.compose.mode === "raw" ? (
+                  <p className="mono flow-prompt-text">{state.compose.raw || "(empty)"}</p>
+                ) : (
+                  <div className="col" style={{ gap: 6 }}>
+                    {state.compose.messages.map((m, i) => (
+                      <div key={i} className="row" style={{ alignItems: "baseline" }}>
+                        <span className="pill">{m.role}</span>
+                        <span className="mono flow-prompt-text">{m.content}</span>
+                      </div>
+                    ))}
+                  </div>
+                )
+              ) : (
+                <div className="flow-inline-edit">
+                  {state.compose.mode === "raw" ? (
+                    <textarea
+                      className="input"
+                      rows={3}
+                      value={draftRaw}
+                      aria-label="Prompt text"
+                      onChange={(e) => setDraftRaw(e.target.value)}
+                    />
+                  ) : (
+                    <div className="col" style={{ gap: 8 }}>
+                      {draftMsgs.map((m, i) => (
+                        <div key={i} className="col" style={{ gap: 4 }}>
+                          <span className="pill" style={{ justifySelf: "start" }}>
+                            {m.role}
+                          </span>
+                          <textarea
+                            className="input"
+                            rows={2}
+                            value={m.content}
+                            aria-label={`${m.role} message`}
+                            onChange={(e) =>
+                              setDraftMsgs((prev) =>
+                                prev.map((x, j) => (j === i ? { ...x, content: e.target.value } : x)),
+                              )
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn sm primary"
+                      disabled={busy}
+                      onClick={applyPrompt}
+                    >
+                      Apply
+                    </button>
+                    <button type="button" className="btn sm ghost" onClick={() => toggleEdit(1)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Station 2: Chat template */}
+          <section className={`flow-station${isStale(2) ? " stale" : ""}`} data-station="2">
+            <span className="flow-num">2</span>
+            <div className="card">
+              <div className="card-head">
+                <h3>Chat template</h3>
+                <div className="row">
+                  {isStale(2) ? <span className="pill warn">Out of date</span> : renderChanges(2)}
+                </div>
+              </div>
+              <p className="flow-say">
+                Chat models expect your message wrapped in special marker tokens.
+                <Info term="chat_template" />
+              </p>
+
+              {isFirstStale(2) && (
+                <div className="flow-rerun">
+                  <button type="button" className="btn primary" disabled={rerunning} onClick={handleRerun}>
+                    {rerunning ? "Rerunning…" : "Rerun from here"}
+                  </button>
+                  <span className="faint">Your change hasn&apos;t been run yet. These results are from before it.</span>
+                </div>
+              )}
+
+              <div className="row">
+                <Check label="Use chat template" checked={useChatChecked} onChange={toggleChatTemplate} />
+                {!useChatChecked ? (
+                  <span className="faint">
+                    Off: the text goes in exactly as written, so the model continues it instead of replying.
+                  </span>
+                ) : (
+                  <span className="faint label-row">
+                    Special marker tokens are dimmed below.
+                    <Info term="special_tokens" />
+                  </span>
+                )}
+              </div>
+
+              {useChatChecked && (
+                <div className="flow-rendered">
+                  {renderTemplateText(isStale(2) ? flow.compose.rendered : state.text)}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Station 3: Tokens */}
+          <section className={`flow-station${isStale(3) ? " stale" : ""}`} data-station="3">
+            <span className="flow-num">3</span>
+            <div className="card">
+              <div className="card-head">
+                <h3>Tokens</h3>
+                <div className="row">
+                  {isStale(3) ? <span className="pill warn">Out of date</span> : renderChanges(3)}
+                  {!isStale(3) && (
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      disabled={busy}
+                      onClick={() => toggleEdit(3)}
+                    >
+                      {openEdit[3] ? "Close ▴" : "Change this ▾"}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="flow-say">
+                The text is cut into tokens, which are pieces of words. The model only sees their id numbers.
+                <Info term="token" />
+              </p>
+
+              {isFirstStale(3) && (
+                <div className="flow-rerun">
+                  <button type="button" className="btn primary" disabled={rerunning} onClick={handleRerun}>
+                    {rerunning ? "Rerunning…" : "Rerun from here"}
+                  </button>
+                  <span className="faint">Your change hasn&apos;t been run yet. These results are from before it.</span>
+                </div>
+              )}
+
+              <div className="flow-tok-list">
+                {displayTokens.map((t) => {
+                  const keyUid = t.uid ?? t.i;
+                  const cls = [
+                    "flow-tok",
+                    selTokUid === keyUid ? "sel" : "",
+                    t.special ? "special" : "",
+                    t.hidden ? "hidden" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ");
+                  return (
+                    <button
+                      key={`${keyUid}-${t.id}`}
+                      type="button"
+                      className={cls}
+                      title={`#${t.i} · id ${t.id}${t.hidden ? " · hidden" : ""}`}
+                      onClick={() => {
+                        setSelTokUid(keyUid);
+                        setOpenEdit((p) => ({ ...p, 3: true }));
+                        setReplacingTok(false);
+                      }}
+                    >
+                      <span className="chip-tok">{vis(t.text)}</span>
+                      <small>{t.id}</small>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p className="faint">
+                {displayTokens.length} {displayTokens.length === 1 ? "token" : "tokens"}. Click one to replace, hide or delete it.
+              </p>
+
+              {openEdit[3] && !isStale(3) && (
+                <div className="flow-inline-edit">
+                  {activeTok ? (
+                    <>
+                      <div className="row">
+                        <span className="faint">Token #{activeTok.i}</span>
+                        <span className="chip-tok">{vis(activeTok.text)}</span>
+                        <span className="faint num">id {activeTok.id}</span>
+                        <Info term="token_id" />
+                        <span className="spacer" />
+                        <button
+                          type="button"
+                          className="btn sm"
+                          disabled={busy}
+                          onClick={() => setReplacingTok((v) => !v)}
+                        >
+                          Replace…
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn sm${activeTok.hidden ? " active-toggle" : ""}`}
+                          disabled={busy}
+                          onClick={() =>
+                            hideToken(activeTok.uid ?? activeTok.i, activeTok.i, activeTok.hidden, activeTok.text)
+                          }
+                        >
+                          {activeTok.hidden ? "Unhide" : "Hide"}
+                        </button>
+                        <Info term="hide_token" />
+                        <button
+                          type="button"
+                          className="btn sm danger"
+                          disabled={busy || displayTokens.length <= 1}
+                          onClick={() =>
+                            deleteToken(activeTok.uid ?? activeTok.i, activeTok.i, activeTok.id, activeTok.text)
+                          }
+                        >
+                          Delete
+                        </button>
+                      </div>
+                      {activeTok.i === displayTokens.length - 1 && (
+                        <p className="faint">
+                          Note: hiding the last token has no effect on its own prediction (a token always sees itself).
+                          {displayTokens.length > 1
+                            ? ` Try hiding an earlier token like “${displayTokens[displayTokens.length - 2].text}” instead.`
+                            : ""}
+                        </p>
+                      )}
+                      {replacingTok && (
+                        <TokenPicker
+                          placeholder="replace with… (word or #id)"
+                          onPick={(id) =>
+                            replaceToken(activeTok.uid ?? activeTok.i, activeTok.i, activeTok.id, id, activeTok.text)
+                          }
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <span className="faint">Click any token chip above to replace, hide, or delete it.</span>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Station 4: Embeddings */}
+          <section className={`flow-station${isStale(4) ? " stale" : ""}`} data-station="4">
+            <span className="flow-num">4</span>
+            <div className="card">
+              <div className="card-head">
+                <h3>Embeddings</h3>
+                <div className="row">
+                  {isStale(4) ? <span className="pill warn">Out of date</span> : renderChanges(4)}
+                  {!isStale(4) && (
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      disabled={busy}
+                      onClick={() => toggleEdit(4)}
+                    >
+                      {openEdit[4] ? "Close ▴" : "Change this ▾"}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="flow-say">
+                Each token is turned into a list of {info?.arch?.d_model ?? 576} numbers.
+                <Info term="embedding" />
+              </p>
+
+              {isFirstStale(4) && (
+                <div className="flow-rerun">
+                  <button type="button" className="btn primary" disabled={rerunning} onClick={handleRerun}>
+                    {rerunning ? "Rerunning…" : "Rerun from here"}
+                  </button>
+                  <span className="faint">Your change hasn&apos;t been run yet. These results are from before it.</span>
+                </div>
+              )}
+
+              {embStrips && (
+                <div className="col" style={{ gap: 4 }}>
+                  {flow.tokens.length > visibleEmbIndices.length && (
+                    <span className="faint">
+                      Showing the last {visibleEmbIndices.length} of {flow.tokens.length} tokens. Click a strip to select it for blending.
+                    </span>
+                  )}
+                  {visibleEmbIndices.map((ti) => {
+                    const tok = flow.tokens[ti];
+                    const vals = Array.from(embStrips.data.slice(ti * 48, ti * 48 + 48));
+                    const maxAbs = Math.max(...vals.map(Math.abs), 1e-6);
+                    const isLast = ti === flow.pos;
+                    const isSelected = ti === embTargetIdx;
+                    return (
+                      <div
+                        key={ti}
+                        className={`flow-vec-row${isSelected ? " sel" : ""}`}
+                        onClick={() => setSelEmbIdx(ti)}
+                        title={`#${ti} ${vis(tok.text)} · size ${fmt(flow.embeddings.norms[ti], 2)}`}
+                      >
+                        <span className="mono small" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "pre" }}>
+                          {vis(tok.text)}
+                        </span>
+                        <div className="flow-vec" style={{ height: isLast ? 22 : 14 }}>
+                          {vals.map((v, j) => (
+                            <span
+                              key={j}
+                              style={{ height: "100%", background: css("div", 0.5 + v / maxAbs / 2) }}
+                            />
+                          ))}
+                        </div>
+                        <span className="faint num" style={{ textAlign: "right" }}>
+                          {fmt(flow.embeddings.norms[ti], 1)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="faint">
+                Each strip averages the {info?.arch?.d_model ?? 576} numbers in groups of 12. Blue is negative, orange positive.
+              </p>
+
+              {openEdit[4] && !isStale(4) && (
+                <div className="flow-inline-edit">
+                  <div className="row" style={{ alignItems: "end" }}>
+                    <div style={{ flex: 1, minWidth: 180 }}>
+                      <Slider
+                        label="Noise on all embeddings (σ)"
+                        info="noise"
+                        compact
+                        value={noiseStd}
+                        min={0}
+                        max={2}
+                        step={0.05}
+                        onChange={setNoiseStd}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn sm primary"
+                      disabled={busy}
+                      onClick={addEmbNoise}
+                    >
+                      Add noise
+                    </button>
+                  </div>
+                  <div className="divider" />
+                  <div className="col" style={{ gap: 6 }}>
+                    <span className="label label-row">
+                      Blend another token into #{embTargetIdx}{" "}
+                      <span className="chip-tok">{vis(flow.tokens[embTargetIdx]?.text ?? "")}</span>
+                      <Info term="soft_token" />
+                    </span>
+                    <TokenPicker placeholder="pick a token to blend in…" onPick={setMixTok} />
+                    {mixTok !== null && (
+                      <div className="row" style={{ alignItems: "end" }}>
+                        <span className="pill">#{mixTok}</span>
+                        <div style={{ flex: 1, minWidth: 160 }}>
+                          <Slider
+                            label="Blend strength (α)"
+                            compact
+                            value={mixAlpha}
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            onChange={setMixAlpha}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="btn sm primary"
+                          disabled={busy}
+                          onClick={addEmbBlend}
+                        >
+                          Blend
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Station 5: 30 layers */}
+          <StationLayers
+            flow={flow}
+            isStale={isStale(5)}
+            isFirstStale={isFirstStale(5)}
+            onRerun={handleRerun}
+            rerunning={rerunning}
+            busy={busy}
+            changes={changes[5] ?? []}
+            onEdit={(ch) => markEdited(5, ch)}
+            onUndo={(changeId) => handleUndo(5, changeId)}
+            runMuted={runMuted}
+            withEditLock={withEditLock}
+          />
+
+          {/* Station 6: Scores for every token */}
+          <section className={`flow-station${isStale(6) ? " stale" : ""}`} data-station="6">
+            <span className="flow-num">6</span>
+            <div className="card">
+              <div className="card-head">
+                <h3>Scores for every token</h3>
+                <div className="row">
+                  {isStale(6) ? (
+                    <span className="pill warn">Out of date</span>
+                  ) : (
+                    <>
+                      {showStation6Diff && <span className="pill ok">Rerun done</span>}
+                      {renderChanges(6)}
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        disabled={busy}
+                        onClick={() => toggleEdit(6)}
+                      >
+                        {openEdit[6] ? "Close ▴" : "Change this ▾"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              <p className="flow-say">
+                The final numbers become a score for each of the {(info?.arch?.vocab ?? 49152).toLocaleString()} tokens, then chances that add up to 100%.
+                <Info term="logits" />
+              </p>
+
+              {isFirstStale(6) && (
+                <div className="flow-rerun">
+                  <button type="button" className="btn primary" disabled={rerunning} onClick={handleRerun}>
+                    {rerunning ? "Rerunning…" : "Rerun from here"}
+                  </button>
+                  <span className="faint">Your change hasn&apos;t been run yet. These results are from before it.</span>
+                </div>
+              )}
+
+              <div className="col" style={{ gap: 4 }}>
+                {flow.top.slice(0, 10).map((r) => {
+                  const prevP = beforeTopMap.get(r.id);
+                  const badge = biasBadges.get(r.id);
+                  const valueLabel = showStation6Diff
+                    ? `${prevP !== undefined ? `${Math.round(prevP * 100)}%` : "new"} → ${Math.round(r.p * 100)}%`
+                    : pct(r.p, 1);
+                  return (
+                    <div key={r.id} className="flow-prob" title={`#${r.id} · logit ${fmt(r.logit, 2)}`}>
+                      <button
+                        type="button"
+                        className="lbl-btn"
+                        disabled={busy}
+                        title={`Click to pick “${r.text}” as the next token`}
+                        onClick={() => pickToken(r.id)}
+                      >
+                        {vis(r.text)}
+                      </button>
+                      <span className="track">
+                        <span className="fill" style={{ display: "block", width: `${Math.min(100, r.p * 100)}%` }} />
+                      </span>
+                      <span className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                        {badge && <span className={`pill ${badge === "banned" ? "danger" : "accent"}`}>{badge}</span>}
+                        <span className="v">{valueLabel}</span>
+                        {openEdit[6] && !isStale(6) && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              disabled={busy}
+                              onClick={() => addLogitBias(r.id, r.text, true)}
+                            >
+                              Ban
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              disabled={busy}
+                              onClick={() => addLogitBias(r.id, r.text, false)}
+                            >
+                              Boost +5
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {station6Summary && <p className="flow-say">{station6Summary}</p>}
+
+              <p className="faint">
+                Top 10 of {(info?.arch?.vocab ?? 49152).toLocaleString()}. Click a token to pick it yourself; Change this to ban or boost one.
+              </p>
+            </div>
+          </section>
+
+          {/* Station 7: Picking one */}
+          <StationSampler
+            flow={flow}
+            preview={preview}
+            beforePreview={before?.preview ?? null}
+            showBeforeAfter={showStation7Diff}
+            localCfg={localSampler}
+            onDraftChange={handleSamplerDraft}
+            onCommitCfg={handleSamplerCommit}
+            isStale={isStale(7)}
+            isFirstStale={isFirstStale(7)}
+            onRerun={handleRerun}
+            rerunning={rerunning}
+            busy={busy}
+          />
+
+          {/* Station 8: The result */}
+          <StationResult
+            flow={flow}
+            chosen={preview.chosen}
+            isStale={isStale(8)}
+            isFirstStale={isFirstStale(8)}
+            onRerun={handleRerun}
+            rerunning={rerunning}
+            playing={playing}
+            generating={generating}
+            onNext={handleNextToken}
+            onPlay={handlePlay}
+            onStop={handleStop}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

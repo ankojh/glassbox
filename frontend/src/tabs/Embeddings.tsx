@@ -1,0 +1,175 @@
+import { lazy, Suspense, useMemo, useState } from "react";
+import { api, decode } from "../api";
+import { useApi, useLab } from "../store";
+import { Card, Explain, Loading, Slider, TabHead } from "../components/ui";
+import { Info } from "../components/Info";
+import { VecStrip } from "../components/charts";
+import { fmt, getRamp, vis } from "../lib/color";
+import { TokenPicker, tokDisplay } from "../panels/ContextPanel";
+import type { Pt } from "../three/PointCloud3D";
+
+const PointCloud3D = lazy(() => import("../three/PointCloud3D"));
+
+function Cloud({ extra }: { extra: { point: number[]; label: string } | null }) {
+  const theme = useLab((s) => s.theme);
+  const { data, loading } = useApi<any>("/embeddings", { n: 2500 });
+  const [q, setQ] = useState("");
+  const built = useMemo(() => {
+    if (!data) return null;
+    const c = decode(data.coords)!.data;
+    const norms = decode(data.norms)!.data;
+    const abs = Array.from(c, (v) => Math.abs(v)).sort((a, b) => a - b);
+    const m = abs[Math.floor(abs.length * 0.97)] || 1e-9; // robust scale: ignore outliers
+    const s = 3.2 / m;
+    const ctx = new Set<number>(data.context);
+    const ramp = getRamp("seq");
+    let nm = 0;
+    for (const v of norms) nm = Math.max(nm, v);
+    const pts: Pt[] = data.ids.map((id: number, i: number) => {
+      const isCtx = ctx.has(id);
+      const r = ramp(0.35 + 0.5 * (norms[i] / nm));
+      return {
+        x: c[i * 3] * s, y: c[i * 3 + 1] * s, z: c[i * 3 + 2] * s, label: `${vis(data.texts[i])}  #${id}`, id,
+        color: isCtx ? [0.95, 0.45, 0.1] : [r[0] / 255, r[1] / 255, r[2] / 255],
+      } as Pt;
+    });
+    return { pts, s };
+  }, [data, theme]);
+  const labels = useMemo(() => {
+    if (!built || !data) return [];
+    const out: { x: number; y: number; z: number; text: string; strong?: boolean }[] = [];
+    const seen = new Set<number>();
+    const ql = q.trim().toLowerCase();
+    built.pts.forEach((p, i) => {
+      const id = data.ids[i];
+      const t = data.texts[i];
+      if ((data.context.includes(id) && !seen.has(id) && out.length < 25) || (ql && t.trim().toLowerCase() === ql)) {
+        seen.add(id);
+        out.push({ x: p.x, y: p.y, z: p.z, text: vis(t), strong: !!ql && t.trim().toLowerCase() === ql });
+      }
+    });
+    if (extra) out.push({ x: extra.point[0] * built.s, y: extra.point[1] * built.s, z: extra.point[2] * built.s, text: `◆ ${extra.label}`, strong: true });
+    return out;
+  }, [built, data, q, extra]);
+  return (
+    <Card title="Embedding space in 3D" info="pca" hint={data ? `${data.ids.length.toLocaleString()} tokens, projected from 576 dimensions with PCA` : ""}
+      actions={<input className="input" placeholder="find a token" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find token" />}>
+      <div className="three-wrap" style={{ height: 480 }}>
+        {built ? (
+          <Suspense fallback={<div className="faint" style={{ padding: 20 }}>loading 3D…</div>}>
+            <PointCloud3D points={built.pts} labels={labels} theme={theme} />
+          </Suspense>
+        ) : <div style={{ padding: 20 }}><Loading on={loading} /></div>}
+        <div className="overlay">orange = tokens in your context · hover for names · drag to orbit</div>
+      </div>
+      <Explain title="What you're looking at">
+        <p>Each dot is one row of the embedding table, the vector a token starts as. The model learned these so that tokens used in similar contexts sit near each other. Only 3 of the 576 directions can be shown, so true neighbours can look far apart here.</p>
+        <p>Use the neighbour search to measure real similarity (cosine similarity in all 576 dimensions).</p>
+      </Explain>
+    </Card>
+  );
+}
+
+function Arithmetic({ onResult }: { onResult: (r: { point: number[]; label: string } | null) => void }) {
+  const [expr, setExpr] = useState("king - man + woman");
+  const [res, setRes] = useState<any>(null);
+  const [vname, setVname] = useState("");
+  const act = useLab((s) => s.act);
+  const go = async () => {
+    const d = await api.post("/neighbors", { expr, k: 16 });
+    setRes(d);
+    onResult({ point: d.point, label: expr });
+  };
+  return (
+    <Card title="Vector arithmetic and neighbours" info="vector_arithmetic" hint="cosine similarity over all 576 dimensions">
+      <div className="row" style={{ flexWrap: "nowrap" }}>
+        <input className="input" style={{ flex: 1 }} value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} aria-label="Expression" />
+        <button className="btn primary" onClick={go}>Compute</button>
+      </div>
+      <div className="row" style={{ gap: 4 }}>
+        {["Paris - France + Italy", "walking - walk + swim", "big - small + cold", "dog", " cat"].map((e) => (
+          <button key={e} className="btn sm ghost" onClick={() => setExpr(e)}>{e}</button>
+        ))}
+      </div>
+      {res && (
+        <>
+          <div className="row small" style={{ gap: 4 }}>
+            {res.terms.map((t: any, i: number) => <span key={i} className="chip-tok">{t.sign} {vis(t.text)}</span>)}
+            <span className="faint">result size {fmt(res.norm, 2)} <Info term="norm" /></span>
+          </div>
+          <table className="t">
+            <thead><tr><th>nearest tokens</th><th style={{ textAlign: "right" }}>similarity <Info term="cosine_similarity" /></th></tr></thead>
+            <tbody>
+              {res.neighbors.map((n: any) => (
+                <tr key={n.id}><td><span className="chip-tok">{vis(n.text)}</span> <span className="faint">#{n.id}</span></td><td className="num" style={{ textAlign: "right" }}>{fmt(n.sim, 3)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="row">
+            <input className="input" placeholder="vector name" value={vname} onChange={(e) => setVname(e.target.value)} aria-label="Vector name" />
+            <button className="btn sm" onClick={() => act("/vectors", { kind: "expr", expr, name: vname || expr.replace(/\s+/g, ""), unit: false })}>Save as steering vector</button>
+            <Info term="steering_vector" />
+          </div>
+        </>
+      )}
+      <p className="faint">Terms are words (their first token) or #ids. Words get a leading space, so "Paris" means the token " Paris". Similarity is cosine similarity <Info term="cosine_similarity" /> across all 576 dimensions <Info term="dimensions" />.</p>
+    </Card>
+  );
+}
+
+function SelectedEmbedding() {
+  const state = useLab((s) => s.state)!;
+  const selPos = useLab((s) => s.selPos);
+  const act = useLab((s) => s.act);
+  const t = selPos !== null ? state.tokens[selPos] : null;
+  const { data } = useApi<any>(t ? "/weights/view" : null, t ? { name: "model.embed_tokens.weight", mode: "window", r0: t.id, rows: 1, c0: 0, cols: 576 } : undefined);
+  const vec = decode(data?.data);
+  const [alpha, setAlpha] = useState(1);
+  const [mixTok, setMixTok] = useState<number | null>(null);
+  const [swapA, setSwapA] = useState<number | null>(null);
+  const [std, setStd] = useState(0.5);
+  if (!t) return null;
+  return (
+    <Card title={<>Embedding of <span className="chip-tok">{tokDisplay(t.text)}</span></>} info="vector" hint={`row ${t.id} of the table`}>
+      {vec && <VecStrip values={Array.from(vec.data)} label="576 numbers (blue negative, orange positive)" />}
+      <div className="divider" />
+      <div className="col">
+        <span className="label-row"><span className="label">Blend with another token's embedding (soft token)</span><Info term="soft_token" /></span>
+        <TokenPicker onPick={setMixTok} placeholder="token to blend in" />
+        {mixTok !== null && (
+          <div className="row">
+            <span className="faint">#{mixTok}</span>
+            <div style={{ flex: 1 }}><Slider label="α (0 = original, 1 = replaced)" value={alpha} min={0} max={2} step={0.05} onChange={setAlpha} /></div>
+            <button className="btn sm primary" onClick={() => act("/interventions", { type: "embed_mix", token: mixTok, alpha, positions: [t.i] })}>Add</button>
+          </div>
+        )}
+      </div>
+      <div className="col">
+        <span className="label-row"><span className="label">Swap two tokens' rows in the tied embedding table</span><Info term="tied_embeddings" /></span>
+        <div className="row">
+          <span className="chip-tok">{tokDisplay(t.text)}</span><span className="faint">↔</span>
+          <div style={{ flex: 1 }}><TokenPicker onPick={setSwapA} placeholder="swap with…" /></div>
+          {swapA !== null && <button className="btn sm primary" onClick={() => act("/weights/edit", { op: "transpose_swap", name: "model.embed_tokens.weight", a: t.id, b: swapA })}>Swap #{t.id} ↔ #{swapA}</button>}
+        </div>
+      </div>
+      <div className="row">
+        <div style={{ flex: 1 }}><Slider label="noise on all input embeddings (relative σ)" info="noise" value={std} min={0} max={3} step={0.05} onChange={setStd} /></div>
+        <button className="btn sm" onClick={() => act("/interventions", { type: "noise", hook: "embed", layer: "all", std, seed: 1 })}>Add noise</button>
+      </div>
+    </Card>
+  );
+}
+
+export default function Embeddings() {
+  const [extra, setExtra] = useState<{ point: number[]; label: string } | null>(null);
+  return (
+    <>
+      <TabHead title="Embeddings" info="embedding" sub="Explore the 576-number vectors each token starts as, do vector arithmetic, and blend or perturb them." />
+      <Cloud extra={extra} />
+      <div className="grid2">
+        <Arithmetic onResult={setExtra} />
+        <SelectedEmbedding />
+      </div>
+    </>
+  );
+}

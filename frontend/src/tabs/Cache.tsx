@@ -1,0 +1,177 @@
+import { lazy, Suspense, useMemo, useState } from "react";
+import { api, decode } from "../api";
+import { useApi, useLab } from "../store";
+import { Card, Empty, Explain, Seg, Stat, TabHead, Num } from "../components/ui";
+import { Info } from "../components/Info";
+import { Heatmap } from "../components/Heatmap";
+import { Bars } from "../components/charts";
+import { bytes, fmt, vis } from "../lib/color";
+
+const Cache3D = lazy(() => import("../three/Cache3D"));
+
+export function Cache() {
+  const { state, act, theme } = useLab();
+  const { data, loading, setData } = useApi<any>("/cache");
+  const diff = useApi<any>("/cache/diff");
+  const [which, setWhich] = useState<"k" | "v">("k");
+  const [sel, setSel] = useState<{ slot: number; layer: number; head: number } | null>(null);
+  const [checked, setChecked] = useState<Set<number>>(new Set());
+  const [factor, setFactor] = useState(0);
+  const [implant, setImplant] = useState("The secret password is PURPLE ELEPHANT.");
+  const [copyDst, setCopyDst] = useState(0);
+  const cell = useApi<any>(sel ? "/cache/cell" : null, sel ? { slot: sel.slot, layer: sel.layer, head: sel.head } : undefined);
+
+  const norms = decode(which === "k" ? data?.k_norm : data?.v_norm);
+  const flags = useMemo(() => (data?.slots ?? []).map((s: any) => (s.ghost ? "ghost" : s.stale ? "stale" : s.disabled || s.hidden ? "disabled" : s.edited ? "edited" : null)), [data]);
+  const slotLabels = (data?.slots ?? []).map((s: any) => s.text);
+  const L = norms?.shape[0] ?? 0, Hkv = norms?.shape[1] ?? 0, S = norms?.shape[2] ?? 0;
+  // average over kv heads for the 2D map: [L, S]
+  const flat = useMemo(() => {
+    if (!norms) return null;
+    const out = new Float32Array(L * S);
+    for (let l = 0; l < L; l++) for (let s = 0; s < S; s++) {
+      let a = 0;
+      for (let h = 0; h < Hkv; h++) a += norms.data[(l * Hkv + h) * S + s];
+      out[l * S + s] = a / Hkv;
+    }
+    return out;
+  }, [norms]);
+  const dgrid = decode(diff.data?.grid);
+  const c = state!.cache;
+  const edit = async (op: any) => {
+    const r = await api.post("/cache/edit", op);
+    setData(r.cache);
+    useLab.getState().setState(r.state);
+  };
+  const selSlots = Array.from(checked);
+
+  return (
+    <>
+      <TabHead title="KV cache" info="kv_cache" sub="Inspect and directly edit the stored keys and values the model uses as its working memory." />
+      <Card title="Cache state" info="cache_slot">
+        <div className="grid3">
+          <Stat label="slots" info="cache_slot" value={c.slots} sub={`${c.ghost} ghost · ${c.stale} stale · ${c.edited} edited`} />
+          <Stat label="memory" value={bytes(c.bytes)} sub="fp32, 30 layers × 3 KV heads × 64 × 2" />
+          <Stat label="tokens reused / computed" info="decode" value={`${c.hits.toLocaleString()} / ${c.misses.toLocaleString()}`} sub="since the server started" />
+        </div>
+        <div className="row">
+          <span className="label-row"><span className="label">When the context changes</span><Info term="cache_policy" /></span>
+          <Seg value={c.policy} onChange={(policy) => act("/policy", { policy })} label="Cache policy"
+            options={[{ v: "truncate", l: "recompute what changed (correct)" }, { v: "keep", l: "keep stale entries (experiment)" }]} />
+        </div>
+        <p className="muted small">
+          {c.policy === "truncate"
+            ? "Like a real inference engine: edits drop the cache from the first changed token onward, so it always matches the context."
+            : <>The cache is left alone when you edit the context. Deleted tokens stay as ghosts <Info term="ghost_slot" /> the model can still attend to, and replaced tokens keep their old stale <Info term="stale_slot" /> keys and values.</>}
+        </p>
+        <div className="row">
+          <button className="btn sm" onClick={() => act("/cache/process")}>Process pending tokens (prefill)</button>
+          <Info term="prefill" />
+          <button className="btn sm" onClick={() => edit({ op: "rebuild" })}>Rebuild from context</button>
+          <button className="btn sm danger" onClick={() => edit({ op: "clear" })}>Clear cache</button>
+        </div>
+      </Card>
+
+      {!data?.slots?.length ? (
+        <Empty>{loading ? "loading…" : "The cache is empty. Press Generate or 'Process pending tokens' to fill it."}</Empty>
+      ) : (
+        <>
+          <Card title="The cache in 3D" hint={`${S} slots × ${L} layers × ${Hkv} KV heads, sized and coloured by vector length`}
+            actions={<Seg value={which} onChange={setWhich} label="Show" options={[{ v: "k", l: "keys" }, { v: "v", l: "values" }]} />}>
+            <div className="three-wrap" style={{ height: 420 }}>
+              {norms && (
+                <Suspense fallback={<div className="faint" style={{ padding: 20 }}>loading 3D…</div>}>
+                  <Cache3D norms={norms.data} L={L} Hkv={Hkv} S={S} flags={flags} sel={sel} theme={theme} onPick={(slot, layer, head) => setSel({ slot, layer, head })} />
+                </Suspense>
+              )}
+              <div className="overlay">x = slot (token) · y = layer · z = KV head · purple ghost · amber stale · grey masked · click a voxel</div>
+            </div>
+          </Card>
+
+          <div className="grid2">
+            <Card title="Layer × slot map" hint="average over KV heads · click to inspect">
+              <div className="scroll-x">
+                {flat && <Heatmap data={flat} rows={L} cols={S} cellH={10} maxCellW={18} colLabels={slotLabels} labelH={48} rowLabels={(data.order ?? []).map((l: number) => `L${l}`)} labelW={34}
+                  selCol={sel?.slot ?? null} tip={(r, s, v) => `slot ${s} ${vis(slotLabels[s])} · L${r}: ${which.toUpperCase()} size ${fmt(v, 2)}`} onClick={(r, s) => setSel({ slot: s, layer: r, head: sel?.head ?? 0 })} />}
+              </div>
+              {dgrid && (diff.data?.max ?? 0) > 1e-4 && (
+                <div className="col">
+                  <span className="label">How far the cache differs from a fresh recomputation (relative error, max {fmt(diff.data.max, 3)})</span>
+                  <Heatmap data={dgrid.data} rows={dgrid.shape[0]} cols={dgrid.shape[1]} ramp="warm" range={[0, Math.max(diff.data.max, 1e-6)]} cellH={8} maxCellW={18} mask={(r, c) => dgrid.data[r * dgrid.shape[1] + c] < 0}
+                    tip={(r, s, v) => v < 0 ? `slot ${s}: ghost (no fresh value)` : `slot ${s} L${r}: ${fmt(v, 3)}`} />
+                  <span className="faint">Non-zero means the model is now attending to keys/values that don't match the current context (stale, edited, or computed under different interventions).</span>
+                </div>
+              )}
+            </Card>
+            <Card title={sel ? `Slot ${sel.slot} · L${data.order?.[sel.layer] ?? sel.layer} · KV head ${sel.head}` : "Cell detail"} hint={sel ? vis(slotLabels[sel.slot] ?? "") : "pick a cell"}>
+              {sel && cell.data && !cell.data.error ? (
+                <>
+                  <div className="row">
+                    <span className="label">KV head</span>
+                    <Seg value={sel.head} onChange={(head) => setSel({ ...sel, head })} label="KV head" options={Array.from({ length: Hkv }, (_, h) => ({ v: h, l: `${h}` }))} />
+                  </div>
+                  <span className="label">Key (64 numbers){cell.data.k_err !== undefined && <> · orange = freshly recomputed · error {fmt(cell.data.k_err, 3)}</>}</span>
+                  <Bars values={cell.data.k} compare={cell.data.fresh_k} />
+                  <span className="label">Value (64 numbers){cell.data.v_err !== undefined && <> · error {fmt(cell.data.v_err, 3)}</>}</span>
+                  <Bars values={cell.data.v} compare={cell.data.fresh_v} />
+                  <p className="faint">The key decides who attends to this token; the value is what they receive. Keys here already include RoPE rotation for the slot's position.</p>
+                </>
+              ) : <span className="faint">{cell.data?.error ?? "Click a voxel or a cell in the map."}</span>}
+            </Card>
+          </div>
+
+          <Card title="Slots" info="cache_slot" hint="select rows, then act on them">
+            <div className="row">
+              <button className="btn sm" disabled={!selSlots.length} onClick={() => { edit({ op: "evict", slots: selSlots }); setChecked(new Set()); }}>Evict</button>
+              <Info term="evict" />
+              <button className="btn sm" disabled={!selSlots.length} onClick={() => edit({ op: "disable", slots: selSlots })}>Mask</button>
+              <Info term="mask_slot" />
+              <button className="btn sm" disabled={!selSlots.length} onClick={() => edit({ op: "enable", slots: selSlots })}>Unmask</button>
+              <button className="btn sm" disabled={!selSlots.length} onClick={() => edit({ op: "noise", slots: selSlots, std: 1, seed: Date.now() % 1000 })}>Add noise</button>
+              <span className="faint">scale by</span>
+              <Num value={factor} onChange={setFactor} step={0.1} label="Scale factor" />
+              <button className="btn sm" disabled={!selSlots.length} onClick={() => edit({ op: "scale", slots: selSlots, factor })}>Scale</button>
+              <span className="faint">copy first selected into slot</span>
+              <Num value={copyDst} onChange={setCopyDst} label="Destination slot" />
+              <button className="btn sm" disabled={!selSlots.length} onClick={() => edit({ op: "copy", src: selSlots[0], dst: copyDst })}>Copy</button>
+            </div>
+            <div className="scroll-x" style={{ maxHeight: 320, overflowY: "auto" }}>
+              <table className="t">
+                <thead><tr><th><input type="checkbox" aria-label="Select all" checked={checked.size === data.slots.length} onChange={(e) => setChecked(e.target.checked ? new Set(data.slots.map((s: any) => s.slot)) : new Set())} /></th><th>slot</th><th>token</th><th>position</th><th>context index</th><th>state</th></tr></thead>
+                <tbody>
+                  {data.slots.map((s: any) => (
+                    <tr key={s.slot} className={`click ${sel?.slot === s.slot ? "sel" : ""}`} onClick={() => setSel({ slot: s.slot, layer: sel?.layer ?? 0, head: sel?.head ?? 0 })}>
+                      <td><input type="checkbox" aria-label={`Select slot ${s.slot}`} checked={checked.has(s.slot)} onClick={(e) => e.stopPropagation()} onChange={(e) => { const n = new Set(checked); e.target.checked ? n.add(s.slot) : n.delete(s.slot); setChecked(n); }} /></td>
+                      <td className="num">{s.slot}</td>
+                      <td><span className="chip-tok">{vis(s.text)}</span></td>
+                      <td className="num">{s.pos}</td>
+                      <td className="num">{s.ctx ?? "–"}</td>
+                      <td>
+                        {s.ghost && <span className="pill ghost">ghost</span>} {s.stale && <span className="pill warn">stale</span>} {s.edited && <span className="pill accent">edited</span>} {(s.disabled || s.hidden) && <span className="pill">masked</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
+      )}
+
+      <div className="grid2">
+        <Card title="Implant a memory" info="implant" hint="add another text's keys and values without adding its tokens">
+          <textarea className="input" rows={2} value={implant} onChange={(e) => setImplant(e.target.value)} aria-label="Text to implant" />
+          <div className="row">
+            <button className="btn primary" onClick={() => edit({ op: "implant", text: implant })}>Implant as ghost slots</button>
+          </div>
+          <p className="faint">The model can attend to these entries even though the text isn't in the context. Then ask it about the content. Note the implanted text was encoded at positions starting at 0, so its RoPE angles overlap your prompt's.</p>
+        </Card>
+        <Explain title="Why the cache exists, and why editing it is strange" open>
+          <p>In a causal model, a token's keys and values depend only on the tokens before it, so once computed they never change. Storing them turns each new token into one forward pass over a single position instead of the whole context. That's the difference between <b>prefill</b> <Info term="prefill" /> (the prompt, processed in parallel) and <b>decode</b> <Info term="decode" /> (one token at a time).</p>
+          <p>Because the cache is only consulted, never checked, you can make it disagree with the visible text: delete tokens but keep their memory, swap one token's memory into another slot, or scale a slot to zero so nothing attends to it. Real systems do controlled versions of this for long contexts (cache eviction, compression, sliding windows).</p>
+          <p>Grouped-query attention is why there are only 3 heads here: the 9 query heads share 3 sets of keys and values, cutting cache memory threefold.</p>
+        </Explain>
+      </div>
+    </>
+  );
+}

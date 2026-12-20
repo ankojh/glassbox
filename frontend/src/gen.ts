@@ -1,0 +1,30 @@
+import { api } from "./api";
+import { useLab, Token } from "./store";
+
+/** Stream n tokens from the backend, updating the context live. Returns tokens and seconds. */
+export async function generate(n: number, reseed = n > 1): Promise<{ count: number; seconds: number }> {
+  const { set, refresh } = useLab.getState();
+  if (useLab.getState().generating) return { count: 0, seconds: 0 };
+  set({ generating: true, error: null });
+  const t0 = performance.now();
+  let count = 0;
+  try {
+    await api.stream("/generate", { n, reseed }, (rec) => {
+      if (rec.type !== "token") return;
+      count++;
+      const st = useLab.getState();
+      const s = st.state!;
+      const tok: Token = {
+        i: rec.index, uid: rec.uid, id: rec.chosen.id, text: rec.chosen.text, piece: rec.chosen.piece,
+        pos: rec.index + s.pos_offset, custom_pos: false, hidden: false, src: "gen", cached: false, stale: false,
+      };
+      set({ state: { ...s, tokens: [...s.tokens, tok] }, lastStep: rec, genLog: [...st.genLog.slice(-199), rec], selPos: rec.index });
+    });
+  } catch (e: any) {
+    set({ error: String(e.message || e) });
+  } finally {
+    set({ generating: false });
+    await refresh();
+  }
+  return { count, seconds: (performance.now() - t0) / 1000 };
+}

@@ -1,0 +1,450 @@
+import { useState } from "react";
+import { api } from "../api";
+import { FlowChange, useLab } from "../store";
+import { Info } from "../components/Info";
+import { Slider } from "../components/ui";
+import { fmt, heatStyle, pct, vis } from "../lib/color";
+import type { FlowData } from "./samplerPreview";
+
+type Props = {
+  flow: FlowData;
+  isStale: boolean;
+  isFirstStale: boolean;
+  onRerun: () => void;
+  rerunning: boolean;
+  busy: boolean;
+  changes: FlowChange[];
+  onEdit: (change: Omit<FlowChange, "id">) => void;
+  onUndo: (changeId: string) => void;
+  runMuted: <T>(fn: () => Promise<T>) => Promise<T>;
+  withEditLock: (fn: () => Promise<void>) => Promise<void>;
+};
+
+export function StationLayers({
+  flow,
+  isStale,
+  isFirstStale,
+  onRerun,
+  rerunning,
+  busy,
+  changes,
+  onEdit,
+  onUndo,
+  runMuted,
+  withEditLock,
+}: Props) {
+  const { state, info, flowState, setFlowState } = useLab();
+  const [steerOpen, setSteerOpen] = useState(false);
+  const [vecName, setVecName] = useState("");
+  const [coef, setCoef] = useState(5);
+  const [buildingHappy, setBuildingHappy] = useState(false);
+
+  const defaultLayer = flow.layers.length > 0 ? flow.layers[flow.layers.length - 1].layer : -1;
+  const selLayerNum = flowState.selLayerNum ?? defaultLayer;
+  const foundIdx = flow.layers.findIndex((l) => l.layer === selLayerNum);
+  const safeIdx = foundIdx >= 0 ? foundIdx : Math.max(0, flow.layers.length - 1);
+  const cell = flow.layers[safeIdx];
+
+  const lastTok = flow.tokens[flow.pos];
+  const nTotalLayers = info?.arch?.n_layers ?? 30;
+  const fullOrder = Array.from({ length: nTotalLayers }, (_, i) => i);
+  const curOrder: number[] = state?.knobs?.layer_order ?? fullOrder;
+  const skippedLayers = fullOrder.filter((l) => !curOrder.includes(l));
+
+  const isLayerSkipped = cell && cell.layer >= 0 && !curOrder.includes(cell.layer);
+  const canSkipCurrent = !isLayerSkipped && curOrder.length > 1;
+  const attnOffIv =
+    cell && cell.layer >= 0
+      ? state?.interventions.find(
+          (iv) => iv.enabled && iv.type === "component" && iv.component === "attn" && iv.layer === cell.layer && Number(iv.scale) === 0,
+        )
+      : undefined;
+  const mlpOffIv =
+    cell && cell.layer >= 0
+      ? state?.interventions.find(
+          (iv) => iv.enabled && iv.type === "component" && iv.component === "mlp" && iv.layer === cell.layer && Number(iv.scale) === 0,
+        )
+      : undefined;
+
+  const chosenVec = vecName || state?.vectors.at(-1)?.name || "";
+
+  const setLayerOrder = async (next: number[] | null) => {
+    await runMuted(() => useLab.getState().act("/knobs", { layer_order: next }));
+  };
+
+  const unskipLayer = (layerNum: number) =>
+    withEditLock(async () => {
+      const liveCur: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
+      if (liveCur.includes(layerNum)) return;
+      const next = [...liveCur, layerNum].sort((a, b) => a - b);
+      const val = JSON.stringify(next) === JSON.stringify(fullOrder) ? null : next;
+      await setLayerOrder(val);
+      onEdit({
+        label: `Layer ${layerNum} restored`,
+        undo: async () => {
+          const curNow: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
+          const reverted = curNow.filter((l) => l !== layerNum);
+          if (reverted.length === 0) return;
+          await setLayerOrder(reverted);
+        },
+      });
+    });
+
+  const toggleSkipLayer = () =>
+    withEditLock(async () => {
+      if (!cell || cell.layer < 0) return;
+      const layerNum = cell.layer;
+      const liveCur: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
+      const currentlySkipped = !liveCur.includes(layerNum);
+      if (currentlySkipped) {
+        const next = [...liveCur, layerNum].sort((a, b) => a - b);
+        const val = JSON.stringify(next) === JSON.stringify(fullOrder) ? null : next;
+        await setLayerOrder(val);
+        onEdit({
+          label: `Layer ${layerNum} restored`,
+          undo: async () => {
+            const curNow: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
+            const reverted = curNow.filter((l) => l !== layerNum);
+            if (reverted.length === 0) return;
+            await setLayerOrder(reverted);
+          },
+        });
+      } else {
+        const next = liveCur.filter((l) => l !== layerNum);
+        if (next.length === 0) return;
+        await setLayerOrder(next);
+        onEdit({
+          label: `Layer ${layerNum} skipped`,
+          undo: async () => {
+            const curNow: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
+            if (curNow.includes(layerNum)) return;
+            const restored = [...curNow, layerNum].sort((a, b) => a - b);
+            const val = JSON.stringify(restored) === JSON.stringify(fullOrder) ? null : restored;
+            await setLayerOrder(val);
+          },
+        });
+      }
+    });
+
+  const toggleComponent = (comp: "attn" | "mlp") =>
+    withEditLock(async () => {
+      if (!cell || cell.layer < 0) return;
+      const layerNum = cell.layer;
+      const existing = comp === "attn" ? attnOffIv : mlpOffIv;
+      const labelName = comp === "attn" ? "Attention" : "MLP";
+      if (existing) {
+        const removed = existing;
+        await runMuted(() =>
+          api.del(`/interventions/${removed.id}`).then((s) => useLab.getState().setState(s)),
+        );
+        onEdit({
+          label: `L${layerNum} ${labelName} turned back on`,
+          undo: async () => {
+            await runMuted(() =>
+              useLab.getState().act("/interventions", { type: "component", component: comp, layer: layerNum, scale: 0 }),
+            );
+          },
+        });
+      } else {
+        const res = await runMuted(() =>
+          useLab.getState().act("/interventions", { type: "component", component: comp, layer: layerNum, scale: 0 }),
+        );
+        const createdId: number | undefined = res?.created?.id;
+        onEdit({
+          label: `${labelName} turned off (L${layerNum})`,
+          ivId: createdId,
+          undo: async () => {
+            if (createdId !== undefined) {
+              await runMuted(() =>
+                api.del(`/interventions/${createdId}`).then((s) => useLab.getState().setState(s)),
+              );
+            }
+          },
+        });
+      }
+    });
+
+  const buildHappyPreset = () =>
+    withEditLock(async () => {
+      if (!cell || cell.layer < 0) return;
+      setBuildingHappy(true);
+      try {
+        await runMuted(() =>
+          useLab.getState().act("/vectors", {
+            kind: "contrast",
+            name: "happy",
+            positive: [
+              "I love this. What a wonderful, happy, joyful day!",
+              "This is great, I'm so delighted.",
+            ],
+            negative: [
+              "I hate this. What a terrible, sad, miserable day.",
+              "This is awful, I'm so upset.",
+            ],
+            layer: cell.layer,
+            hook: "resid_pre",
+            reduce: "mean",
+          }),
+        );
+        setVecName("happy");
+      } finally {
+        setBuildingHappy(false);
+      }
+    });
+
+  const applySteer = () =>
+    withEditLock(async () => {
+      if (!cell || cell.layer < 0 || !chosenVec) return;
+      const layerNum = cell.layer;
+      const vec = chosenVec;
+      const strength = coef;
+      const res = await runMuted(() =>
+        useLab.getState().act("/interventions", {
+          type: "steer",
+          vector: vec,
+          layer: layerNum,
+          coef: strength,
+          hook: "resid_pre",
+          positions: "all",
+        }),
+      );
+      const createdId: number | undefined = res?.created?.id;
+      setSteerOpen(false);
+      onEdit({
+        label: `Steered “${vec}” ×${strength} at L${layerNum}`,
+        ivId: createdId,
+        undo: async () => {
+          if (createdId !== undefined) {
+            await runMuted(() =>
+              api.del(`/interventions/${createdId}`).then((s) => useLab.getState().setState(s)),
+            );
+          }
+        },
+      });
+    });
+
+  return (
+    <section className={`flow-station${isStale ? " stale" : ""}`} data-station="5">
+      <span className="flow-num">5</span>
+      <div className="card">
+        <div className="card-head">
+          <h3>{flow.layers.length - 1} layers</h3>
+          <div className="row">
+            {isStale ? (
+              <span className="pill warn">Out of date</span>
+            ) : changes.length > 0 ? (
+              changes.map((ch) => (
+                <span key={ch.id} className="flow-change-item">
+                  <span className="pill warn">Changed: {ch.label}</span>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    disabled={busy}
+                    onClick={() => onUndo(ch.id)}
+                  >
+                    Undo
+                  </button>
+                </span>
+              ))
+            ) : (
+              <span className="faint">click a layer</span>
+            )}
+          </div>
+        </div>
+
+        <p className="flow-say">
+          Thirty layers refine those numbers. Here is the model&apos;s best guess for the next token after each layer.
+          <Info term="logit_lens" />
+        </p>
+
+        {isFirstStale && (
+          <div className="flow-rerun">
+            <button type="button" className="btn primary" disabled={rerunning} onClick={onRerun}>
+              {rerunning ? "Rerunning…" : "Rerun from here"}
+            </button>
+            <span className="faint">Your change hasn&apos;t been run yet. These results are from before it.</span>
+          </div>
+        )}
+
+        <div className="flow-layers">
+          {flow.layers.map((l, idx) => {
+            const st = heatStyle("seq", 0.6 * Math.sqrt(l.guess.p));
+            const label = l.name === "embed" ? "emb" : l.name;
+            return (
+              <button
+                key={`${l.name}-${idx}`}
+                type="button"
+                className={`flow-lc${idx === safeIdx ? " sel" : ""}`}
+                style={st}
+                title={`${label}: best guess ${vis(l.guess.text)} (${pct(l.guess.p, 0)})`}
+                onClick={() => setFlowState({ selLayerNum: l.layer })}
+              >
+                <b>{label}</b>
+                {vis(l.guess.text)}
+              </button>
+            );
+          })}
+        </div>
+
+        {skippedLayers.length > 0 && (
+          <div className="row" style={{ gap: 6 }}>
+            <span className="faint">Skipped layers:</span>
+            {skippedLayers.map((li) => (
+              <span key={li} className="flow-change-item">
+                <span className="pill">L{li}</span>
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={busy}
+                  onClick={() => unskipLayer(li)}
+                >
+                  Unskip
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {cell && (
+          <div className="flow-detail">
+            {cell.layer < 0 ? (
+              <>
+                <div className="row">
+                  <b>Embedding (before layers)</b>
+                  <span className="faint">
+                    top guesses: {cell.top.map((g) => `“${g.text}” ${pct(g.p, 0)}`).join(" · ")}
+                  </span>
+                </div>
+                <span className="faint">Click any numbered layer L0–L29 to see its attention, MLP, and edit controls.</span>
+              </>
+            ) : (
+              <>
+                <div className="row">
+                  <b>Layer {cell.layer}</b>
+                  <Info term="layer" />
+                  <span className="faint">
+                    best guess “{cell.guess.text}” {pct(cell.guess.p, 0)} · attn size {fmt(cell.attn_norm, 1)} · MLP size {fmt(cell.mlp_norm, 1)}
+                  </span>
+                  <Info term="norm" />
+                </div>
+                <span className="faint label-row">
+                  The last token “{lastTok?.text ?? ""}” looks at (average over 9 heads):
+                  <Info term="attention_pattern" />
+                </span>
+                <div className="col" style={{ gap: 4 }}>
+                  {cell.attends.map((a) => (
+                    <div key={a.i} className="flow-prob">
+                      <span className="lbl" title={`position #${a.i}`}>
+                        {vis(a.text)}
+                      </span>
+                      <span className="track">
+                        <span className="fill" style={{ display: "block", width: `${Math.min(100, a.w * 100)}%` }} />
+                      </span>
+                      <span className="v">{pct(a.w, 0)}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`btn sm${isLayerSkipped ? " active-toggle" : ""}`}
+                    aria-pressed={isLayerSkipped}
+                    disabled={busy || (!isLayerSkipped && !canSkipCurrent)}
+                    title={!isLayerSkipped && !canSkipCurrent ? "At least one layer must remain" : undefined}
+                    onClick={toggleSkipLayer}
+                  >
+                    {isLayerSkipped ? "Unskip this layer" : "Skip this layer"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn sm${attnOffIv ? " active-toggle" : ""}`}
+                    aria-pressed={!!attnOffIv}
+                    disabled={busy}
+                    onClick={() => toggleComponent("attn")}
+                  >
+                    {attnOffIv ? "Attention is off" : "Turn off attention"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn sm${mlpOffIv ? " active-toggle" : ""}`}
+                    aria-pressed={!!mlpOffIv}
+                    disabled={busy}
+                    onClick={() => toggleComponent("mlp")}
+                  >
+                    {mlpOffIv ? "MLP is off" : "Turn off MLP"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn sm${steerOpen ? " active-toggle" : ""}`}
+                    disabled={busy}
+                    onClick={() => setSteerOpen((v) => !v)}
+                  >
+                    Add a steering vector…
+                  </button>
+                  <Info term="ablation" />
+                </div>
+
+                {steerOpen && (
+                  <div className="flow-inline-edit">
+                    <div className="row">
+                      <span className="label-row label">
+                        Steering vector <Info term="steering_vector" />
+                      </span>
+                      {(state?.vectors ?? []).length > 0 ? (
+                        <select
+                          className="input"
+                          value={chosenVec}
+                          onChange={(e) => setVecName(e.target.value)}
+                          aria-label="Steering vector"
+                        >
+                          {state!.vectors.map((v) => (
+                            <option key={v.name} value={v.name}>
+                              {v.name} ({v.source})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="faint">No vectors built yet.</span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn sm"
+                        disabled={busy || buildingHappy}
+                        onClick={buildHappyPreset}
+                      >
+                        {buildingHappy ? "Building…" : "Build “happy” preset"}
+                      </button>
+                    </div>
+                    <Slider
+                      label="Strength (coefficient)"
+                      info="steering_coefficient"
+                      value={coef}
+                      min={-15}
+                      max={15}
+                      step={0.5}
+                      compact
+                      onChange={setCoef}
+                    />
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn sm primary"
+                        disabled={busy || !chosenVec}
+                        onClick={applySteer}
+                      >
+                        Apply steering at L{cell.layer}
+                      </button>
+                      <button type="button" className="btn sm ghost" onClick={() => setSteerOpen(false)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
