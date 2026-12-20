@@ -1,0 +1,7 @@
+# Runtime dependencies (torch is installed separately by setup.sh, CPU build on Linux).
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+numpy==2.5.5
+safetensors==0.8.0
+tokenizers==0.23.3          # keep <1.0: 1.0 changed the Python API
+huggingface-hub==2.8.0
