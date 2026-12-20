@@ -1,3 +1,4 @@
+import { tokenCaption } from "./narratorScript";
 import React, { useState } from "react";
 import { api } from "../api";
 import { FlowChange, useLab } from "../store";
@@ -398,14 +399,14 @@ export function StationLayers({
                       </span>
                     </div>
                     <span className="faint label-row">
-                      Where the last token “{lastTok?.text ?? ""}” looked to decide (attention):
+                      Where the last token “{tokenCaption(lastTok?.text ?? "")}” looked to decide (attention):
                       <Info term="attention_pattern" />
                     </span>
 
                     <AttentionBeams
                       attends={cell.attends}
                       lastPos={flow.pos}
-                      lastText={lastTok?.text ?? ""}
+                      lastText={tokenCaption(lastTok?.text ?? "")}
                       layerKey={cell.layer}
                       isTimelineActive={timelineState === "on"}
                     />

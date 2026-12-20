@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { vis } from "../lib/color";
 import { useReducedMotion } from "../lib/motion";
 
-export type AttendItem = { i: number; text: string; w: number };
+export type AttendItem = { i: number; text: string; w: number; known?: boolean };
 
 const SVG_W = 680;
 const SVG_H = 148;
@@ -42,12 +42,16 @@ export function AttentionBeams({
   lastText,
   layerKey,
   isTimelineActive,
+  teaching = false,
+  teachingScale = 1,
 }: {
   attends: AttendItem[];
   lastPos: number;
   lastText: string;
   layerKey: number;
   isTimelineActive: boolean;
+  teaching?: boolean;
+  teachingScale?: number;
 }) {
   const reduced = useReducedMotion();
   const svgRef = useRef<SVGSVGElement>(null);
@@ -76,11 +80,17 @@ export function AttentionBeams({
   const { nodes, arcs } = useMemo(() => {
     // Take top-5 targets and ensure lastPos (the query token) is included on the right.
     const byIdx = new Map<number, AttendItem>();
-    for (const a of attends.slice(0, 5)) {
+    for (const a of [...attends]
+      .filter((a) => a.i !== lastPos)
+      .sort((a, b) => b.w - a.w)
+      .slice(0, 5)) {
       byIdx.set(a.i, a);
     }
     if (!byIdx.has(lastPos)) {
-      byIdx.set(lastPos, { i: lastPos, text: lastText, w: 0 });
+      byIdx.set(
+        lastPos,
+        attends.find((a) => a.i === lastPos) ?? { i: lastPos, text: lastText, w: 0, known: false },
+      );
     }
     const sorted = Array.from(byIdx.values()).sort((a, b) => a.i - b.i);
     const n = sorted.length;
@@ -95,10 +105,7 @@ export function AttentionBeams({
     // Strongest first for 120ms stagger order
     targets.sort((a, b) => b.w - a.w);
 
-    const maxDist = Math.max(
-      ...targets.map((t) => Math.abs(srcNode.x - t.x)),
-      1,
-    );
+    const maxDist = Math.max(...targets.map((t) => Math.abs(srcNode.x - t.x)), 1);
 
     // Max arc peak <= 70% of SVG height (0.70 * 148 = 103.6px), capped at 88px so
     // base(100) - peak(88) = 12px margin above top edge even with 10px stroke.
@@ -126,13 +133,71 @@ export function AttentionBeams({
     return { nodes, arcs };
   }, [attends, lastPos, lastText]);
 
+  useLayoutEffect(() => {
+    if (!teaching || reduced || !svgRef.current) return;
+    const svg = svgRef.current,
+      animations: Animation[] = [],
+      dots: SVGCircleElement[] = [];
+    svg.querySelectorAll<SVGPathElement>(".beam").forEach((path, rank) => {
+      const len = path.getTotalLength();
+      const draw = path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], {
+        duration: 400 * teachingScale,
+        delay: rank * 400 * teachingScale,
+        fill: "backwards",
+      });
+      animations.push(draw);
+      draw.onfinish = () => draw.cancel();
+      const arc = arcs[rank];
+      const label = svg.querySelector(`[data-weight-for="${arc.tgt.i}"]`);
+      if (label) {
+        const reveal = label.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: 400 * teachingScale,
+          delay: rank * 400 * teachingScale,
+          fill: "backwards",
+        });
+        animations.push(reveal);
+        reveal.onfinish = () => reveal.cancel();
+      }
+
+      const count = Math.max(1, Math.ceil(arc.tgt.w * 6));
+      for (let j = 0; j < count; j++) {
+        const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        dot.setAttribute("r", "3");
+        dot.setAttribute("fill", "var(--accent)");
+        dot.classList.add("information-dot");
+        svg.append(dot);
+        dots.push(dot);
+        const frames = Array.from({ length: 25 }, (_, k) => {
+          const pt = path.getPointAtLength(len * (1 - k / 24));
+          return {
+            transform: `translate(${pt.x}px,${pt.y}px)`,
+            opacity: k === 0 || k === 24 ? 0 : 1,
+          };
+        });
+        const a = dot.animate(frames, {
+          duration: 900 * teachingScale,
+          delay: (arcs.length * 400 + rank * 100 + j * 100) * teachingScale,
+        });
+        animations.push(a);
+        a.onfinish = () => {
+          a.cancel();
+          dot.remove();
+        };
+      }
+    });
+    return () => {
+      animations.forEach((a) => a.cancel());
+      dots.forEach((d) => d.remove());
+    };
+  }, [teaching, teachingScale, reduced, arcs]);
+
   return (
     <svg
       ref={svgRef}
       className="beams"
       viewBox={`0 0 ${SVG_W} ${SVG_H}`}
       role="img"
-      aria-label={`Attention from “${lastText}” to earlier tokens`}
+      aria-label={`Attention from “${vis(lastText)}” to earlier tokens`}
     >
       {arcs.map((a) => (
         <path
@@ -155,14 +220,17 @@ export function AttentionBeams({
       {nodes.map((nd) => {
         const label = vis(nd.text);
         const short = label.length > 11 ? `${label.slice(0, 10)}…` : label;
-        const pctLabel = `${Math.round(nd.w * 100)}%`;
+        const pctLabel = nd.known === false ? "" : `${Math.round(nd.w * 100)}%`;
         return (
-          <g key={nd.i}>
-            <title>{`#${nd.i} ${label} (${pctLabel})`}</title>
+          <g
+            key={nd.i}
+            style={teaching ? { opacity: nd.i === lastPos ? 1 : 0.4 + 0.6 * nd.w } : undefined}
+          >
+            <title>{`#${nd.i} ${label}${nd.known === false ? " (weight not included in top five)" : ` (${pctLabel})`}`}</title>
             <text x={nd.x} y={122} textAnchor="middle">
               {short}
             </text>
-            <text className="w" x={nd.x} y={140} textAnchor="middle">
+            <text data-weight-for={nd.i} className="w" x={nd.x} y={140} textAnchor="middle">
               {pctLabel}
             </text>
           </g>

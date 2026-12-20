@@ -60,7 +60,18 @@ export type LocalSamplerCfg = {
   min_p: number;
 };
 
+export type SamplerStage = {
+  removedIds?: number[];
+  removedText?: string[];
+  complete?: boolean;
+  stage: string;
+  alive: number;
+  top: { id: number; text: string; p: number }[];
+  note?: string;
+};
+
 export type SamplerPreview = {
+  stages: SamplerStage[];
   rows: { id: number; text: string; p: number }[];
   alive: number;
   chosen: { id: number; text: string; p: number; rank: number } | null;
@@ -113,8 +124,24 @@ function hasOutOfTop200Bias(interventions: Intervention[], topIds: Set<number>):
   return false;
 }
 
-function matchesServerCfg(cfg: LocalSamplerCfg, serverCfg: Record<string, any> | undefined): boolean {
-  if (!serverCfg) return false;
+/** Initialization must come from /state, not an empty object filled with defaults. */
+export function isSamplerInitialized(
+  cfg: Record<string, any> | null | undefined,
+): cfg is Record<string, any> {
+  return (
+    !!cfg &&
+    ["sample", "greedy", "mirostat"].includes(cfg.mode) &&
+    ["temperature", "top_k", "top_p", "min_p"].every(
+      (key) => typeof cfg[key] === "number" && Number.isFinite(cfg[key]),
+    )
+  );
+}
+
+export function matchesServerCfg(
+  cfg: LocalSamplerCfg,
+  serverCfg: Record<string, any> | undefined,
+): boolean {
+  if (!isSamplerInitialized(serverCfg)) return false;
   const sMode = serverCfg.mode === "greedy" ? "greedy" : "sample";
   if (cfg.mode !== sMode) return false;
   const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
@@ -126,7 +153,11 @@ function matchesServerCfg(cfg: LocalSamplerCfg, serverCfg: Record<string, any> |
   );
 }
 
-function fromServerRecord(rec: any, serverWarning: string | null): SamplerPreview {
+function fromServerRecord(
+  rec: any,
+  serverWarning: string | null,
+  interventions: Intervention[] = [],
+): SamplerPreview {
   const lastStage = rec?.stages?.[rec.stages.length - 1];
   const rows: { id: number; text: string; p: number }[] = (lastStage?.top ?? []).map((r: any) => ({
     id: r.id,
@@ -136,9 +167,23 @@ function fromServerRecord(rec: any, serverWarning: string | null): SamplerPrevie
   const chosenId = rec?.chosen?.id;
   const rank = rows.findIndex((r) => r.id === chosenId);
   const chosen = rec?.chosen
-    ? { id: rec.chosen.id, text: rec.chosen.text, p: rec.chosen_final_p ?? 0, rank: rec.draw?.rank ?? Math.max(0, rank) }
+    ? {
+        id: rec.chosen.id,
+        text: rec.chosen.text,
+        p: rec.chosen_final_p ?? 0,
+        rank: rec.draw?.rank ?? Math.max(0, rank),
+      }
     : null;
   return {
+    stages: (rec?.stages ?? []).map((stage: SamplerStage) => {
+      if (stage.stage !== "bias") return stage;
+      const bans = interventions.filter((iv) => iv.enabled && iv.type === "logit_bias" && iv.ban);
+      return {
+        ...stage,
+        removedIds: bans.map((iv) => Number(iv.token)),
+        removedText: bans.map((iv) => String(iv.label ?? `#${iv.token}`)),
+      };
+    }),
     rows,
     alive: rec?.final_alive ?? rows.length,
     chosen,
@@ -185,15 +230,23 @@ export function computeSamplerPreview(
   const rec = flow.sampler;
   const topIdsSet = new Set(flow.logits.ids);
 
+  // A matching record is the full-vocabulary truth, including bias and custom order.
+  if (rec && matchesServerCfg(cfg, serverCfg)) return fromServerRecord(rec, null, interventions);
+
   const adv = hasAdvancedSamplers(serverCfg);
   const outOfTopBias = hasOutOfTop200Bias(interventions, topIdsSet);
   if (adv || outOfTopBias) {
-    const warn = outOfTopBias && !adv
-      ? "Logit bias outside top 200: showing server result"
-      : hasNonDefaultOrder(serverCfg) && serverCfg?.mode !== "mirostat"
-        ? "Custom sampler order active: see Sampling tab"
-        : "Other samplers active: see Sampling tab";
-    return fromServerRecord(rec, warn);
+    const warn =
+      outOfTopBias && !adv
+        ? "Logit bias outside top 200: showing server result"
+        : hasNonDefaultOrder(serverCfg) && serverCfg?.mode !== "mirostat"
+          ? "Custom sampler order active: see Sampling tab"
+          : "Other samplers active: see Sampling tab";
+    return {
+      ...fromServerRecord(rec, warn, interventions),
+      approximate: true,
+      serverWarning: "Sampler update pending: showing the previous confirmed distribution.",
+    };
   }
 
   const greedy = cfg.mode === "greedy" || cfg.temperature <= 0;
@@ -254,8 +307,67 @@ export function computeSamplerPreview(
     tailLogitScaled = effTailLogit / temp;
   }
 
+  const stages: SamplerStage[] = [];
+  const capture = (stage: string) => {
+    const beforeCut = stage === "raw" || stage === "bias" || stage === "temperature";
+    const source =
+      stage === "raw"
+        ? flow.logits.ids.map((id, i) => ({
+            id,
+            text: textMap.get(id) ?? `#${id}`,
+            logit: flow.logits.values[i],
+          }))
+        : items;
+    const sm = softmaxWithTail(source, tailWeight);
+    let top = sm.items.filter((it) => Number.isFinite(it.logit)).sort((a, b) => b.p - a.p);
+    let alive = top.length;
+    if (beforeCut) {
+      alive = vocabSize - (stage === "raw" ? 0 : bannedCount);
+      const recorded = matchesServerCfg(cfg, serverCfg)
+        ? rec?.stages?.find((s: any) => s.stage === stage)
+        : null;
+      const anchor = recorded?.top?.find((r: any) => top.some((it) => it.id === r.id));
+      let factor = stage === "raw" ? 1 - rawTailMass : 1;
+      if (anchor) {
+        factor = anchor.p / Math.max(top.find((it) => it.id === anchor.id)!.p, 1e-30);
+        alive = recorded.alive;
+      } else if (
+        (stage === "bias" || stage === "temperature") &&
+        rawTailCount > 0 &&
+        rawTailMass > 0
+      ) {
+        const rawMax = Math.max(...flow.logits.values);
+        const rawSum = flow.logits.values.reduce((sum, v) => sum + Math.exp(v - rawMax), 0);
+        const tailMean =
+          rawMax +
+          Math.log((rawSum * rawTailMass) / Math.max(1 - rawTailMass, 1e-12) / rawTailCount);
+        const maxNow = Math.max(...source.map((it) => it.logit));
+        const fullSm = softmaxWithTail(
+          source,
+          rawTailCount *
+            Math.exp(tailMean / (stage === "temperature" ? cfg.temperature : 1) - maxNow),
+        );
+        factor = 1 - fullSm.tailProb;
+      }
+      top = top.map((it) => ({ ...it, p: it.p * factor }));
+    }
+    stages.push({
+      complete: !beforeCut,
+      stage,
+      alive,
+      top: top.map(({ id, text, p }) => ({ id, text, p })),
+    });
+  };
+  capture("raw");
+  if (biasMap.size) {
+    capture("bias");
+    stages.at(-1)!.removedIds = [...biasMap].filter(([, v]) => v.ban).map(([id]) => id);
+    stages.at(-1)!.removedText = stages
+      .at(-1)!
+      .removedIds!.map((id) => textMap.get(id) ?? `#${id}`);
+  }
   let tailAlive = false;
-  let approximate = false;
+  let approximate = true;
 
   if (!greedy) {
     // 1. Temperature
@@ -270,12 +382,19 @@ export function computeSamplerPreview(
     for (const it of items) {
       if (Number.isFinite(it.logit) && it.logit > maxAfterTemp) maxAfterTemp = it.logit;
     }
-    if (usesTail && tailCount > 0 && Number.isFinite(tailLogitScaled) && Number.isFinite(maxAfterTemp)) {
+    if (
+      usesTail &&
+      tailCount > 0 &&
+      Number.isFinite(tailLogitScaled) &&
+      Number.isFinite(maxAfterTemp)
+    ) {
       const effectiveTailCap = cfg.top_k > k200 ? Math.min(tailCount, cfg.top_k - k200) : tailCount;
       tailCount = effectiveTailCap;
       tailWeight = tailCount * Math.exp(tailLogitScaled - maxAfterTemp);
       tailAlive = tailWeight > 0;
     }
+
+    if (cfg.temperature !== 1) capture("temperature");
 
     // 2. Top-k
     const finiteItems = items.filter((it) => Number.isFinite(it.logit));
@@ -286,6 +405,8 @@ export function computeSamplerPreview(
       tailAlive = false;
       tailWeight = 0;
     }
+
+    capture("top_k");
 
     // 3. Top-p (nucleus)
     if (cfg.top_p < 1) {
@@ -316,6 +437,8 @@ export function computeSamplerPreview(
       }
     }
 
+    capture("top_p");
+
     // 4. Min-p
     if (cfg.min_p > 0) {
       const sm = softmaxWithTail(items, tailAlive ? tailWeight : 0, maxAfterTemp);
@@ -339,12 +462,17 @@ export function computeSamplerPreview(
     }
   }
 
+  capture("min_p");
   let finalMax = -Infinity;
   for (const it of items) {
     if (Number.isFinite(it.logit) && it.logit > finalMax) finalMax = it.logit;
   }
   const finalTailWeight =
-    !greedy && tailAlive && tailCount > 0 && Number.isFinite(tailLogitScaled) && Number.isFinite(finalMax)
+    !greedy &&
+    tailAlive &&
+    tailCount > 0 &&
+    Number.isFinite(tailLogitScaled) &&
+    Number.isFinite(finalMax)
       ? tailCount * Math.exp(tailLogitScaled - finalMax)
       : 0;
   const finalSm = softmaxWithTail(items, finalTailWeight, finalMax);
@@ -398,6 +526,7 @@ export function computeSamplerPreview(
   }
 
   return {
+    stages,
     rows: final.slice(0, 12).map(({ id, text, p }) => ({ id, text, p })),
     alive,
     chosen,

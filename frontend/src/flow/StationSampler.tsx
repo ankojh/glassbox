@@ -380,6 +380,7 @@ type Station8Props = {
   rerunning: boolean;
   playing: boolean;
   generating: boolean;
+  controlsDisabled?: boolean;
   onNext: () => void;
   onPlay: () => void;
   onStop: () => void;
@@ -398,6 +399,7 @@ export function StationResult({
   playing,
   generating,
   onNext,
+  controlsDisabled = false,
   onPlay,
   onStop,
   timelineState,
@@ -534,7 +536,7 @@ export function StationResult({
         </p>
 
         <div className="row">
-          <button type="button" className="btn primary" disabled={generating || playing} onClick={onNext}>
+          <button type="button" className="btn primary" disabled={generating || playing || controlsDisabled} onClick={onNext}>
             Add the word
           </button>
           {playing ? (
@@ -542,7 +544,7 @@ export function StationResult({
               Stop
             </button>
           ) : (
-            <button type="button" className="btn" disabled={generating} onClick={onPlay}>
+            <button type="button" className="btn" disabled={generating || controlsDisabled} onClick={onPlay}>
               Keep going ▶
             </button>
           )}

@@ -10,12 +10,17 @@ import { AnimatedNumber, useFlipList, useReducedMotion } from "../lib/motion";
 import { TokenPicker } from "../panels/ContextPanel";
 import {
   computeSamplerPreview,
+  matchesServerCfg,
+  isSamplerInitialized,
   FlowData,
   LocalSamplerCfg,
   SamplerPreview,
   summarizeShift,
 } from "../flow/samplerPreview";
-import { buildNarratorScript } from "../flow/narratorScript";
+import { Walkthrough, walkthroughCaption, stageCaption } from "../flow/Walkthrough";
+import { useWalkthrough, visibleSamplerStages, STEP_STATIONS, STEP_NAMES } from "../flow/useWalkthrough";
+import { FlightController, type FlightOrigin } from "../flow/flight";
+import { buildNarratorScript, computeLayerCues } from "../flow/narratorScript";
 import { StationLayers } from "../flow/StationLayers";
 import { StationResult, StationSampler } from "../flow/StationSampler";
 
@@ -87,6 +92,11 @@ export function Flow() {
 
   const [loading, setLoading] = useState(false);
   const [rerunning, setRerunning] = useState(false);
+  const [samplerPending, setSamplerPending] = useState(0);
+  const samplerPendingRef = useRef(0);
+  const samplerCommitSeq = useRef(0);
+  const [samplerFailure, setSamplerFailure] = useState<{ phase: "save" | "result"; message: string; patch?: Partial<LocalSamplerCfg> } | null>(null);
+  const generationOrigin = useRef<FlightOrigin | undefined>(undefined);
   const [editBusy, setEditBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -139,35 +149,42 @@ export function Flow() {
   const [morphReady, setMorphReady] = useState(true);
 
   // "Watch it think" timeline state
-  const [tlPlaying, setTlPlaying] = useState(false);
-  const [tlActive, setTlActive] = useState(0); // 1..8 while playing, 0 otherwise
-  const [tlDoneMax, setTlDoneMax] = useState(0); // highest station completed during playback
-  const [tlScale, setTlScale] = useState(1);
+  const walk = useWalkthrough(reduced, flowSpeed);
+  const tlPlaying = walk.step > 0;
+  const tlActive = tlPlaying ? STEP_STATIONS[walk.step-1] : 0;
+  const tlDoneMax = tlActive - 1;
+  const tlScale = tlPlaying ? walk.scale : 1;
   const [tlFinished, setTlFinished] = useState(false);
-  const [tlCaption, setTlCaption] = useState<string | null>(null);
-  const tlTimersRef = useRef<number[]>([]);
-  const tlRafRef = useRef<number>(0);
+  const [tlCaption, setTlCaption] = useState<string|null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const stationRefs = useRef<Record<number, HTMLElement | null>>({});
-
   // Edit lock to prevent overlapping intervention/context writes
   const editBusyRef = useRef(false);
   const seqRef = useRef(0);
 
   const busy = editBusy || playing || generating || rerunning;
+  const generationBlocked = !isSamplerInitialized(state?.sampler) ||
+    !matchesServerCfg(localSampler, flowSamplerCfg ?? undefined) ||
+    samplerPending > 0 || loading || rerunning || samplerFailure?.phase === "result";
+  const canGenerate = () => {
+    const live = useLab.getState();
+    return samplerPendingRef.current === 0 && !generationBlocked &&
+      isSamplerInitialized(live.state?.sampler) && matchesServerCfg(localSampler, live.flowState.flowSamplerCfg ?? undefined);
+  };
+
+  const captureOrigin = () => {
+    const root = rootRef.current;
+    const source = root?.querySelector('.flow-result-pick');
+    if (!root || !source) return undefined;
+    const base = root.getBoundingClientRect(), rect = source.getBoundingClientRect();
+    return { x: rect.left-base.left+rect.width/2, y: rect.top-base.top+rect.height/2, label: source.textContent ?? "", id: -1 };
+  };
 
   const cancelTimeline = useCallback(() => {
-    for (const id of tlTimersRef.current) window.clearTimeout(id);
-    tlTimersRef.current = [];
-    if (tlRafRef.current) {
-      cancelAnimationFrame(tlRafRef.current);
-      tlRafRef.current = 0;
-    }
-    setTlPlaying(false);
-    setTlActive(0);
-    setTlDoneMax(0);
-    setTlScale(1);
+    walk.cancel();
+    setTlFinished(false);
     setTlCaption(null);
-  }, []);
+  }, [walk.cancel]);
 
   const withEditLock = useCallback(async (fn: () => Promise<void>) => {
     if (editBusyRef.current) return;
@@ -186,17 +203,21 @@ export function Flow() {
   const fetchFlow = useCallback(
     async (opts?: { isRerun?: boolean; keepChanges?: boolean }) => {
       const my = ++seqRef.current;
+      const requested = useLab.getState();
+      const requestedSampler = requested.state?.sampler ? { ...requested.state.sampler } : null;
+      const requestedInterventions = (requested.state?.interventions ?? []).map(iv => ({ ...iv }));
+      const requestedRev = requested.rev;
       if (opts?.isRerun) setRerunning(true);
       else setLoading(true);
       try {
         const d = await api.get<FlowData>("/flow");
         if (my !== seqRef.current) return null;
         const live = useLab.getState();
-        const snapIvs = (live.state?.interventions ?? []).map((iv) => ({ ...iv }));
-        const snapSampler = live.state?.sampler ? { ...live.state.sampler } : null;
+        const snapIvs = requestedInterventions;
+        const snapSampler = requestedSampler;
         setFlowState((prev) => ({
           flow: d,
-          knownRev: live.rev,
+          knownRev: requestedRev,
           flowInterventions: snapIvs,
           flowSamplerCfg: snapSampler,
           changes: opts?.keepChanges ? prev.changes : {},
@@ -290,9 +311,7 @@ export function Flow() {
       const run = playRunRef.current;
       playRunRef.current = null;
       if (run) run.abort.abort();
-      for (const id of tlTimersRef.current) window.clearTimeout(id);
-      tlTimersRef.current = [];
-      if (tlRafRef.current) cancelAnimationFrame(tlRafRef.current);
+
     };
   }, []);
 
@@ -377,11 +396,10 @@ export function Flow() {
     return buildNarratorScript(flow, state, preview, { dModel, vocab: vocabSize });
   }, [flow, state, preview, dModel, vocabSize]);
 
-  // Launch "Watch it think" (full 1..8 at scale=1, or short 5..8 replay at scale=0.6)
+  // Launch the complete walkthrough, or the abbreviated generation replay.
   const startTimeline = useCallback(
-    (opts?: { fromStation?: number; scale?: number; flowOverride?: FlowData; previewOverride?: SamplerPreview }) => {
+    (opts?: { fromStation?: number; flowOverride?: FlowData; previewOverride?: SamplerPreview; origin?: FlightOrigin }) => {
       const f = opts?.flowOverride ?? useLab.getState().flowState.flow;
-      const liveState = useLab.getState().state;
       if (!f || f.empty) return;
       const p =
         opts?.previewOverride ??
@@ -392,86 +410,16 @@ export function Flow() {
           useLab.getState().flowState.flowSamplerCfg ?? undefined,
           info?.arch?.vocab ?? 49152,
         );
-      if (!p) return;
-
-      cancelTimeline();
-      const script = buildNarratorScript(f, liveState, p, {
-        dModel: info?.arch?.d_model ?? 576,
-        vocab: info?.arch?.vocab ?? 49152,
-      });
-
-      const fromSt = opts?.fromStation ?? 1; // 1-indexed
-      const scale = opts?.scale ?? 1;
-      const mult = useLab.getState().flowSpeed * scale;
-      const layerCount = f.layers.length;
-      const lastCell = f.layers[f.layers.length - 1];
-      const beamCount = Math.min(4, Math.max(1, (lastCell?.attends?.length ?? 4) - 1));
-      const baseDur = [
-        900,
-        900,
-        1100,
-        1300,
-        1600 + layerCount * 55 + beamCount * 120,
-        1300,
-        2700,
-        1600,
-      ];
+      if (!isSamplerInitialized(useLab.getState().state?.sampler) || !p || p.approximate || samplerPendingRef.current > 0 ||
+          !matchesServerCfg(localSampler, useLab.getState().flowState.flowSamplerCfg ?? undefined)) return;
 
       setTlFinished(false);
-      setTlScale(scale);
-
-      // Schedule in rAF so pressing Watch it think again cleanly restarts CSS animations
-      tlRafRef.current = requestAnimationFrame(() => {
-        tlRafRef.current = 0;
-        setTlPlaying(true);
-        setTlDoneMax(fromSt - 1);
-
-        const later = (ms: number, fn: () => void) => {
-          const id = window.setTimeout(fn, Math.round(ms * mult));
-          tlTimersRef.current.push(id);
-        };
-
-        let t = 0;
-        for (let stNum = fromSt; stNum <= 8; stNum++) {
-          const k = stNum - 1;
-          const startAt = t;
-          later(startAt, () => {
-            setTlDoneMax(stNum - 1);
-            setTlActive(stNum);
-            setTlCaption(script.stations[k]);
-            const el = stationRefs.current[stNum];
-            if (el) {
-              el.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
-            }
-          });
-
-          if (stNum === 5 && script.layerCues.length > 0) {
-            let prevOffset = -550;
-            const maxOffset = Math.max(400, baseDur[4] - 500);
-            for (const cue of script.layerCues) {
-              const rawOffset = Math.max(300, cue.cellIndex * 55);
-              const offset = Math.min(maxOffset, Math.max(prevOffset + 550, rawOffset));
-              prevOffset = offset;
-              later(startAt + offset, () => {
-                setTlCaption(cue.text);
-              });
-            }
-          }
-          t += baseDur[k];
-        }
-
-        later(t, () => {
-          setTlPlaying(false);
-          setTlActive(0);
-          setTlDoneMax(0);
-          setTlScale(1);
-          setTlFinished(true);
-          setTlCaption("Press “Add the word” to keep it, or change any step and watch again.");
-        });
-      });
+      setTlCaption(null);
+      walk.start(f, p, (opts?.fromStation ?? 1) > 1, opts?.origin);
     },
-    [cancelTimeline, info?.arch?.d_model, info?.arch?.vocab, localSampler, reduced],
+    [walk.start, info?.arch?.vocab, localSampler],
   );
+
 
   const handleRerun = async () => {
     cancelTimeline();
@@ -494,10 +442,13 @@ export function Flow() {
   };
 
   const handleNextToken = async () => {
-    if (generating || playRunRef.current || editBusyRef.current) return;
+    if (generating || playRunRef.current || editBusyRef.current || !canGenerate()) return;
+    const origin = captureOrigin();
     cancelTimeline();
     setFlowState({ before: null, staleFrom: null });
     await runMuted(() => generate(1, false));
+    const picked = useLab.getState().lastStep?.chosen;
+    if (origin && picked) { origin.label = picked.text; origin.id = picked.id; }
     const d = await fetchFlow({ keepChanges: true });
     if (d && !d.empty) {
       const fs = useLab.getState().flowState;
@@ -508,7 +459,7 @@ export function Flow() {
         fs.flowSamplerCfg ?? undefined,
         info?.arch?.vocab ?? 49152,
       );
-      startTimeline({ fromStation: 5, scale: 0.6, flowOverride: d, previewOverride: nextPreview });
+      startTimeline({ fromStation: 5, flowOverride: d, previewOverride: nextPreview, origin });
     }
   };
 
@@ -522,7 +473,7 @@ export function Flow() {
   };
 
   const handlePlay = async () => {
-    if (generating || playRunRef.current || editBusyRef.current) return;
+    if (generating || playRunRef.current || editBusyRef.current || !canGenerate()) return;
     cancelTimeline();
     const myId = ++playSeqRef.current;
     const ac = new AbortController();
@@ -532,7 +483,10 @@ export function Flow() {
     try {
       for (let step = 0; step < 40; step++) {
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
+        const origin = captureOrigin();
         const r = await runMuted(() => generate(1, false));
+        const picked = useLab.getState().lastStep?.chosen;
+        if (origin && picked) generationOrigin.current = { ...origin, label: picked.text, id: picked.id };
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
         await fetchFlow({ keepChanges: true });
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
@@ -818,6 +772,7 @@ export function Flow() {
   };
 
   const pickToken = (id: number) => {
+    if (!canGenerate()) return;
     cancelTimeline();
     return withEditLock(async () => {
       setFlowState({ before: null, staleFrom: null });
@@ -832,7 +787,7 @@ export function Flow() {
           fs.flowSamplerCfg ?? undefined,
           info?.arch?.vocab ?? 49152,
         );
-        startTimeline({ fromStation: 5, scale: 0.6, flowOverride: d, previewOverride: nextPreview });
+        startTimeline({ fromStation: 5, flowOverride: d, previewOverride: nextPreview });
       }
     });
   };
@@ -844,10 +799,49 @@ export function Flow() {
   };
 
   const handleSamplerCommit = async (patch: Partial<LocalSamplerCfg>) => {
-    await runMuted(() => useLab.getState().act("/sampler", patch));
-    const curStale = useLab.getState().flowState.staleFrom;
-    if (curStale === null || curStale > 7) {
-      await fetchFlow({ keepChanges: true });
+    const attempt = ++samplerCommitSeq.current;
+    samplerPendingRef.current += 1;
+    setSamplerPending(n => n + 1);
+    setSamplerFailure(null);
+    let saved = false;
+    try {
+      await runMuted(() => useLab.getState().act("/sampler", patch));
+      saved = true;
+      useLab.getState().setError(null);
+      const curStale = useLab.getState().flowState.staleFrom;
+      if (curStale === null || curStale > 7) {
+        const result = await fetchFlow({ keepChanges: true });
+        if (!result && attempt === samplerCommitSeq.current) {
+          setSamplerFailure({ phase: "result", message: "The settings were saved, but their result could not be loaded. Retry the saved sampler result." });
+        }
+      }
+    } catch (e: any) {
+      if (attempt !== samplerCommitSeq.current) return;
+      const message = `Sampler settings were not saved: ${String(e.message || e)}`;
+      if (!saved) {
+        const actual = useLab.getState().state?.sampler;
+        if (isSamplerInitialized(actual)) setLocalSampler({ mode: actual.mode === "greedy" ? "greedy" : "sample", temperature: actual.temperature, top_k: actual.top_k, top_p: actual.top_p, min_p: actual.min_p });
+      }
+      setError(message);
+      setSamplerFailure({ phase: saved ? "result" : "save", message, patch });
+    } finally {
+      samplerPendingRef.current -= 1;
+      setSamplerPending(n => n - 1);
+    }
+  };
+
+  const retrySampler = async () => {
+    if (samplerPendingRef.current || loading || !samplerFailure) return;
+    if (samplerFailure.phase === "save") {
+      const patch = samplerFailure.patch ?? {};
+      setLocalSampler(previous => ({ ...previous, ...patch }));
+      await handleSamplerCommit(patch);
+      return;
+    }
+    const result = await fetchFlow({ keepChanges: true });
+    if (result) {
+      setSamplerFailure(null);
+      setError(null);
     }
   };
 
@@ -914,13 +908,40 @@ export function Flow() {
     return flow.top.find((r) => r.id === id) ?? station6Top[0] ?? null;
   }, [flow, selLogitId, station6Top]);
 
+  useEffect(() => {
+    if (walk.snapshot && !walk.step) setTlFinished(true);
+    if (!walk.snapshot || !walk.step) return;
+    const instant = reduced || walk.settled;
+    if (instant && walk.step === 8) {
+      setTlCaption(computeLayerCues(walk.snapshot.flow).at(-1)?.text ?? "The final layer has made its guess.");
+    } else if (instant && walk.step === 10 && !walk.snapshot.preview.greedy) {
+      setTlCaption(stageCaption(visibleSamplerStages(walk.snapshot.preview).at(-1), localSampler));
+    } else {
+      setTlCaption(walkthroughCaption(walk.snapshot, walk.step, localSampler, vocabSize, dModel));
+    }
+  }, [walk.snapshot, walk.step, walk.epoch, walk.settled, reduced, localSampler, vocabSize, dModel]);
+
+  // Lightweight generation flight. A new token finishes the previous flight immediately.
+  useEffect(() => {
+    if (!justAddedPulse || reduced || !rootRef.current) return;
+    const root = rootRef.current, overlay = document.createElement('div');
+    overlay.className = 'flight-layer'; root.append(overlay);
+    const controller = new FlightController(); controller.attach(overlay);
+    const last = useLab.getState().state?.tokens.at(-1);
+    controller.flyChip({origin:generationOrigin.current,toEl:root.querySelector('.flow-tok:last-child'),label:last?.text??'',duration:400});
+    const slot=Array.from(root.querySelectorAll('.flow-slot:not(.new):not(.ghost):not(.more)')).at(-1);
+    const a=slot?.animate([{transform:'translateY(-24px)',opacity:0},{transform:'none',opacity:1}],{duration:350});
+    if(a)a.onfinish=()=>a.cancel();
+    return ()=>{controller.finishAll();overlay.remove();a?.cancel();};
+  }, [justAddedPulse,reduced]);
+
   // Compute Narrator bar display state
   const narratorDisplay = useMemo(() => {
     if (tlPlaying && tlActive > 0) {
       return {
-        stepLabel: `Step ${tlActive} of 8`,
+        stepLabel: `${walk.snapshot?.replay ? "Replay" : "Step"} ${walk.index + 1} of ${walk.snapshot?.sequence.length ?? 12} · ${STEP_NAMES[walk.step-1]}`,
         caption: tlCaption ?? narratorScript?.stations[tlActive - 1] ?? "",
-        progress: tlActive / 8,
+        progress: (walk.index + 1) / (walk.snapshot?.sequence.length ?? 12),
       };
     }
     if (tlFinished && tlCaption) {
@@ -943,7 +964,7 @@ export function Flow() {
       caption: "Press “Watch it think” to see the model work, one step at a time.",
       progress: 0,
     };
-  }, [tlPlaying, tlActive, tlCaption, tlFinished, narratorScript, station6Summary, station7Summary]);
+  }, [walk.index, walk.snapshot, walk.step, tlPlaying, tlActive, tlCaption, tlFinished, narratorScript, station6Summary, station7Summary]);
 
   const effectiveSpeed = flowSpeed * tlScale;
   const rootStyle = {
@@ -956,13 +977,14 @@ export function Flow() {
   const rootCls = [
     "flow-col",
     flowDetailed ? "detailed" : "",
-    tlPlaying ? "playing" : "",
+    tlPlaying ? "walkthrough" : "",
+    walk.snapshot?.replay && tlPlaying ? "walk-replay" : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <div className={rootCls} style={rootStyle}>
+    <div ref={rootRef} className={rootCls} style={rootStyle} data-walk-station={tlActive} data-walk-step={walk.step}>
       <div className="flow-head">
         <h1>How the next word is chosen</h1>
         <p className="flow-lede">
@@ -975,11 +997,12 @@ export function Flow() {
           id="watch-think"
           type="button"
           className="btn primary flow-play-btn"
-          disabled={generating || playing || editBusy || !flow || !!flow.empty}
-          onClick={() => startTimeline({ fromStation: 1, scale: 1 })}
+          disabled={generating || playing || editBusy || generationBlocked || staleFrom !== null || !flow || !!flow.empty}
+          onClick={() => startTimeline({ fromStation: 1 })}
         >
           ▶ Watch it think
         </button>
+        {(samplerPending > 0 || !matchesServerCfg(localSampler, flowSamplerCfg ?? undefined)) && <span role="status" className="faint">Waiting for the confirmed sampler result…</span>}
         <Seg
           value={flowSpeed}
           onChange={(v) => setFlowSpeed(v)}
@@ -1003,7 +1026,7 @@ export function Flow() {
         <button
           type="button"
           className="btn"
-          disabled={generating || playing || editBusy || !flow || !!flow.empty}
+          disabled={generating || playing || editBusy || generationBlocked || !flow || !!flow.empty}
           onClick={handleNextToken}
         >
           Add the word
@@ -1016,7 +1039,7 @@ export function Flow() {
           <button
             type="button"
             className="btn"
-            disabled={generating || editBusy || !flow || !!flow.empty}
+            disabled={generating || editBusy || generationBlocked || !flow || !!flow.empty}
             onClick={handlePlay}
           >
             Keep going ▶
@@ -1024,14 +1047,28 @@ export function Flow() {
         )}
       </div>
 
+      {samplerFailure && <div className="flow-sampler-failure row" role="alert">
+        <span>{samplerFailure.message}</span>
+        <button type="button" className="btn sm" disabled={samplerPending > 0 || loading || rerunning} onClick={retrySampler}>
+          {samplerFailure.phase === "save" ? "Retry saving sampler settings" : "Retry saved sampler result"}
+        </button>
+      </div>}
       {state && flow && !flow.empty && preview && (
         <Narrator
           sticky
           stepLabel={narratorDisplay.stepLabel}
           caption={narratorDisplay.caption}
           progress={narratorDisplay.progress}
+          action={tlPlaying && <div className="row walk-controls">
+            <button className="btn sm" onClick={walk.back} disabled={walk.index <= 0}>◀ Back</button>
+            <button className="btn sm" onClick={walk.playing?walk.pause:walk.play}>{walk.playing?'❚❚ Pause':'▶ Play'}</button>
+            <button className="btn sm" onClick={walk.next}>Next ▶</button>
+            <button className="btn sm ghost" onClick={cancelTimeline}>Close</button>
+          </div>}
         />
       )}
+
+      {walk.snapshot && walk.step>0 && <Walkthrough snapshot={walk.snapshot} step={walk.step} epoch={walk.epoch} paused={walk.settled} reduced={reduced} mult={flowSpeed*walk.scale} root={rootRef.current} cfg={localSampler} onCaption={setTlCaption} />}
 
       <ErrorBox error={error} />
 
@@ -1257,8 +1294,10 @@ export function Flow() {
                     </button>
                   );
                 })}
+                {tlPlaying && walk.step===12 && !walk.snapshot?.replay && <span className="walk-new-token chip-tok">{vis(preview.chosen?.text??"")}<small> +1 preview</small></span>}
               </div>
 
+              {walk.snapshot?.replay && tlPlaying && <small className="walk-remembered">Earlier tokens: remembered · only the newest token is processed</small>}
               {openEdit[3] && !isStale(3) && (
                 <div className="flow-inline-edit">
                   {activeTok ? (
@@ -1385,6 +1424,7 @@ export function Flow() {
                       return (
                         <div
                           key={ti}
+                          data-token-index={ti}
                           className={`flow-vec-row${isSelected ? " sel" : ""}`}
                           onClick={() => {
                             cancelTimeline();
@@ -1634,7 +1674,7 @@ export function Flow() {
                     <button
                       type="button"
                       className="btn sm primary"
-                      disabled={busy}
+                      disabled={busy || generationBlocked}
                       onClick={() => pickToken(activeLogitTok.id)}
                     >
                       Pick now
@@ -1676,6 +1716,7 @@ export function Flow() {
             rerunning={rerunning}
             playing={playing}
             generating={generating}
+            controlsDisabled={generationBlocked}
             onNext={handleNextToken}
             onPlay={handlePlay}
             onStop={handleStop}

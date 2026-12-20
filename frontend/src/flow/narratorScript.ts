@@ -1,5 +1,12 @@
+import { vis } from "../lib/color";
 import type { LabState } from "../store";
 import type { FlowData, SamplerPreview } from "./samplerPreview";
+
+export function tokenCaption(text: string) {
+  const explanation =
+    text.trim() === "" ? (text.includes("\n") ? " (a line break)" : " (whitespace)") : "";
+  return vis(text) + explanation;
+}
 
 export type LayerSubCaption = {
   /** Index inside flow.layers */
@@ -79,7 +86,7 @@ export function computeLayerCues(flow: FlowData): LayerSubCaption[] {
     {
       cellIndex: first.cellIndex,
       layer: first.layer,
-      text: `Layer ${first.layer}: a first, rough guess, “${first.text}”.`,
+      text: `Layer ${first.layer}: a first, rough guess, “${tokenCaption(first.text)}”.`,
     },
   ];
 
@@ -111,7 +118,7 @@ export function computeLayerCues(flow: FlowData): LayerSubCaption[] {
     cues.push({
       cellIndex: sw.cellIndex,
       layer: sw.layer,
-      text: `Layer ${sw.layer}: the guess switches to “${sw.text}”.`,
+      text: `Layer ${sw.layer}: the guess switches to “${tokenCaption(sw.text)}”.`,
     });
   }
 
@@ -122,12 +129,45 @@ export function computeLayerCues(flow: FlowData): LayerSubCaption[] {
       cellIndex: lead.cellIndex,
       layer: lead.layer,
       text: isVeryLast
-        ? `Layer ${lead.layer}: “${lead.text}” takes the lead, at the very last layer.`
-        : `Layer ${lead.layer}: “${lead.text}” takes the lead.`,
+        ? `Layer ${lead.layer}: “${tokenCaption(lead.text)}” takes the lead, at the very last layer.`
+        : `Layer ${lead.layer}: “${tokenCaption(lead.text)}” takes the lead.`,
     });
   }
 
   return cues.slice(0, 4);
+}
+
+/** Use the same contributing layer for both narration and the teaching diagram. */
+export function attentionLayer(flow: FlowData) {
+  return [...flow.layers]
+    .reverse()
+    .find((layer) => layer.layer >= 0 && (layer.attn_norm ?? 0) > 1e-8);
+}
+
+export function buildAttentionCaption(flow: FlowData): string {
+  const layer = attentionLayer(flow);
+  if (!layer)
+    return "No layer currently adds attention information: attention is disabled or its output is zero. No information flows back in this step.";
+  const followed = tokenCaption(flow.tokens[flow.pos]?.text ?? "");
+  const earlier = layer.attends
+    .filter((a) => a.i !== flow.pos && a.w > 0)
+    .sort((a, b) => b.w - a.w);
+  const marker = earlier.find((a) => flow.tokens[a.i]?.special || /^<\|.*\|>$/.test(a.text));
+  const first = earlier.find((a) => a.i === 0);
+  const separate = marker ?? (first && first.w > 0.3 ? first : undefined);
+  const targets = earlier.filter((a) => a !== separate).slice(0, 2);
+  const names = targets
+    .map((a) => `“${tokenCaption(a.text)}” (${Math.round(a.w * 100)}%)`)
+    .join(" and ");
+  const prefix = `At layer ${layer.layer}, “${followed}”`;
+  if (separate) {
+    const kind = marker ? "chat marker" : "first token";
+    return `${prefix} gives the ${kind} “${tokenCaption(separate.text)}” ${Math.round(separate.w * 100)}% of its attention. Such tokens can be attention resting spots, but the weight alone does not establish their role here.${names ? ` Among earlier text, it looks mostly at ${names}.` : " There are no other earlier targets in this row."}`;
+  }
+  if (names)
+    return `${prefix} looks back mostly at ${names}. Earlier words help shape the prediction.`;
+  const self = layer.attends.find((a) => a.i === flow.pos);
+  return `${prefix} has no earlier targets in the returned top-five list${self ? `; self-attention is ${Math.round(self.w * 100)}%` : "; its self-attention weight is not included"}.`;
 }
 
 export function buildNarratorScript(
@@ -153,21 +193,22 @@ export function buildNarratorScript(
   const s4 = `Each token becomes a list of ${opts.dModel} numbers: its starting meaning.`;
   const s5 = `${layerWord} ${nLayers === 1 ? "layer passes" : "layers pass"} the numbers along, refining them. Watch the guess change.`;
   const s6 = top1
-    ? `Every one of the ${opts.vocab.toLocaleString()} tokens it knows gets a score. “${top1.text}” leads with ${Math.round(top1.p * 100)}%.`
+    ? `Every one of the ${opts.vocab.toLocaleString()} tokens it knows gets a score. “${tokenCaption(top1.text)}” leads with ${Math.round(top1.p * 100)}%.`
     : `Every one of the ${opts.vocab.toLocaleString()} tokens it knows gets a score.`;
   const s7 = preview.greedy
     ? "Greedy mode: no dice, the top token always wins."
     : `The sampler reshapes the odds, keeps ${preview.approximate ? "~" : ""}${preview.alive.toLocaleString()} ${preview.alive === 1 ? "token" : "tokens"}, and rolls a weighted dice…`;
 
-  let s8 = "The chosen token is added to the text and remembered, and everything runs again for the next word.";
+  let s8 =
+    "The chosen token is added to the text and remembered, and everything runs again for the next word.";
   if (chosen) {
     if (preview.greedy) {
-      s8 = `Greedy mode picked “${chosen.text}” (${Math.round(chosen.p * 100)}%). It’s added to the text and remembered, and everything runs again for the next word.`;
+      s8 = `Greedy mode picked “${tokenCaption(chosen.text)}” (${Math.round(chosen.p * 100)}%). It’s added to the text and remembered, and everything runs again for the next word.`;
     } else if (preview.approximate || preview.u === null) {
       const likely = top0 ?? chosen;
-      s8 = `Next token will most likely pick “${likely.text}” (${Math.round(likely.p * 100)}%). It’s added to the text and remembered, and everything runs again for the next word.`;
+      s8 = `Next token will most likely pick “${tokenCaption(likely.text)}” (${Math.round(likely.p * 100)}%). It’s added to the text and remembered, and everything runs again for the next word.`;
     } else {
-      s8 = `The dice landed on “${chosen.text}” (${Math.round(chosen.p * 100)}%). It’s added to the text and remembered, and everything runs again for the next word.`;
+      s8 = `The dice landed on “${tokenCaption(chosen.text)}” (${Math.round(chosen.p * 100)}%). It’s added to the text and remembered, and everything runs again for the next word.`;
     }
   }
 

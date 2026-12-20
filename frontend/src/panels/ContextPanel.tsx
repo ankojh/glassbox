@@ -5,6 +5,7 @@ import { useLab, Token, Intervention, layerName } from "../store";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { Seg, Skeleton, Switch } from "../components/ui";
 import { Info } from "../components/Info";
+import { FlightController } from "../flow/flight";
 import { useReducedMotion } from "../lib/motion";
 
 export function tokDisplay(t: string) {
@@ -138,6 +139,8 @@ function TokenStrip() {
   const [freshUid, setFreshUid] = useState<number | null>(null);
   const prevLenRef = useRef<number>(state.tokens.length);
   const prevLastUidRef = useRef<number | null>(state.tokens.at(-1)?.uid ?? null);
+  const stripRef=useRef<HTMLDivElement>(null);
+  const freshFlight=useRef(new FlightController());
   const freshTimer = useRef<number | null>(null);
 
   // Pop + glow ONLY the newest generated token when appended, then clear so nothing animates at rest.
@@ -148,6 +151,14 @@ function TokenStrip() {
     prevLenRef.current = toks.length;
     prevLastUidRef.current = last?.uid ?? null;
     if (grew && !reduced) {
+      const target=Array.from(stripRef.current?.querySelectorAll('.tk') ?? []).at(-1);
+      if(stripRef.current && target){
+        freshFlight.current.finishAll();
+        let overlay=stripRef.current.querySelector<HTMLDivElement>('.flight-layer');
+        if(!overlay){overlay=document.createElement('div');overlay.className='flight-layer';stripRef.current.append(overlay);}
+        freshFlight.current.attach(overlay);
+        freshFlight.current.flyChip({fromEl:document.querySelector('.flow-result-pick')??stripRef.current.querySelector('.row'),toEl:target,label:vis(last.text),duration:400});
+      }
       setFreshUid(last.uid);
       if (freshTimer.current !== null) window.clearTimeout(freshTimer.current);
       freshTimer.current = window.setTimeout(() => {
@@ -158,6 +169,7 @@ function TokenStrip() {
   }, [state.tokens, reduced]);
 
   useEffect(() => () => {
+    freshFlight.current.clearAll();
     if (freshTimer.current !== null) window.clearTimeout(freshTimer.current);
   }, []);
 
@@ -174,7 +186,7 @@ function TokenStrip() {
   }, [colorBy, selPos, selLayer, selHead, rev, generating]);
 
   return (
-    <div className="col" style={{ gap: 8 }}>
+    <div ref={stripRef} className="col" style={{ gap: 8, position:"relative" }}>
       <div className="row">
         <select className="input" value={colorBy} onChange={(e) => set({ colorBy: e.target.value as any })} aria-label="Colour tokens by" style={{ fontSize: 12 }}>
           <option value="none">plain</option>
