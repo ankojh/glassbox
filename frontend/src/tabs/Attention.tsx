@@ -5,6 +5,10 @@ import { Card, Empty, Explain, Legend, Loading, Seg, Slider, TabHead } from "../
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { LineChart, TokenHeat } from "../components/charts";
+import { QkvWorkbench } from "../qkv/QkvWorkbench";
+import { PositionWorkbench } from "../position/PositionWorkbench";
+import { ScoresWorkbench } from "../scores/ScoresWorkbench";
+import { MixWorkbench } from "../mix/MixWorkbench";
 import { fmt, pct, vis } from "../lib/color";
 
 export function LayerPicker() {
@@ -196,6 +200,30 @@ function Intervene() {
 
 export function Attention() {
   const { state, selLayer, selHead } = useLab();
+  const info = useLab((s) => s.info);
+  if (info?.arch?.state?.enabled) {
+    const s = info.arch.state;
+    return (
+      <>
+        <TabHead
+          title="Attention"
+          info="attention"
+          sub="Legacy attention tools are unavailable for selective state-space architectures; use the recurrent-memory workbench."
+          analogy="SSM layers carry a fixed-size recurrent state and no attention heads or KV cache."
+        />
+        <Card title="Attention tools unavailable">
+          <div data-testid="attention-state-unavailable" className="empty">
+            <Empty data-testid="attention-state-unavailable-note">
+              {s.arch_mode === "hybrid"
+                ? `Hybrid stack: attention exists only in attention layers ${JSON.stringify(s.attention_layers)} and is inspectable in the state-space workbench; legacy attention/KV endpoints are disabled.`
+                : "Pure selective state-space stack: there are no attention layers, patterns, heads or KV cache. Inspect recurrent state × time × layer and single updates in the state-space workbench instead."}
+              {" "}Unavailable attention tools: {JSON.stringify(s.unavailable_attention_tools)}.
+            </Empty>
+          </div>
+        </Card>
+      </>
+    );
+  }
   if (!state?.tokens.length) return <Empty>Apply a prompt first.</Empty>;
   return (
     <>
@@ -221,6 +249,10 @@ export function Attention() {
         </div>
       </div>
       <HeadAtlas />
+      <QkvWorkbench mode="v1" />
+      <PositionWorkbench mode="v1" />
+      <ScoresWorkbench mode="v1" />
+      <MixWorkbench mode="v1" />
       <RopeView />
     </>
   );

@@ -7,22 +7,27 @@ import { Heatmap } from "../components/Heatmap";
 import { Bars } from "../components/charts";
 import { bytes, fmt, vis } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
+import { CacheWorkbench } from "../cache/CacheWorkbench";
 
 const Cache3D = lazy(() => import("../three/Cache3D"));
 
 export function Cache() {
   const { state, act, theme } = useLab();
-  const { data, loading, setData } = useApi<any>("/cache");
-  const diff = useApi<any>("/cache/diff");
+  const info = useLab((s) => s.info);
+  const stateSpace = !!info?.arch?.state?.enabled;
+  const { data, loading, setData } = useApi<any>(stateSpace ? null : "/cache");
+  const diff = useApi<any>(stateSpace ? null : "/cache/diff");
   const [which, setWhich] = useState<"k" | "v">("k");
   const [sel, setSel] = useState<{ slot: number; layer: number; head: number } | null>(null);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [factor, setFactor] = useState(0);
   const [implant, setImplant] = useState("The secret password is PURPLE ELEPHANT.");
   const [copyDst, setCopyDst] = useState(0);
-  const cell = useApi<any>(sel ? "/cache/cell" : null, sel ? { slot: sel.slot, layer: sel.layer, head: sel.head } : undefined);
+  const cell = useApi<any>(!stateSpace && sel ? "/cache/cell" : null, sel ? { slot: sel.slot, layer: sel.layer, head: sel.head } : undefined);
 
-  const norms = decode(which === "k" ? data?.k_norm : data?.v_norm);
+  const kNorms = useMemo(() => decode(data?.k_norm), [data]);
+  const vNorms = useMemo(() => decode(data?.v_norm), [data]);
+  const norms = which === "k" ? kNorms : vNorms;
   const flags = useMemo(() => (data?.slots ?? []).map((s: any) => (s.ghost ? "ghost" : s.stale ? "stale" : s.disabled || s.hidden ? "disabled" : s.edited ? "edited" : null)), [data]);
   const slotLabels = (data?.slots ?? []).map((s: any) => s.text);
   const L = norms?.shape[0] ?? 0, Hkv = norms?.shape[1] ?? 0, S = norms?.shape[2] ?? 0;
@@ -46,6 +51,30 @@ export function Cache() {
   };
   const selSlots = Array.from(checked);
 
+  if (stateSpace) {
+    const s = info!.arch.state;
+    return (
+      <>
+        <TabHead
+          title="KV cache"
+          info="kv_cache"
+          sub="Attention KV tools are unavailable for selective state-space architectures; recurrent memory is a separate fixed-size store."
+          analogy="SSM layers keep a fixed-size recurrent state and convolution buffer rather than a token-growing KV cache."
+        />
+        <Card title="KV cache unavailable">
+          <div data-testid="cache-state-unavailable" className="empty">
+            <Empty data-testid="cache-state-unavailable-note">
+              {s.arch_mode === "hybrid"
+                ? `Hybrid stack: KV cache exists only for attention layers ${JSON.stringify(s.attention_layers)}; SSM layers ${JSON.stringify(s.ssm_layers)} use fixed-size recurrent state + conv buffer. Legacy KV editing endpoints are disabled.`
+                : "Pure selective state-space stack: there is no attention KV cache (0 B/token). The fixed-size recurrent state and conv buffer are shown in the state-space workbench and are distinct from KV."}
+              {" "}Unavailable attention/KV tools: {JSON.stringify(s.unavailable_attention_tools)}.
+            </Empty>
+          </div>
+        </Card>
+      </>
+    );
+  }
+
   return (
     <>
       <TabHead
@@ -54,6 +83,7 @@ export function Cache() {
         sub="Inspect and directly edit the stored keys and values the model uses as its working memory."
         analogy="The model’s short-term memory of everything it has read so far, so it never has to re-read earlier words."
       />
+      <CacheWorkbench mode="v1" compact />
       <Card title="Cache state" info="cache_slot">
         <div className="grid3">
           <Stat label="slots" info="cache_slot" value={<FormattedNumber value={c.slots} format={(v) => Math.round(v).toLocaleString()} />} sub={`${c.ghost} ghost · ${c.stale} stale · ${c.edited} edited`} />
@@ -89,14 +119,29 @@ export function Cache() {
         <>
           <Card title="The cache in 3D" hint={`${S} slots × ${L} layers × ${Hkv} KV heads, sized and coloured by vector length`}
             actions={<Seg value={which} onChange={setWhich} label="Show" options={[{ v: "k", l: "keys" }, { v: "v", l: "values" }]} />}>
-            <div className="three-wrap" style={{ height: 420 }}>
-              {norms && (
-                <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
-                  <Cache3D norms={norms.data} L={L} Hkv={Hkv} S={S} flags={flags} sel={sel} theme={theme} onPick={(slot, layer, head) => setSel({ slot, layer, head })} />
-                </Suspense>
-              )}
-              <div className="overlay">x = slot (token) · y = layer · z = KV head · purple ghost · amber stale · grey masked · click a voxel</div>
-            </div>
+            {norms && (
+              <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
+                <Cache3D
+                  norms={norms.data}
+                  L={L}
+                  Hkv={Hkv}
+                  S={S}
+                  flags={flags}
+                  sel={sel}
+                  theme={theme}
+                  onPick={(slot, layer, head) => setSel({ slot, layer, head })}
+                  onClearSelection={() => setSel(null)}
+                  scope={data.scope}
+                  currentRevision={state?.revision}
+                  slotMeta={data.slots}
+                  kNorms={kNorms?.data}
+                  vNorms={vNorms?.data}
+                  which={which}
+                  labels={data.labels}
+                  height={360}
+                />
+              </Suspense>
+            )}
           </Card>
 
           <div className="grid2">

@@ -65,26 +65,42 @@ fi
 
 # ---------------------------------------------------------------- 5. Frontend
 step "Frontend build"
-if [ -d frontend/dist ] && [ -z "${REBUILD:-}" ]; then
-  echo "already built (REBUILD=1 ./setup.sh to rebuild)"
+FRONTEND_FRESH=0
+if [ -d frontend/dist ] && .venv/bin/python scripts/frontend_build_stamp.py --check >/dev/null 2>&1; then
+  FRONTEND_FRESH=1
+fi
+if [ "$FRONTEND_FRESH" = 1 ] && [ -z "${REBUILD:-}" ]; then
+  echo "already built from current sources (REBUILD=1 ./setup.sh to rebuild)"
 else
   command -v node >/dev/null 2>&1 || fail "Node.js not found. Install Node 20.19+ or 22.12+ (https://nodejs.org), then re-run ./setup.sh."
   node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit((a===20&&b>=19)||(a===22&&b>=12)||a>22?0:1)' \
     || fail "Node $(node --version) is too old for Vite. Install Node 20.19+ or 22.12+."
-  (cd frontend && npm ci --no-audit --no-fund --loglevel=error && npx vite build --logLevel warn)
+  if [ ! -x frontend/node_modules/.bin/vite ] || [ ! -f frontend/node_modules/.package-lock.json ] \
+      || [ frontend/package-lock.json -nt frontend/node_modules/.package-lock.json ]; then
+    (cd frontend && npm ci --no-audit --no-fund --loglevel=error)
+  fi
+  (cd frontend && ./node_modules/.bin/vite build --logLevel warn)
+  .venv/bin/python scripts/frontend_build_stamp.py --write
 fi
 
 # ---------------------------------------------------------------- 6. Check
 step "Checking everything loads"
-.venv/bin/python - "$MODEL_DIR" <<'PY'
-import json, sys
-import torch, fastapi, tokenizers, safetensors  # noqa: F401
+.venv/bin/python - "$MODEL_DIR" "$PWD/backend" <<'PY'
+import importlib, json, pkgutil, sys
+from pathlib import Path
+import torch, fastapi, uvicorn, numpy, tokenizers, safetensors  # noqa: F401
 from tokenizers import Tokenizer
-d = sys.argv[1]
+d, backend = sys.argv[1], Path(sys.argv[2])
 cfg = json.load(open(f"{d}/config.json"))
 tok = Tokenizer.from_file(f"{d}/tokenizer.json")
 assert tok.get_vocab_size() == cfg["vocab_size"], "tokenizer and model config disagree"
-print(f"torch {torch.__version__} · {cfg['num_hidden_layers']} layers · vocab {cfg['vocab_size']}")
+sys.path.insert(0, str(backend))
+import lab
+for mod in sorted(m.name for m in pkgutil.iter_modules(lab.__path__)):
+    importlib.import_module("lab." + mod)
+for path in [backend / "server.py", *sorted((backend / "lab").glob("*.py"))]:
+    compile(path.read_text(encoding="utf-8"), str(path), "exec")
+print(f"torch {torch.__version__} · {cfg['num_hidden_layers']} layers · vocab {cfg['vocab_size']} · backend modules import")
 PY
 
 printf '\n\033[32mReady.\033[0m Start it with ./run.sh, then open http://localhost:8800\n'

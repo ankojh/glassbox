@@ -1,0 +1,46 @@
+/* Ticket 30 local experiment records, manifests and sweeps workbench. */
+.nb-workbench { display: flex; flex-direction: column; gap: 14px; margin: 12px 0; }
+.nb-workbench .card { min-width: 0; }
+.nb-note { color: var(--text-2); line-height: 1.5; border-left: 3px solid var(--border-strong); padding-left: 9px; margin: 6px 0 10px; }
+.nb-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin: 7px 0; }
+.nb-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nb-field .label { font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+.nb-name { width: min(280px, 70vw); padding: 5px 7px; height: 30px; }
+.nb-num { width: 78px; padding: 5px 7px; height: 30px; }
+.nb-num-sm { width: 64px; padding: 4px 6px; height: 28px; }
+.nb-select { padding: 4px 6px; height: 30px; width: auto; max-width: 240px; }
+.nb-select-sm { padding: 4px 6px; height: 30px; width: auto; }
+.nb-section-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-2); font-weight: 600; margin: 12px 0 5px; }
+.nb-table { font-size: 12px; }
+.nb-table td, .nb-table th { padding: 4px 6px; }
+.nb-actions { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.nb-panel { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.nb-estimate { background: var(--surface-2); }
+.nb-kv { display: grid; grid-template-columns: minmax(90px, 132px) minmax(0, 1fr); gap: 3px 9px; margin: 0; }
+.nb-kv dt { color: var(--text-3); }
+.nb-kv dd { margin: 0; overflow-wrap: anywhere; }
+.nb-cells { display: flex; flex-direction: column; gap: 2px; }
+.nb-cell { padding: 2px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+.nb-import { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; align-items: flex-start; }
+.nb-import-text { width: 100%; min-height: 64px; font-family: var(--mono); font-size: 11.5px; }
+.nb-axes, .nb-objectives { display: flex; flex-direction: column; gap: 5px; margin: 6px 0; }
+.nb-axis { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.nb-axis-values { width: min(300px, 60vw); padding: 4px 6px; height: 28px; }
+.nb-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; margin: 8px 0; align-items: start; }
+.nb-chart { border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; min-width: 0; display: flex; flex-direction: column; gap: 4px; background: var(--surface); }
+.nb-chart-title { font-size: 11.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.nb-chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.nb-axis { stroke: var(--border-strong); stroke-width: 1; }
+.nb-tick { fill: var(--text-3); font-family: var(--mono); font-size: 8.5px; }
+.nb-bar { fill: var(--accent); opacity: .82; }
+.nb-err { stroke: var(--accent); stroke-width: 1.4; }
+.nb-dot { fill: var(--accent); opacity: .8; }
+.nb-dot-frontier { fill: var(--ok); stroke: var(--ok); stroke-width: 1.5; opacity: 1; }
+.nb-results { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nb-workbench .error { margin: 4px 0; }
+@media (max-width: 720px) {
+  .nb-kv { grid-template-columns: minmax(0, 1fr); gap: 1px 0; }
+  .nb-kv dt { margin-top: 4px; }
+  .nb-axis-values { width: 100%; }
+  .nb-name { width: 100%; }
+}

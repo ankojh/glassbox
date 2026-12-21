@@ -6,6 +6,7 @@ import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { Histogram, LineChart } from "../components/charts";
 import { big, fmt, pct } from "../lib/color";
+import { WeightsWorkbench } from "../weights/WeightsWorkbench";
 
 const DESCRIBE: Record<string, string> = {
   embed_tokens: "One row per vocabulary token: the starting vector for that token. Also used (tied) to score output tokens.",
@@ -139,6 +140,7 @@ export function Weights() {
         sub="Browse, visualize, and edit any of the model's 134.5 million learned parameter numbers."
         analogy="Like the model’s long-term memory — millions of tuned dials frozen after pre-training."
       />
+      <WeightsWorkbench mode="v1" compact />
       <div className="grid2" style={{ gridTemplateColumns: "minmax(260px, 340px) minmax(0, 1fr)" }}>
         <Card title="Tensors" info="tensor" hint={`${tensors.length} total`}>
           <select className="input" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group">

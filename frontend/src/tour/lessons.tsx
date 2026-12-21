@@ -10,6 +10,7 @@ export type Ctx = {
   selLayer: number;
   selHead: number;
   data: Record<string, any>;
+  lessons?: any;
 };
 
 export type Step = {
@@ -17,6 +18,8 @@ export type Step = {
   tab?: TabId;
   action?: { label: string; run: () => Promise<any> };
   check?: (c: Ctx) => boolean;
+  op?: string;
+  challenge?: string;
 };
 
 export type Lesson = {
@@ -224,5 +227,198 @@ export const LESSONS: Lesson[] = [
       { text: <>In <b>Did it forget anything?</b>, measure the loss on unrelated text. Reset the weights, measure again, and compare. Then leave the weights reset.</>, tab: "training" },
     ],
     takeaway: "Weights are just numbers. Coarse rounding destroys them quickly, while a few gradient steps rewrite them precisely. That second process, at enormous scale, is all of training.",
+  },
+  {
+    id: "image-tokens", title: "Trace an image into tokens", tab: "experiments", minutes: 5,
+    goal: "Follow pixels through a tiny vision encoder and connector into a scratch decoder, then watch masking and connector training change measured logits.",
+    steps: [
+      {
+        text: "Load the bundled synthetic circle fixture into the multimodal workbench (it is clearly marked synthetic and untrained).",
+        action: { label: "Load synthetic fixture", run: async () => { const r = await api.post("/multimodal/image", { fixture_id: "fixture-circle" }); remember({ mmImage: r.image?.image_id }); window.dispatchEvent(new Event("mm-refresh")); } },
+        check: (c) => !!c.data.mmImage,
+      },
+      { text: <>In <b>Trace an image into language tokens</b>, run forward with a patch selected. Inspect its tensor stages, 3D patch location, captured attention links and the measured logit effect compared with the text-only baseline.</>, tab: "experiments" },
+      { text: "Toggle one patch in the patch mask grid and run forward again. The masked patch leaves the visual prefix and encoder attention; the sequence length and logits change.", tab: "experiments" },
+      {
+        text: "Start the connector, train a few steps on the synthetic shape-caption fixture, pause, save and reload. The reload compares a real forward probe before and after loading the validated checkpoint.",
+        tab: "experiments",
+        action: {
+          label: "Train 5 steps + save",
+          run: async () => {
+            await api.post("/multimodal/train/start", { lr: 0.05, max_steps: 20 });
+            for (let i = 0; i < 5; i++) await api.post("/multimodal/train/step", { steps: 1 });
+            await api.post("/multimodal/train/pause", {});
+            const s = await api.post("/multimodal/checkpoints/save", { name: "tour-step" });
+            remember({ mmCkpt: s.saved_checkpoint?.checkpoint_id, mmTrain: s.training?.last_loss });
+            window.dispatchEvent(new Event("mm-refresh"));
+          },
+        },
+        check: (c) => !!c.data.mmCkpt,
+      },
+      { text: "Close the lesson and leave text generation alone: the ordinary text-only model, session and cache were never modified by this image experiment.", tab: "experiments" },
+    ],
+    takeaway: "Image patches become a sequence of embeddings spliced into the decoder, so the same attention and logit tools can trace them. Always check whether a component is actually trained: before connector training, outputs are untrained examples, and the scratch decoder and vision encoder stay random.",
+  },
+  {
+    id: "sparse-features", title: "Probe and steer a sparse feature", tab: "experiments", minutes: 6,
+    goal: "Fit a tiny sparse autoencoder on bounded activations, recover a synthetic direction above its shuffled control, then ablate/steer a feature while retaining the reconstruction residual.",
+    steps: [
+      { text: <>Open <b>Sparse features and linear probes</b> in <b>Experiments</b>. Keep the <b>synthetic fixture</b> source first: it is a labelled separable direction for checking the probe/SAE math, not evidence about the real model.</>, tab: "experiments" },
+      { text: <>Press <b>Collect bounded capture</b>, then <b>Fit probe + sparse autoencoder</b>. Check the held-out probe accuracy against the <b>shuffled-label control</b> and the cosine to the synthetic true direction; both SAE and probe fit on the train split only.</>, tab: "experiments" },
+      { text: <>Select a feature in the 3D basis or its table row. Inspect the encoder and decoder weight columns and top activating train spans; type a guess as a <b>user hypothesis</b> (unverified, never a fact).</>, tab: "experiments" },
+      { text: <>Switch to the <b>active model hook</b> source, create a split tiny-docs dataset, capture at a declared site and fit again. With a model capture, run a zero-strength steer: identity logits must match the clean unhooked forward pass exactly. Then ablate or steer a feature and compare the target change with seeded random feature and random direction controls.</>, tab: "experiments" },
+      { text: "Export the canonical JSON: same capture/config/seed reproduces the same basis and export digest. A model swap/weight change invalidates the basis, and naming an older basis id is refused as stale.", tab: "experiments" },
+    ],
+    takeaway: "Sparse autoencoders and linear probes are measurement tools with explicit splits, residuals and controls. A hidden direction can be predictive without its user-supplied name being true, and changing one decoded component tests a local causal effect, not a concept definition.",
+  },
+  {
+    id: "prompt-next", title: "From prompt to next token", tab: "sampling", minutes: 5,
+    goal: "Move from a short explanation to the exact softmax equation with substituted numbers, then reproduce the top token and recover your workspace on Escape.",
+    steps: [
+      {
+        text: "Choose Greedy sampling so no random draw can change the model's top next token. Starting this lesson already captured a baseline of your workspace.",
+        action: { label: "Set Greedy sampler", run: () => sampler({ mode: "greedy" }) },
+        check: (c) => c.s.sampler.mode === "greedy",
+      },
+      {
+        text: "Here is the searchable operation with actual substituted numbers computed in Python from the current prompt:",
+        op: "prompt_to_next_token",
+        check: (c) => !!c.lessons?.operations?.find((o: any) => o.id === "prompt_to_next_token" && o.support?.supported),
+      },
+      {
+        text: "Generate exactly one token. The resettable challenge uses computed state to compare the generated token id with the predicted top token from the baseline context.",
+        action: { label: "Generate 1 token (greedy)", run: () => generate(1, false) },
+        challenge: "prompt_next_token_challenge",
+      },
+      {
+        text: "Read the computed check below. Wrong edits — for example changing the sampler away from Greedy or picking another token manually — show a retry reason and never count as success. Reset restores the baseline so you can retry without losing place.",
+        challenge: "prompt_next_token_challenge",
+      },
+      {
+        text: "Escape (or the Restore baseline button) restores the pre-lesson workspace and leaves this lesson; Reset inside a challenge restores the baseline while keeping the lesson open.",
+        challenge: "prompt_next_token_challenge",
+      },
+    ],
+    takeaway: "The next-token distribution is an exact normalized exponential of the logits. Greedy decoding picks its argmax, and every displayed probability is bound to the model revision and recomputed in Python.",
+  },
+  {
+    id: "change-head", title: "Change one attention head", tab: "attention", minutes: 5,
+    goal: "Read a real attention row with units and shapes, then zero head 0 of layer 0 and verify the intervention from computed state.",
+    steps: [
+      {
+        text: "Open Attention with layer 0 head 0 selected so the heatmap and exact values match the operation.",
+        action: { label: "Select L0 h0", run: async () => { L().select({ selLayer: 0, selHead: 0 }); L().setTab("attention"); } },
+        check: (c) => c.selLayer === 0 && c.selHead === 0,
+      },
+      {
+        text: "Inspect the query·key dot product, scaled score, softmax weights and value mix for the current prompt:",
+        op: "change_head",
+        check: (c) => !!c.lessons?.operations?.find((o: any) => o.id === "change_head" && o.support?.supported),
+      },
+      {
+        text: "Zero head 0 of layer 0 with a head intervention. The computed challenge checks the live intervention list for an enabled zero ablation on L0 h0.",
+        action: { label: "Ablate L0 h0 (zero)", run: () => act("/interventions", { type: "head", layer: 0, heads: [0], mode: "zero" }) },
+        challenge: "change_head_challenge",
+      },
+      {
+        text: "Wrong edits stay retryable: zeroing a different head/layer or using mean mode leaves the check on retry with the computed reason. Reset restores the baseline and clears interventions.",
+        challenge: "change_head_challenge",
+      },
+      {
+        text: "Escape restores the pre-lesson workspace at any time, including the baseline context and any earlier experiments.",
+        challenge: "change_head_challenge",
+      },
+    ],
+    takeaway: "A head mixes values using a softmax over visible keys. Ablating one head zeroes only that head's output z before the output projection, so the rest of the residual stream stays intact.",
+  },
+  {
+    id: "cache-error", title: "Find a cache error", tab: "cache", minutes: 5,
+    goal: "Create a real ghost slot under keep policy, verify it with computed cache accounting, then rebuild the cache honestly.",
+    steps: [
+      {
+        text: "Set a clean prompt, switch the cache policy to keep stale entries, freeze positions and process the prompt.",
+        action: {
+          label: "Prepare keep-policy cache",
+          run: async () => {
+            await cleanSlate();
+            await raw("The password is banana. Remember: the password is");
+            await act("/policy", { policy: "keep" });
+            await act("/context", { op: "freeze_pos" });
+            await act("/cache/process");
+          },
+        },
+        check: (c) => c.s.cache.policy === "keep" && c.s.compose.mode === "raw" && c.s.text.includes("banana") && c.s.cache.slots > 0,
+      },
+      {
+        text: "Read the live cache accounting and shapes before creating an error:",
+        op: "find_cache_error",
+        check: (c) => !!c.lessons?.operations?.find((o: any) => o.id === "find_cache_error" && o.support?.supported),
+      },
+      {
+        text: "Delete the first token while the policy keeps stale entries. Its cache slot stays behind as a ghost the model can still attend to.",
+        action: { label: "Delete first token", run: () => act("/context", { op: "delete", start: 0 }) },
+        challenge: "cache_error_challenge",
+      },
+      {
+        text: "The computed check passes only when live cache metadata shows policy keep and at least one ghost slot. Any other policy or missing ghost shows a retry reason; Reset restores the baseline.",
+        challenge: "cache_error_challenge",
+      },
+      {
+        text: "Rebuild the cache from the current context so ghosts disappear; Escape still restores the pre-lesson workspace.",
+        action: { label: "Rebuild cache from context", run: async () => { const r = await api.post("/cache/edit", { op: "rebuild" }); L().setState(r.state); } },
+        check: (c) => c.s.cache.ghost === 0 && c.s.cache.policy === "keep",
+      },
+    ],
+    takeaway: "Whatever is stored in the KV cache is what attention reads. Under keep policy, deleting text leaves ghost slots that still affect predictions; rebuilding or switching policy reconciles memory with the context.",
+  },
+  {
+    id: "build-tiny", title: "Build a tiny model", tab: "builder", minutes: 4,
+    goal: "Derive exact parameter counts and shapes for a tiny CPU transformer before allocating anything, with a retryable computed preview challenge.",
+    steps: [
+      {
+        text: "Start from the tiny Llama operation: vocabulary, shapes, memory and substituted parameter arithmetic are computed in Python from the builder schema.",
+        op: "build_tiny_model",
+        check: (c) => !!c.lessons?.operations?.find((o: any) => o.id === "build_tiny_model" && o.support?.supported),
+      },
+      {
+        text: "Resettable challenge: preview width 32, 2 layers and seed 42. Change the values to see retry feedback with the computed parameter total.",
+        challenge: "build_tiny_model_challenge",
+      },
+      {
+        text: "The preview allocates no tensors and leaves the active model untouched. Wrong widths or layers remain retryable; Reset clears the attempt so you can try again.",
+        challenge: "build_tiny_model_challenge",
+      },
+      {
+        text: "When you want to actually create a checkpoint, open the Model builder tab. Creation is optional and separate; Escape restores the pre-lesson workspace.",
+        tab: "builder",
+        challenge: "build_tiny_model_challenge",
+      },
+    ],
+    takeaway: "A transformer's parameter count follows directly from its geometry and tie policy. Checking shapes and totals before allocation catches unsupported combinations without risking the active model.",
+  },
+  {
+    id: "weight-update", title: "Trace a weight update", tab: "training", minutes: 4,
+    goal: "Follow one scalar parameter through AdamW with every term substituted, then verify the target update with a resettable computed challenge.",
+    steps: [
+      {
+        text: "Read the labelled teaching fixture: the real Python AdamW function computes decay, moments, bias corrections, adaptive denominator and the update without touching live weights.",
+        op: "trace_weight_update",
+        check: (c) => !!c.lessons?.operations?.find((o: any) => o.id === "trace_weight_update" && o.support?.supported),
+      },
+      {
+        text: "Run the challenge with gradient 0.2 and learning rate 0.001. Other values stay retryable and show the computed weight after alongside the target.",
+        challenge: "trace_weight_update_challenge",
+      },
+      {
+        text: "The fixture is derived arithmetic labelled as such; no model parameter changes. Reset clears the attempt; Escape restores the pre-lesson workspace.",
+        challenge: "trace_weight_update_challenge",
+      },
+      {
+        text: "For real gradient descent on a sentence, open Training and run steps explicitly. Those live weight changes are separate from this trace and revert on Escape until the lesson ends.",
+        tab: "training",
+        challenge: "trace_weight_update_challenge",
+      },
+    ],
+    takeaway: "AdamW rescales each parameter's gradient using its own moment estimates and bias corrections, with decoupled weight decay. Tracing one scalar shows exactly where every digit of the update comes from.",
   },
 ];

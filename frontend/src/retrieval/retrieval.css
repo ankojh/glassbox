@@ -1,0 +1,143 @@
+.retr-workbench .retr-grid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 900px) {
+  .retr-workbench .retr-grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.retr-panel {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  min-width: 0;
+}
+
+.retr-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.retr-file-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.retr-upload-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: start;
+}
+
+.retr-params-row {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+
+.retr-plot-wrap {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2, rgba(148, 163, 184, 0.08));
+  overflow: hidden;
+}
+
+.retr-plot {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.retr-plot-point:focus {
+  outline: none;
+}
+
+.retr-plot-point:focus circle {
+  stroke: #f07a1a;
+  stroke-width: 3;
+}
+
+.retr-plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 4px 10px 6px;
+  align-items: center;
+}
+
+.retr-plot-legend .dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.retr-chunk-row {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.retr-chunk-row.sel,
+.retr-row-sel {
+  border-color: #f07a1a;
+  background: rgba(240, 122, 26, 0.08);
+}
+
+.retr-excerpt {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  margin-top: 4px;
+  max-height: 70px;
+  overflow: auto;
+}
+
+.retr-chunk-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.retr-prompt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  max-height: 300px;
+  overflow: auto;
+  margin: 0;
+}
+
+.retr-gen-box {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  min-width: 0;
+}
+
+.retr-gen-out {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+  min-height: 42px;
+  max-height: 140px;
+  overflow: auto;
+  margin: 4px 0;
+}

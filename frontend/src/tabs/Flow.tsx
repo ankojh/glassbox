@@ -21,6 +21,7 @@ import { Walkthrough, walkthroughCaption } from "../flow/Walkthrough";
 import { useWalkthrough, STEP_NAMES } from "../flow/useWalkthrough";
 import { StationLayers } from "../flow/StationLayers";
 import { StationResult, StationSampler } from "../flow/StationSampler";
+import { StateWorkbench } from "../state/StateWorkbench";
 
 let nextChangeSeq = 1;
 let flowMutedDepth = 0;
@@ -171,6 +172,11 @@ export function Flow() {
 
   const fetchFlow = useCallback(
     async (opts?: { isRerun?: boolean; keepChanges?: boolean }) => {
+      if (useLab.getState().info?.arch?.state?.enabled) {
+        setLoading(false);
+        setRerunning(false);
+        return null;
+      }
       const my = ++seqRef.current;
       const requested = useLab.getState();
       const requestedSampler = requested.state?.sampler ? { ...requested.state.sampler } : null;
@@ -250,6 +256,8 @@ export function Flow() {
   // Initial load + refetch on external rev changes
   useEffect(() => {
     if (generating || playRunRef.current || flowMutedDepth > 0) return;
+    const liveInfo = useLab.getState().info;
+    if (!liveInfo || liveInfo.arch?.state?.enabled) return;
     const fs = useLab.getState().flowState;
     if (fs.flow === null) {
       fetchFlow({ keepChanges: true });
@@ -271,7 +279,7 @@ export function Flow() {
         }
       });
     }
-  }, [rev, generating, fetchFlow, setFlowState, closeGuide]);
+  }, [rev, generating, fetchFlow, setFlowState, closeGuide, info]);
 
   // Cancel Keep going & Step-by-step guide cleanly on unmount / tab switch
   useEffect(() => {
@@ -819,6 +827,20 @@ export function Flow() {
     };
   }, [walk.index, walk.snapshot, walk.step, localSampler, vocabSize, dModel, station6Summary, station7Summary]);
 
+
+  if (info?.arch?.state?.enabled) {
+    return (
+      <div className="flow-col" data-testid="flow-state-disabled">
+        <div className="flow-head">
+          <h1>Recurrent state-space model</h1>
+          <p className="flow-lede">
+            The legacy token-flow walkthrough is unavailable for selective state-space / hybrid models. Use the recurrent state-space workbench below for recurrence, state edits, stepping, gradients and replay.
+          </p>
+        </div>
+        <StateWorkbench />
+      </div>
+    );
+  }
 
   const rootCls = [
     "flow-col",

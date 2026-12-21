@@ -1,0 +1,4 @@
+{"messages":[{"role":"user","content":"What should I bring to the observation deck?"},{"role":"assistant","content":"Bring a warm jacket, a small notebook, and a pencil."}]}
+{"messages":[{"role":"user","content":"¿Dónde está la estación?"},{"role":"assistant","content":"La estación está junto al mercado azul."}]}
+{"messages":[{"role":"system","content":"You are a careful local tutor."},{"role":"user","content":"Explain why leaves look green."},{"role":"assistant","content":"Leaves contain chlorophyll, which reflects green light."}]}
+{"messages":[{"role":"user","content":"Write a tiny haiku about rain."},{"role":"assistant","content":"Soft rain on the roof\nsmall circles widen and fade\nthe street shines at dusk"}]}

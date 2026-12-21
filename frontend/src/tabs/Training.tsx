@@ -5,6 +5,17 @@ import { Info } from "../components/Info";
 import { LineChart, TokenHeat } from "../components/charts";
 import { fmt } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
+import { CorpusWorkbench } from "../data/CorpusWorkbench";
+import { VocabWorkbench } from "../vocab/VocabWorkbench";
+import { BatchWorkbench } from "../batch/BatchWorkbench";
+import { LossWorkbench } from "../loss/LossWorkbench";
+import { BackwardWorkbench } from "../backward/BackwardWorkbench";
+import { OptimizerWorkbench } from "../optimizer/OptimizerWorkbench";
+import { FitWorkbench } from "../fit/FitWorkbench";
+import { AdaptWorkbench } from "../adapt/AdaptWorkbench";
+import { EvaluationWorkbench } from "../eval/EvaluationWorkbench";
+import { PreferenceWorkbench } from "../preference/PreferenceWorkbench";
+import { DistillWorkbench } from "../distill/DistillWorkbench";
 
 export function Training() {
   const { act } = useLab();
@@ -28,6 +39,27 @@ export function Training() {
         sub="Run live gradient descent on custom text, watch the loss drop, and check what the model forgets."
         analogy="Like nudging millions of dials a tiny bit after every wrong guess so the model is less surprised next time."
       />
+      <CorpusWorkbench />
+      <div style={{ height: 14 }} />
+      <VocabWorkbench />
+      <div style={{ height: 14 }} />
+      <BatchWorkbench />
+      <div style={{ height: 14 }} />
+      <LossWorkbench />
+      <div style={{ height: 14 }} />
+      <BackwardWorkbench />
+      <OptimizerWorkbench />
+      <div style={{ height: 14 }} />
+      <FitWorkbench />
+      <div style={{ height: 14 }} />
+      <AdaptWorkbench />
+      <div style={{ height: 14 }} />
+      <PreferenceWorkbench />
+      <div style={{ height: 14 }} />
+      <DistillWorkbench />
+      <div style={{ height: 14 }} />
+      <EvaluationWorkbench />
+      <div style={{ height: 14 }} />
       <div className="grid2">
         <Card title="Teach the model something" info="gradient">
           <Field label="training text"><textarea className="input" rows={4} value={text} onChange={(e) => setText(e.target.value)} /></Field>

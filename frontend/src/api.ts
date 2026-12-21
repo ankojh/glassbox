@@ -17,18 +17,177 @@ export function decode(e: Enc | null | undefined): Arr | null {
   return { shape: e.shape, data: new Float32Array(bytes.buffer) };
 }
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  status?: number;
+  data?: any;
+  constructor(message: string, status?: number, data?: any) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data;
+  }
+}
+
+// ---------------------------------------------------------------- workspace
+// Each browser tab gets its own opaque volatile workspace token kept in
+// sessionStorage and sent in X-Lab-Workspace (the cookie fallback keeps v1/curl
+// access working). Deliberate saves/files belong to a separate opaque owner
+// capability held only in an HttpOnly cookie, so the same browser can recover
+// them after idle runtime expiry or server restart while unrelated clients get
+// their own private owner store. Existing legacy records are never inherited.
+const WS_STORAGE_KEY = "glassbox.workspace";
+let tabWorkspace: string | null = null;
+let workspacePromise: Promise<string> | null = null;
+// Last model revision acknowledged by the server. Mutating/revision-bound
+// requests carry it in X-Lab-Model-Revision so stale tabs are rejected after a
+// workspace model swap/unload instead of silently addressing another model.
+let knownModelRevision: number | null = null;
+
+export function setKnownModelRevision(rev: any): void {
+  const n = typeof rev === "number" ? rev : (typeof rev === "string" && rev.trim() !== "" ? Number(rev) : NaN);
+  if (Number.isInteger(n) && n >= 0) knownModelRevision = n;
+}
+
+export function getKnownModelRevision(): number | null {
+  return knownModelRevision;
+}
+
+function rememberModelRevisionFrom(data: any): void {
+  if (!data || typeof data !== "object") return;
+  if (data.model_revision !== undefined) setKnownModelRevision(data.model_revision);
+  if (data.active?.model_revision !== undefined) setKnownModelRevision(data.active.model_revision);
+  if (data.model?.model_revision !== undefined) setKnownModelRevision(data.model.model_revision);
+  if (data.state?.model_revision !== undefined) setKnownModelRevision(data.state.model_revision);
+}
+
+function readTabWorkspace(): string | null {
+  try { return sessionStorage.getItem(WS_STORAGE_KEY); } catch { return null; }
+}
+
+function storeTabWorkspace(token: string): void {
+  tabWorkspace = token;
+  try { sessionStorage.setItem(WS_STORAGE_KEY, token); } catch {}
+}
+
+function clearTabWorkspace(): void {
+  tabWorkspace = null;
+  workspacePromise = null;
+  try { sessionStorage.removeItem(WS_STORAGE_KEY); } catch {}
+}
+
+export async function ensureWorkspace(forceNew = false): Promise<string> {
+  if (!forceNew) {
+    if (tabWorkspace) return tabWorkspace;
+    const stored = readTabWorkspace();
+    if (stored) {
+      tabWorkspace = stored;
+      return stored;
+    }
+  }
+  if (forceNew) clearTabWorkspace();
+  if (!workspacePromise) {
+    workspacePromise = (async () => {
+      let r: Response;
+      try {
+        r = await fetch("/api/workspace/open", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Lab-New-Workspace": "1" },
+          body: JSON.stringify({}),
+          credentials: "same-origin",
+        });
+      } catch (e: any) {
+        workspacePromise = null;
+        throw new ApiError(`workspace open failed: ${e?.message || e}`);
+      }
+      if (!r.ok) {
+        let msg = `${r.status} ${r.statusText}`;
+        let data: any = undefined;
+        try {
+          data = await r.json();
+          msg = data?.detail || data?.error?.message || msg;
+        } catch {}
+        workspacePromise = null;
+        throw new ApiError(msg, r.status, data);
+      }
+      const data = await r.json();
+      rememberModelRevisionFrom(data);
+      const token = String(data?.workspace_id || "");
+      if (!token) {
+        workspacePromise = null;
+        throw new ApiError("workspace open returned no workspace id");
+      }
+      storeTabWorkspace(token);
+      return token;
+    })();
+  }
+  return workspacePromise;
+}
+
+export function currentWorkspaceToken(): string | null {
+  return tabWorkspace || readTabWorkspace();
+}
+
+function withWorkspaceHeaders(token: string, headers?: HeadersInit): Headers {
+  const h = new Headers(headers || {});
+  h.set("X-Lab-Workspace", token);
+  if (knownModelRevision !== null && !h.has("X-Lab-Model-Revision")) {
+    h.set("X-Lab-Model-Revision", String(knownModelRevision));
+  }
+  return h;
+}
+
+export async function workspaceFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const url = path.startsWith("/api") ? path : `/api${path}`;
+  let token = await ensureWorkspace();
+  let r = await fetch(url, {
+    ...init,
+    headers: withWorkspaceHeaders(token, init.headers),
+    credentials: "same-origin",
+  });
+  if (r.status === 404) {
+    let recover = false;
+    try {
+      const clone = r.clone();
+      const body = await clone.json();
+      recover = body?.error?.code === "not_found" && body?.error?.details?.reason === "workspace_not_found";
+    } catch {}
+    if (recover) {
+      clearTabWorkspace();
+      token = await ensureWorkspace(true);
+      r = await fetch(url, {
+        ...init,
+        headers: withWorkspaceHeaders(token, init.headers),
+        credentials: "same-origin",
+      });
+    }
+  }
+  // Update the known revision from stale responses too, without retrying: a
+  // mutation is not replayed automatically against a different model revision.
+  if (r.status === 409) {
+    try {
+      const clone = r.clone();
+      const body = await clone.json();
+      const cur = body?.error?.details?.current_model_revision ?? body?.error?.recovery?.model_revision;
+      if (cur !== undefined) setKnownModelRevision(cur);
+    } catch {}
+  }
+  return r;
+}
 
 async function handle(r: Response) {
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`;
+    let data: any = undefined;
     try {
-      const j = await r.json();
-      msg = j.detail || msg;
+      data = await r.json();
+      rememberModelRevisionFrom(data);
+      msg = data?.detail || data?.error?.message || msg;
     } catch {}
-    throw new ApiError(msg);
+    throw new ApiError(msg, r.status, data);
   }
-  return r.json();
+  const data = await r.json();
+  rememberModelRevisionFrom(data);
+  return data;
 }
 
 export const api = {
@@ -36,16 +195,27 @@ export const api = {
     const q = params
       ? "?" + Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&")
       : "";
-    return handle(await fetch(`/api${path}${q}`));
+    return handle(await workspaceFetch(`/api${path}${q}`));
   },
-  async post<T = any>(path: string, body?: any): Promise<T> {
-    return handle(await fetch(`/api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }));
+  async post<T = any>(path: string, body?: any, opts?: { signal?: AbortSignal }): Promise<T> {
+    return handle(
+      await workspaceFetch(`/api${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body ?? {}),
+        signal: opts?.signal,
+      }),
+    );
   },
   async del<T = any>(path: string): Promise<T> {
-    return handle(await fetch(`/api${path}`, { method: "DELETE" }));
+    return handle(await workspaceFetch(`/api${path}`, { method: "DELETE" }));
   },
   async stream(path: string, body: any, onLine: (o: any) => void) {
-    const r = await fetch(`/api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await workspaceFetch(`/api${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
     if (!r.ok || !r.body) throw new ApiError(`${r.status}`);
     const reader = r.body.getReader();
     const dec = new TextDecoder();
@@ -63,3 +233,60 @@ export const api = {
     }
   },
 };
+
+export { EVENT_SCHEMA, EVENT_SCHEMA_VERSION, EVENT_SCHEMA_EXAMPLE, isTraceEventV1 } from "./flow/events";
+export type {
+  AppliedIntervention,
+  EventCollectorSummary,
+  InterventionProvenance,
+  TensorFingerprint,
+  TraceEventPhase,
+  TraceEventV1,
+  TraceRowDescriptor,
+} from "./flow/events";
+
+export { CONTROL_SCHEMA, CONTROL_VERSION, controlApi, isControlError } from "./control";
+export type {
+  CancelRequest,
+  CloseRequest,
+  ControlAction,
+  ControlAppendMeta,
+  ControlBoundary,
+  ControlCommand,
+  ControlDecodeMeta,
+  ControlErrorInfo,
+  ControlErrorResponse,
+  ControlLease,
+  ControlOutput,
+  ControlOutputToken,
+  ControlPass,
+  ControlPassDetail,
+  ControlPassToken,
+  ControlPhase,
+  ControlRecovery,
+  ControlRequestBase,
+  ControlResponse,
+  ControlRun,
+  ControlSampleRecord,
+  ControlSamplerDraw,
+  ControlSamplerStageSnapshot,
+  ControlSamplerTopToken,
+  ControlSnapshot,
+  ControlSourceSegment,
+  ControlSourceSpanMapping,
+  ControlSourceUnit,
+  ControlSpan,
+  ControlSpecialToken,
+  ControlStartResponse,
+  ControlState,
+  ControlStopDetails,
+  ControlTokenDescriptor,
+  ErrorCode,
+  PauseRequest,
+  PrefillMode,
+  RunUntilRequest,
+  RunUntilTarget,
+  StartRequest,
+  StatusRequest,
+  StepRequest,
+} from "./control";

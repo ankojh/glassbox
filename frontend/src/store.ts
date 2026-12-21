@@ -2,6 +2,39 @@ import { create } from "zustand";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { FlowData, SamplerPreview } from "./flow/samplerPreview";
+import type {
+  ControlBookmark,
+  ControlBreakpoint,
+  ControlBranchSummary,
+  ControlEventMetrics,
+  ControlHistoryEvent,
+  ControlHistorySummary,
+  ControlReplayInfo,
+  ControlRecovery,
+  ControlSnapshot,
+  EditAction,
+  EditComparison,
+  EditPreviewResponse,
+  EditResultPayload,
+  EditScope,
+  EditTiming,
+  EditWorkspaceSummary,
+  PrefillMode,
+  SliceCell,
+  SliceChartData,
+  SliceChartDrillGroup,
+  SliceChartDrillResult,
+  SliceChartKind,
+  SliceChartOrder,
+  SliceChartPoint,
+  SliceChartScale,
+  SlicePage,
+  SliceReductionOp,
+  SliceSearchResult,
+  SliceView,
+  TensorDescribeResponse,
+  TensorSelection,
+} from "./control";
 
 export type Token = {
   i: number; uid: number; id: number; text: string; piece: string; pos: number; custom_pos: boolean;
@@ -10,6 +43,8 @@ export type Token = {
 };
 export type Intervention = { id: number; type: string; enabled: boolean; [k: string]: any };
 export type LabState = {
+  revision: number; run_id?: string;
+  model_revision?: number; model_id?: string | null; model_state?: "loaded" | "unloaded";
   tokens: Token[]; text: string; traced: boolean;
   cache: { slots: number; ghost: number; stale: number; disabled: number; edited: number; bytes: number; hits: number; misses: number; policy: string };
   interventions: Intervention[];
@@ -25,11 +60,65 @@ export type LabState = {
 };
 export type Info = {
   arch: any; activations: string[]; stages: string[]; default_sampler: Record<string, any>; special: Record<string, number>; eos: number; threads: number; template: any;
+  model_revision?: number; model_state?: "loaded" | "unloaded"; model?: any;
 };
 
 export type TabId =
-  | "flow" | "overview" | "tokens" | "embeddings" | "attention" | "mlp" | "residual" | "cache"
-  | "sampling" | "weights" | "surgery" | "training" | "experiments" | "learn" | "tour";
+  | "flow" | "debug" | "overview" | "tokens" | "embeddings" | "attention" | "mlp" | "residual" | "cache"
+  | "sampling" | "weights" | "surgery" | "builder" | "training" | "experiments" | "learn" | "tour";
+
+export type ViewportPlanSlot = {
+  slot: number;
+  slot_id: string;
+  source: number;
+  occurrence?: number;
+};
+
+/** Revision/branch/sequence/graph-plan scope attached to authoritative 3D viewport data. */
+export type ViewportScope = {
+  revision: number;
+  compute_revision?: number;
+  run_id?: string;
+  branch?: number;
+  sequence?: string;
+  model_version?: number;
+  graph_active?: boolean;
+  graph_plan?: ViewportPlanSlot[];
+  token_uids?: number[];
+};
+
+export type EvalDrilldown = {
+  checkpoint_id: string;
+  checkpoint_name?: string | null;
+  run_id?: string | null;
+  dataset_id: string;
+  expected_revision?: number | null;
+  split: "validation" | "test" | "train";
+  confirm_final_test?: boolean;
+  config: Record<string, any>;
+  example_index: number;
+  position: number;
+  row_id?: string | null;
+  window_index?: number | null;
+  label_id?: number | null;
+  nll?: number | null;
+  delta_nll?: number | null;
+  baseline_checkpoint_id?: string | null;
+  candidate_checkpoint_id?: string | null;
+  source: "evaluation" | "comparison";
+};
+
+export type EditorFocus = {
+  kind: "cache" | "weights";
+  nonce: number;
+  slot?: number | null;
+  uid?: number | null;
+  layerSlot?: number;
+  kvHead?: number;
+  tensor?: string | null;
+  row?: number;
+  col?: number;
+};
 
 export type FlowChange = {
   id: string;
@@ -37,6 +126,535 @@ export type FlowChange = {
   ivId?: number;
   uid?: number;
   undo: () => Promise<void>;
+};
+
+export type DebugCommandAction =
+  | "start" | "step" | "run_until" | "pause" | "cancel" | "context_clear"
+  | "seek" | "bookmark" | "breakpoint" | "branch" | "branch_resume"
+  | "edit_preview" | "edit_apply" | "edit_undo" | "edit_redo" | "edit_reset"
+  | "edit_step" | "edit_run" | "text_apply";
+
+export type DebugPending = {
+  id: string;
+  action: DebugCommandAction;
+  purpose: string;
+  payload: Record<string, any>;
+  status: "inflight" | "lost";
+  error?: string;
+  startedAt: number;
+  attempt: number;
+  baseRevision?: number;
+  baseCursor?: string;
+};
+
+export type DebugHistoryEntry = {
+  key: string;
+  action: string;
+  label: string;
+  snapshot: ControlSnapshot;
+  receivedAt: number;
+  replayed: boolean;
+  commandId: string | null;
+};
+
+export type DebugLogEntry = {
+  id: string;
+  at: number;
+  kind: "info" | "ok" | "warn" | "error" | "command";
+  text: string;
+};
+
+export type DebugStartConfig = {
+  prompt: string;
+  promptMode: "raw" | "chat";
+  prefill: PrefillMode;
+  maxTokens: number;
+  maxSteps: number;
+  leaseSeconds: number;
+};
+
+export type DebugActionError = {
+  code: string;
+  message: string;
+  action: string;
+  at: number;
+  recovery?: ControlRecovery;
+  hint?: string;
+  details?: Record<string, any>;
+};
+
+export type PredicateDraft = {
+  phase: string;
+  stage: string;
+  operation: string;
+  tokenUid: string;
+  sourceLayer: string;
+  slot: string;
+  head: string;
+  occurrence: string;
+  nonfinite: "" | "any" | "none";
+  thresholdMetric: "" | "min" | "max" | "absmax" | "mean";
+  thresholdOp: "gt" | "gte" | "lt" | "lte" | "eq";
+  thresholdValue: string;
+  rankOp: "" | "eq" | "ne" | "gt" | "gte" | "lt" | "lte";
+  rankValue: string;
+  rankTokenId: string;
+  skipCurrentOnce: boolean;
+};
+
+export const EMPTY_PREDICATE_DRAFT: PredicateDraft = {
+  phase: "",
+  stage: "",
+  operation: "",
+  tokenUid: "",
+  sourceLayer: "",
+  slot: "",
+  head: "",
+  occurrence: "",
+  nonfinite: "",
+  thresholdMetric: "",
+  thresholdOp: "gte",
+  thresholdValue: "",
+  rankOp: "",
+  rankValue: "",
+  rankTokenId: "",
+  skipCurrentOnce: true,
+};
+
+export type SliceAxisDraft = {
+  mode: "all" | "index" | "range";
+  index: string;
+  start: string;
+  stop: string;
+  stride: string;
+};
+
+export type SliceReductionDraft = {
+  op: SliceReductionOp | "";
+  axes: string;
+};
+
+export type TensorSelectionScope = {
+  controlId: string;
+  runId: string;
+  branch: number;
+  sequence: string;
+  revision: number;
+  cursor: string;
+  eventIndex: number;
+  eventFingerprint: string;
+  axes: string[];
+  shape: number[];
+};
+
+export type TensorPin = {
+  id: string;
+  controlId: string;
+  runId: string;
+  branch: number;
+  sequence: string;
+  eventIndex: number;
+  eventFingerprint: string;
+  operation: string;
+  revision: number;
+  cursor: string;
+  axes: string[];
+  coord: number[];
+  exact: string;
+  value: number | string;
+  masked: boolean;
+  nonfinite: boolean;
+  label: string;
+  at: number;
+};
+
+export type ChartRange = { min: number; max: number };
+
+export type ChartHistoryTraceMetric = "mean" | "min" | "max" | "absmax" | "numel" | "finite";
+export type ChartHistoryTraceGroupBy = "event" | "layer";
+
+export type ChartHistoryTraceSettings = {
+  operation: string;
+  metric: ChartHistoryTraceMetric;
+  groupBy: ChartHistoryTraceGroupBy;
+  tokenUid: string;
+  layerFilter: string;
+};
+
+export type ChartBaseline = {
+  id: string;
+  pinnedAt: number;
+  controlId: string;
+  runId: string;
+  branch: number;
+  sequence: string;
+  revision: number;
+  cursor: string;
+  eventIndex: number;
+  eventFingerprint: string;
+  operation: string;
+  axes: string[];
+  shape: number[];
+  dtype: string;
+  units: string;
+  selection: TensorSelection | null;
+  kind: SliceChartKind;
+  scale: SliceChartData["scale"];
+  domains: SliceChartData["domains"];
+  points: SliceChartPoint[];
+  returnedPoints: number;
+  totalPoints: number;
+  truncated: boolean;
+  sourceLabel: string;
+};
+
+export type TensorTraceState = {
+  mode: "off" | "axis" | "history";
+  axis: string;
+  fixed: Record<string, string>;
+  history: ChartHistoryTraceSettings;
+  data: SliceChartData | null;
+  loading: boolean;
+  error: string | null;
+  fetchedAt: number | null;
+  notice: string | null;
+};
+
+export const EMPTY_TENSOR_TRACE_STATE: TensorTraceState = {
+  mode: "off",
+  axis: "",
+  fixed: {},
+  history: {
+    operation: "",
+    metric: "mean",
+    groupBy: "event",
+    tokenUid: "",
+    layerFilter: "",
+  },
+  data: null,
+  loading: false,
+  error: null,
+  fetchedAt: null,
+  notice: null,
+};
+
+export type TensorChartState = {
+  kind: SliceChartKind;
+  bins: number;
+  scale: SliceChartScale;
+  topN: number;
+  order: SliceChartOrder;
+  lockScale: boolean;
+  lockedDomain: ChartRange | null;
+  zoomDomain: ChartRange | null;
+  brush: ChartRange | null;
+  selectedBin: number | null;
+  selectedGroup: SliceChartDrillGroup | null;
+  drill: SliceChartDrillResult | null;
+  drillLoading: boolean;
+  drillError: string | null;
+  data: SliceChartData | null;
+  loading: boolean;
+  error: string | null;
+  fetchedAt: number | null;
+  notice: string | null;
+  baseline: ChartBaseline | null;
+  trace: TensorTraceState;
+};
+
+export const EMPTY_TENSOR_CHART_STATE: TensorChartState = {
+  kind: "histogram",
+  bins: 32,
+  scale: "linear",
+  topN: 0,
+  order: "index",
+  lockScale: false,
+  lockedDomain: null,
+  zoomDomain: null,
+  brush: null,
+  selectedBin: null,
+  selectedGroup: null,
+  drill: null,
+  drillLoading: false,
+  drillError: null,
+  data: null,
+  loading: false,
+  error: null,
+  fetchedAt: null,
+  notice: null,
+  baseline: null,
+  trace: { ...EMPTY_TENSOR_TRACE_STATE, fixed: {}, history: { ...EMPTY_TENSOR_TRACE_STATE.history } },
+};
+
+export type SliceInspectorState = {
+  eventIndex: number | null;
+  eventFingerprint: string | null;
+  scope: TensorSelectionScope | null;
+  descriptor: TensorDescribeResponse | null;
+  descriptorLoading: boolean;
+  descriptorError: string | null;
+  descriptorFetchedAt: number | null;
+  axisDrafts: Record<string, SliceAxisDraft>;
+  order: string[];
+  reductions: SliceReductionDraft[];
+  appliedSelection: TensorSelection | null;
+  view: SliceView | null;
+  page: SlicePage | null;
+  pageLoading: boolean;
+  pageError: string | null;
+  pageFetchedAt: number | null;
+  searchQuery: string;
+  searchMode: "auto" | "coordinate" | "value";
+  searchResult: SliceSearchResult | null;
+  searchLoading: boolean;
+  searchError: string | null;
+  precision: number;
+  scientific: boolean;
+  selectedCell: SliceCell | null;
+  focusRequest: { coord: number[]; seq: number } | null;
+  pins: TensorPin[];
+  lastCsv: { count: number; total: number; truncated: boolean; at: number } | null;
+  notice: string | null;
+  chart: TensorChartState;
+};
+
+export const EMPTY_SLICE_INSPECTOR: SliceInspectorState = {
+  eventIndex: null,
+  eventFingerprint: null,
+  scope: null,
+  descriptor: null,
+  descriptorLoading: false,
+  descriptorError: null,
+  descriptorFetchedAt: null,
+  axisDrafts: {},
+  order: [],
+  reductions: [],
+  appliedSelection: null,
+  view: null,
+  page: null,
+  pageLoading: false,
+  pageError: null,
+  pageFetchedAt: null,
+  searchQuery: "",
+  searchMode: "auto",
+  searchResult: null,
+  searchLoading: false,
+  searchError: null,
+  precision: 6,
+  scientific: false,
+  selectedCell: null,
+  focusRequest: null,
+  pins: [],
+  lastCsv: null,
+  notice: null,
+  chart: EMPTY_TENSOR_CHART_STATE,
+};
+
+export type DebugEditDraft = {
+  action: EditAction;
+  timing: EditTiming;
+  scope: EditScope;
+  value: string;
+  factor: string;
+  min: string;
+  max: string;
+  seed: string;
+  std: string;
+  paste: string;
+  autoRun: boolean;
+};
+
+export type DebugEditState = {
+  draft: DebugEditDraft;
+  preview: EditPreviewResponse | null;
+  previewLoading: boolean;
+  previewError: string | null;
+  busy: boolean;
+  error: string | null;
+  workspace: EditWorkspaceSummary | null;
+  comparison: EditComparison | null;
+  lastResult: EditResultPayload | null;
+  notice: string | null;
+};
+
+export const EMPTY_EDIT_DRAFT: DebugEditDraft = {
+  action: "scalar",
+  timing: "after",
+  scope: "one_shot",
+  value: "0.0",
+  factor: "2.0",
+  min: "",
+  max: "",
+  seed: "1",
+  std: "0.1",
+  paste: "",
+  autoRun: true,
+};
+
+export const EMPTY_DEBUG_EDIT_STATE: DebugEditState = {
+  draft: { ...EMPTY_EDIT_DRAFT },
+  preview: null,
+  previewLoading: false,
+  previewError: null,
+  busy: false,
+  error: null,
+  workspace: null,
+  comparison: null,
+  lastResult: null,
+  notice: null,
+};
+
+export type DebugTextState = {
+  preview: any | null;
+  previewLoading: boolean;
+  previewError: string | null;
+  busy: boolean;
+  error: string | null;
+  workspace: any | null;
+  lastResult: any | null;
+  notice: string | null;
+};
+
+export const EMPTY_DEBUG_TEXT_STATE: DebugTextState = {
+  preview: null,
+  previewLoading: false,
+  previewError: null,
+  busy: false,
+  error: null,
+  workspace: null,
+  lastResult: null,
+  notice: null,
+};
+
+export type DebugState = {
+  snapshot: ControlSnapshot | null;
+  capability: string | null;
+  history: DebugHistoryEntry[];
+  viewKey: string | null;
+  pending: Record<string, DebugPending>;
+  progress: ControlSnapshot | null;
+  progressAt: number | null;
+  transport: "idle" | "online" | "offline" | "lost";
+  transportError: string | null;
+  ownershipLost: boolean;
+  ownershipMessage: string | null;
+  runIntent: boolean;
+  runChunks: number;
+  statusSyncedAt: number | null;
+  leaseSyncedAt: number;
+  log: DebugLogEntry[];
+  logSeq: number;
+  actionError: DebugActionError | null;
+  notice: string | null;
+  lastAck: { action: string; at: number; commandId: string | null; replayed: boolean } | null;
+  startConfig: DebugStartConfig | null;
+  promptDraft: string;
+  promptMode: "raw" | "chat";
+  prefillMode: PrefillMode;
+  maxTokens: number;
+  maxSteps: number;
+  leaseSeconds: number;
+  promptSelStart: number | null;
+  promptSelEnd: number | null;
+  selToken: number | null;
+  selWord: number | null;
+  selOutputToken: number | null;
+  selSamplerStage: number | null;
+  layerChoice: "auto" | number;
+  phaseFilter: string;
+  stageFilter: string;
+  focusId: string | null;
+  // Bounded real event index, replay, bookmarks and typed breakpoints.
+  events: ControlHistoryEvent[];
+  eventTotal: number;
+  eventFloor: number;
+  eventEnd: number;
+  eventsLoading: boolean;
+  eventError: string | null;
+  eventFetchedAt: number | null;
+  historyMeta: ControlHistorySummary | null;
+  selectedEventIndex: number | null;
+  predicateDraft: PredicateDraft;
+  predicateLabel: string;
+  predicateTiming: "before" | "after";
+  branchName: string;
+  bookmarkLabel: string;
+  // Read-only tensor descriptor/slice inspector bound to event + revision.
+  slice: SliceInspectorState;
+  // Reversible counterfactual child edits (isolated from the live parent).
+  edit: DebugEditState;
+  // Reversible text/tokenizer sandbox bound to this control/branch (ticket 10).
+  text: DebugTextState;
+};
+
+const INITIAL_DEBUG_STATE: DebugState = {
+  snapshot: null,
+  capability: null,
+  history: [],
+  viewKey: null,
+  pending: {},
+  progress: null,
+  progressAt: null,
+  transport: "idle",
+  transportError: null,
+  ownershipLost: false,
+  ownershipMessage: null,
+  runIntent: false,
+  runChunks: 0,
+  statusSyncedAt: null,
+  leaseSyncedAt: 0,
+  log: [],
+  logSeq: 0,
+  actionError: null,
+  notice: null,
+  lastAck: null,
+  startConfig: null,
+  promptDraft: "",
+  promptMode: "raw",
+  prefillMode: "parallel",
+  maxTokens: 8,
+  maxSteps: 2048,
+  leaseSeconds: 30,
+  promptSelStart: null,
+  promptSelEnd: null,
+  selToken: null,
+  selWord: null,
+  selOutputToken: null,
+  selSamplerStage: null,
+  layerChoice: "auto",
+  phaseFilter: "",
+  stageFilter: "",
+  focusId: null,
+  events: [],
+  eventTotal: 0,
+  eventFloor: 0,
+  eventEnd: -1,
+  eventsLoading: false,
+  eventError: null,
+  eventFetchedAt: null,
+  historyMeta: null,
+  selectedEventIndex: null,
+  predicateDraft: { ...EMPTY_PREDICATE_DRAFT },
+  predicateLabel: "",
+  predicateTiming: "after",
+  branchName: "",
+  bookmarkLabel: "",
+  slice: {
+    ...EMPTY_SLICE_INSPECTOR,
+    axisDrafts: {},
+    order: [],
+    reductions: [],
+    pins: [],
+    chart: {
+      ...EMPTY_TENSOR_CHART_STATE,
+      trace: { ...EMPTY_TENSOR_TRACE_STATE, fixed: {}, history: { ...EMPTY_TENSOR_TRACE_STATE.history } },
+    },
+  },
+  edit: {
+    ...EMPTY_DEBUG_EDIT_STATE,
+    draft: { ...EMPTY_EDIT_DRAFT },
+  },
+  text: { ...EMPTY_DEBUG_TEXT_STATE },
 };
 
 export type FlowStoreState = {
@@ -67,6 +685,9 @@ type Store = {
   state: LabState | null;
   info: Info | null;
   rev: number;
+  modelRevision: number;
+  activeModelId: string | null;
+  syncModelRevision: (rev: any, modelId?: string | null) => void;
   tab: TabId;
   selPos: number | null;
   selLayer: number; // layer *slot* in the current layer order
@@ -85,6 +706,13 @@ type Store = {
   flowDetailed: boolean;
   railCollapsed: Record<string, boolean>;
   flowState: FlowStoreState;
+  debug: DebugState;
+  editorFocus: EditorFocus | null;
+  evalDrilldown: EvalDrilldown | null;
+  setEvalDrilldown: (d: EvalDrilldown | null) => void;
+  requestEditorFocus: (focus: Omit<EditorFocus, "nonce">) => void;
+  clearEditorFocus: (nonce: number) => void;
+  setDebug: (patch: Partial<DebugState> | ((prev: DebugState) => Partial<DebugState>)) => void;
   setFlowDetailed: (v: boolean) => void;
   setRailCollapsed: (tab: TabId, collapsed: boolean) => void;
   toggleRail: (tab: TabId) => void;
@@ -129,10 +757,41 @@ function loadRailCollapsed(): Record<string, boolean> {
   return { flow: true };
 }
 
+const freshInitialDebug = (): DebugState => JSON.parse(JSON.stringify(INITIAL_DEBUG_STATE));
+const freshInitialFlow = (): FlowStoreState => JSON.parse(JSON.stringify(INITIAL_FLOW_STATE));
+
 export const useLab = create<Store>((set, get) => ({
   state: null,
   info: null,
   rev: 0,
+  modelRevision: 0,
+  activeModelId: null,
+  syncModelRevision: (rev, modelId) => {
+    const n = Number(rev);
+    if (!Number.isFinite(n) || n < 0) return;
+    const cur = get().modelRevision;
+    const changed = cur > 0 && n !== cur;
+    const patch: Partial<Store> = { modelRevision: n };
+    if (modelId !== undefined) patch.activeModelId = modelId;
+    if (changed) {
+      // Traces, breakpoints, debug history and guided tour state belong to the
+      // previous model revision; clear them so stale UI is never shown as current.
+      Object.assign(patch, {
+        debug: freshInitialDebug(),
+        tourDone: {},
+        tourData: {},
+        lesson: null,
+        flow: null,
+        flowState: freshInitialFlow(),
+        editorFocus: null,
+        lastStep: null,
+        genLog: [],
+        error: null,
+      });
+      try { localStorage.removeItem("lab-tour"); } catch {}
+    }
+    set(patch as any);
+  },
   tab: "flow",
   selPos: null,
   selLayer: 10,
@@ -151,6 +810,20 @@ export const useLab = create<Store>((set, get) => ({
   flowDetailed: loadFlowDetailed(),
   railCollapsed: loadRailCollapsed(),
   flowState: INITIAL_FLOW_STATE,
+  debug: INITIAL_DEBUG_STATE,
+  editorFocus: null,
+  evalDrilldown: null,
+  setEvalDrilldown: (d) => set({ evalDrilldown: d }),
+  requestEditorFocus: (focus) => set({ editorFocus: { ...focus, nonce: Date.now() + Math.random() } }),
+  clearEditorFocus: (nonce) =>
+    set((s) => (s.editorFocus && s.editorFocus.nonce === nonce ? { editorFocus: null } : {})),
+  setDebug: (patch) =>
+    set((s) => ({
+      debug: {
+        ...s.debug,
+        ...(typeof patch === "function" ? patch(s.debug) : patch),
+      },
+    })),
   setFlowDetailed: (v) => {
     set({ flowDetailed: v });
     try { localStorage.setItem("lab-flow-detailed", v ? "1" : "0"); } catch {}
@@ -179,6 +852,9 @@ export const useLab = create<Store>((set, get) => ({
   setTab: (tab) => set({ tab }),
   select: (p) => set(p as any),
   setState: (s) => {
+    if (s && (s as any).model_revision !== undefined) {
+      get().syncModelRevision((s as any).model_revision, (s as any).model_id ?? undefined);
+    }
     const n = s.tokens.length;
     const sp = get().selPos;
     set({ state: s, rev: get().rev + 1, selPos: sp === null || sp >= n ? (n ? n - 1 : null) : sp });
@@ -256,6 +932,20 @@ export function useRun<T = any>() {
     }
   };
   return { data, loading, error, run, setData };
+}
+
+/** Stable key for a viewport data scope, reusing the run/branch/sequence/revision conventions of tensor selection scopes. */
+export function viewportScopeKey(scope?: ViewportScope | null, fallbackRevision?: number): string {
+  if (!scope) return `rev-${fallbackRevision ?? "unbound"}`;
+  const plan = (scope.graph_plan ?? []).map((p) => `${p.slot}:${p.slot_id}:${p.source}:${p.occurrence ?? 0}`).join(",");
+  return [
+    scope.run_id ?? "run",
+    `b${scope.branch ?? 0}`,
+    `r${scope.revision ?? fallbackRevision ?? "?"}`,
+    `m${scope.model_version ?? "?"}`,
+    scope.sequence ?? "seq",
+    plan || "plan",
+  ].join("|");
 }
 
 export function layerName(slot: number, state: LabState | null): string {

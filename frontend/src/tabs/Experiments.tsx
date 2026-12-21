@@ -7,6 +7,17 @@ import { Heatmap } from "../components/Heatmap";
 import { ProbBars, TokenHeat } from "../components/charts";
 import { fmt, pct, vis } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
+import { ActivationVolumeWorkbench } from "../volume/ActivationVolumeWorkbench";
+import { AttentionGraphWorkbench } from "../attention/AttentionGraphWorkbench";
+import { GeometryWorkbench } from "../geometry/GeometryWorkbench";
+import { Memory3DWorkbench } from "../memory/MemoryWorkbench";
+import { CircuitsWorkbench } from "../circuits/CircuitsWorkbench";
+import { SearchWorkbench } from "../search/SearchWorkbench";
+import { NotebookWorkbench } from "../notebook/NotebookWorkbench";
+import { RetrievalWorkbench } from "../retrieval/RetrievalWorkbench";
+import { MultimodalWorkbench } from "../multimodal/MultimodalWorkbench";
+import { RuntimeWorkbench } from "../runtime/RuntimeWorkbench";
+import { FeaturesWorkbench } from "../features/FeaturesWorkbench";
 
 function Compare() {
   const { state } = useLab();
@@ -143,6 +154,17 @@ export function Experiments() {
         sub="Run controlled tests to compare edits, patch activations, and measure which input tokens mattered."
         analogy="Like A/B testing inside the model’s brain — changing one piece at a time to see what actually caused the output."
       />
+      <AttentionGraphWorkbench mode="experiments" compact height={400} />
+      <ActivationVolumeWorkbench mode="experiments" compact height={360} />
+      <GeometryWorkbench mode="experiments" compact height={400} />
+      <Memory3DWorkbench mode="experiments" compact height={380} />
+      <CircuitsWorkbench />
+      <SearchWorkbench />
+      <RetrievalWorkbench />
+      <MultimodalWorkbench />
+      <FeaturesWorkbench />
+      <RuntimeWorkbench />
+      <NotebookWorkbench />
       <Compare />
       <Patching />
       <Attribution />

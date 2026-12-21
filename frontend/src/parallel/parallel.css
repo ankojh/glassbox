@@ -1,0 +1,90 @@
+.pl-result {
+  margin-top: 10px;
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+
+.pl-timeline {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--surface-2);
+}
+
+.pl-timeline-head {
+  margin-bottom: 6px;
+}
+
+.pl-rank-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) 170px;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+}
+
+.pl-rank-label {
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.pl-rank-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pl-rank-track {
+  position: relative;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.pl-rank-bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--text);
+  overflow: hidden;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.pl-bar-compute {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.pl-bar-comm {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: #f59e0b;
+}
+
+.pl-bar-wait,
+.pl-bar-bubble {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: #ef4444;
+}
+
+.pl-storage-card {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 7px;
+  background: var(--surface);
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .pl-rank-row {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .pl-rank-meta {
+    grid-column: 1 / -1;
+  }
+}

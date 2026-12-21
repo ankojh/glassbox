@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 
 from .sampler import Sampler
+from . import search as SearchMod
 
 
 def enc(t: torch.Tensor, dtype="f32") -> dict:
@@ -36,8 +37,13 @@ class Analysis:
         self._emb_cache = None
 
     # ------------------------------------------------------------------- flow
-    def flow(self):
-        """Everything the Flow view needs for the next-token prediction after the current context."""
+    def flow(self, *, read_only: bool = False):
+        """Everything the Flow view needs for the next-token prediction after the current context.
+
+        ``read_only`` avoids mutating the live session (no cache seeding and no
+        pending-token processing) so viewing v1 Flow while a live control owns
+        the session cannot alter its cache or invalidate a suspended pass.
+        """
         s = self.s
         if not s.ctx:
             return {"empty": True}
@@ -104,11 +110,20 @@ class Analysis:
         # KV-cached next-token logits and sampler preview (matches peek() without consuming RNG).
         # When safe (truncate policy, empty clean cache, matching fresh trace), seed the KV cache
         # directly from the trace's post-hook K/V instead of running a second full forward pass.
-        seeded = s.seed_cache_from_trace(tr)
-        if seeded is not None:
-            logits, n = seeded
+        if read_only:
+            # A live debug control owns the session: preview from the trace without touching
+            # the cache, counters or context (the trace already forwards the full context).
+            pending = s.pending_plan().get("pending", [])
+            logits = tr.last_logits.clone() if getattr(tr, "last_logits", None) is not None else None
+            n = len(pending)
+            if logits is None:
+                return {"empty": True}
         else:
-            logits, n = s.process_pending()
+            seeded = s.seed_cache_from_trace(tr)
+            if seeded is not None:
+                logits, n = seeded
+            else:
+                logits, n = s.process_pending()
         hist = [t["id"] for t in s.ctx]
         rng_state = s.sampler.gen.get_state()
         mu = s.sampler.mu
@@ -169,6 +184,7 @@ class Analysis:
         tr = self.s.ensure_trace()
         if tr is None:
             return None
+        token_uids = [int(t["uid"]) for t in tr.ctx]
         return {
             "order": tr.order,
             "resid": enc(tr.resid_post.norm(dim=-1)),  # [L, T]
@@ -177,6 +193,13 @@ class Analysis:
             "mlp": enc(tr.mlp_out.norm(dim=-1)),
             "embed": tr.embed.norm(dim=-1).tolist(),
             "ms": tr.ms,
+            "token_uids": token_uids,
+            "scope": self.s.viewport_scope(self.m, plan=getattr(tr, "plan", None)),
+            "labels": {
+                "display": "derived",
+                "values": "Derived in Python: L2 norm per execution slot and token of the captured float32 residual/attention/MLP tensors.",
+                "height": "Browser display only: Skyline column height uses log scaling of each norm against the grid range; exact norms are listed in the linked table.",
+            },
         }
 
     # ------------------------------------------------------------- logit lens
@@ -359,7 +382,22 @@ class Analysis:
         U_, S_, V_ = torch.pca_lowrank(fit - mean, q=3, center=False)
         coords = (flat - mean) @ V_[:, :3]
         var = (S_[:3] ** 2) / ((fit - mean) ** 2).sum()
-        return {"coords": enc(coords.reshape(Lp1, T, 3)), "explained": var.tolist(), "tokens": [self.tok.text(i) for i in tr.ids], "order": tr.order}
+        return {
+            "coords": enc(coords.reshape(Lp1, T, 3)),
+            "explained": var.tolist(),
+            "tokens": [self.tok.text(i) for i in tr.ids],
+            "order": tr.order,
+            "token_uids": [int(t["uid"]) for t in tr.ctx],
+            "scope": self.s.viewport_scope(self.m, plan=getattr(tr, "plan", None)),
+            "labels": {
+                "display": "derived",
+                "coords": "Derived in Python: 3-axis PCA projection (torch.pca_lowrank q=3) of embedding + residual vectors; 3 of d_model dimensions are shown and the axes are arbitrary.",
+                "sample": f"PCA fitted on {int(mask.sum())} of {Lp1 * T} token vectors"
+                + (" (first token excluded from the fit)" if skip_first and T > 1 else "")
+                + (" after unit-length normalization" if normalize else " without normalization")
+                + ".",
+            },
+        }
 
     # ----------------------------------------------------------------- neurons
     def neurons_top(self, slot: int, pos: int, k=24):
@@ -414,12 +452,30 @@ class Analysis:
     def embeddings3d(self, n=2500):
         mean, V, coords = self._emb_pca()
         tr = self.s.ensure_trace()
-        ids = list(range(100, 100 + n))
+        vocab = int(getattr(self.m, "V", 100 + n))
+        end = min(vocab, 100 + n)
+        ids = list(range(100, end)) if end > 100 else []
         ctx_ids = sorted(set(tr.ids)) if tr else []
         all_ids = sorted(set(ids) | set(ctx_ids))
         sel = coords[all_ids]
-        return {"ids": all_ids, "texts": [self.tok.text(i) for i in all_ids], "coords": enc(sel), "context": ctx_ids,
-                "norms": enc(self.m.E[all_ids].norm(dim=-1))}
+        sample_note = (
+            f"Bounded sample: token IDs 100..{ids[-1]} plus {len(ctx_ids)} context token ID(s); {len(all_ids)} points returned."
+            if ids
+            else f"Bounded sample: no base token IDs in [100, {end}) exist in this vocabulary; {len(ctx_ids)} context token ID(s) only; {len(all_ids)} points returned."
+        )
+        return {
+            "ids": all_ids,
+            "texts": [self.tok.text(i) for i in all_ids],
+            "coords": enc(sel),
+            "context": ctx_ids,
+            "norms": enc(self.m.E[all_ids].norm(dim=-1)),
+            "scope": self.s.viewport_scope(self.m),
+            "labels": {
+                "display": "derived",
+                "coords": "Derived in Python: 3-axis PCA projection of embedding rows (mean-centered before projection); only 3 of d_model dimensions are shown and axes are arbitrary.",
+                "sample": sample_note,
+            },
+        }
 
     def parse_expr(self, expr: str):
         """'king - man + woman' -> vector. Terms are words (first token) or #ids."""
@@ -632,11 +688,31 @@ class Analysis:
         }
 
     def samples(self, n=6, length=24):
-        out = []
-        for k in range(n):
-            r = self.local_generate(length, sampler_cfg=dict(self.s.sampler.cfg), seed=1000 + k)
-            out.append(r["text"])
-        return {"samples": out}
+        n = int(n)
+        length = int(length)
+        try:
+            raw = {
+                "mode": "sample", "width": n, "max_new_tokens": length, "seed": 1000,
+                "length_penalty": 0.0, "diversity": 0.0, "stop_on_eos": True, "stop_strings": [],
+                "max_nodes": max(400, min(2000, n * length + 2)),
+            }
+            eng, payload = SearchMod.run_search(self.s, raw, preserve_sampler_mode=True)
+            out = []
+            for b in range(n):
+                cands = [node for node in eng._nodes.values() if node.branch_index == b]
+                if not cands:
+                    out.append("")
+                    continue
+                leaf = max(cands, key=lambda node: (int(node.depth), int(node.seq)))
+                out.append(SearchMod._decode_ids(self.tok, leaf.continuation_ids))
+            return {"samples": out, "search": payload}
+        except Exception:
+            # Preserve v1 fallback for out-of-bound legacy requests.
+            out = []
+            for k in range(n):
+                r = self.local_generate(length, sampler_cfg=dict(self.s.sampler.cfg), seed=1000 + k)
+                out.append(r["text"])
+            return {"samples": out}
 
     def beam(self, beams=3, depth=8):
         s, m = self.s, self.m
@@ -671,7 +747,18 @@ class Analysis:
                     new_live.append({"toks": b["toks"] + [c[2]], "score": c[0], "pk": nk, "pv": nv, "lp": torch.log_softmax(o.logits[0], -1), "node": nid})
             live = new_live
         final = [{"text": self.tok.decode(b["toks"]), "score": b["score"]} for b in live]
-        return {"nodes": nodes, "final": final}
+        search = None
+        try:
+            raw = {
+                "mode": "beam", "width": int(beams), "max_new_tokens": int(depth), "seed": 0,
+                "length_penalty": 0.0, "diversity": 0.0, "stop_on_eos": True, "stop_strings": [],
+                "max_nodes": max(400, min(2000, max(32, int(beams) * int(depth) * 12))),
+            }
+            _eng, payload = SearchMod.run_search(s, raw, preserve_sampler_mode=True)
+            search = payload
+        except Exception:
+            search = None
+        return {"nodes": nodes, "final": final, "search": search}
 
     # ---------------------------------------------------------------- vectors
     def make_vector(self, spec: dict):
@@ -729,20 +816,42 @@ class Analysis:
     def cache_view(self):
         s = self.s
         c = s.cache
+        cache_labels = {
+            "display": "derived",
+            "values": "Derived in Python: L2 norms of the stored K and V vectors per [layer slot, KV head, cache slot]; slot flags come from the authoritative cache metadata.",
+            "display_scale": "Browser display only: voxel size and colour scale each norm relative to the maximum in the displayed grid; exact norms are listed in the linked table.",
+        }
         if not len(c):
-            return {"slots": [], "k_norm": None, "v_norm": None}
+            return {
+                "slots": [], "k_norm": None, "v_norm": None,
+                "scope": s.viewport_scope(self.m), "labels": cache_labels,
+            }
         kn = torch.stack([k.norm(dim=-1) for k in c.K])  # [L, Hkv, S]
         vn = torch.stack([v.norm(dim=-1) for v in c.V])
+        raw_plan = s.m.graph_plan()
+        if len(raw_plan) == len(c.K):
+            plan_used = raw_plan
+        else:
+            order = s.m.order()
+            plan_used = [
+                {"slot": i, "slot_id": f"v1-slot-{i}", "source": int(order[i]) if i < len(order) else i, "occurrence": 0}
+                for i in range(len(c.K))
+            ]
         uid_to_idx = {t["uid"]: i for i, t in enumerate(s.ctx)}
         hidden = {t["uid"] for t in s.ctx if t["hidden"]}
         slots = []
         for i, mt in enumerate(c.meta):
             slots.append({
-                "slot": i, "id": mt["id"], "text": self.tok.text(mt["id"]), "pos": mt["pos"], "ctx": None if mt.get("ghost") else uid_to_idx.get(mt["uid"]),
+                "slot": i, "id": mt["id"], "uid": int(mt["uid"]), "text": self.tok.text(mt["id"]),
+                "pos": mt["pos"], "ctx": None if mt.get("ghost") else uid_to_idx.get(mt["uid"]),
                 "ghost": bool(mt.get("ghost")), "stale": bool(mt.get("stale")), "disabled": bool(mt.get("disabled")),
                 "edited": bool(mt.get("edited")), "hidden": mt["uid"] in hidden,
             })
-        return {"slots": slots, "k_norm": enc(kn), "v_norm": enc(vn), "order": s.m.order(), "bytes": c.nbytes(), "hits": c.hits, "misses": c.misses}
+        return {
+            "slots": slots, "k_norm": enc(kn), "v_norm": enc(vn), "order": s.m.order(), "bytes": c.nbytes(),
+            "hits": c.hits, "misses": c.misses,
+            "scope": s.viewport_scope(self.m, plan=plan_used), "labels": cache_labels,
+        }
 
     def cache_cell(self, slot: int, layer_slot: int, head: int):
         c = self.s.cache
@@ -790,6 +899,10 @@ class Analysis:
         s = self.s
         c = s.cache
         kind = op["op"]
+        slots_before = len(c.meta)
+        bytes_before = int(c.nbytes())
+        version_before = int(c.version)
+        log_before = int(getattr(c, "log_seq", 0) or 0)
         slots = [int(x) for x in op.get("slots", []) if 0 <= int(x) < len(c)]
         if kind == "evict":
             c.remove(slots)
@@ -797,7 +910,7 @@ class Analysis:
             for j in slots:
                 c.meta[j]["disabled"] = kind == "disable"
         elif kind == "clear":
-            s.reset_cache()
+            s.reset_cache(reason="clear")
         elif kind in ("scale", "zero", "noise"):
             layers = op.get("layers", "all")
             layers = range(len(c.K)) if layers == "all" else [int(x) for x in layers]
@@ -837,5 +950,23 @@ class Analysis:
         elif kind == "rebuild":
             s.reset_cache()
             s.process_pending()
+            s.cache.record(
+                "rebuild", reason="legacy_v1_cache_edit", slots_before=slots_before, slots_after=len(s.cache.meta),
+                bytes_before=bytes_before, bytes_after=int(s.cache.nbytes()), version_before=version_before,
+                version_after=int(s.cache.version), revision=int(s.revision),
+            )
+        if s.cache is c:
+            c.version += 1
+            if int(getattr(c, "log_seq", 0) or 0) == log_before:
+                ev_op = {"disable": "mask", "enable": "unmask", "zero": "scale"}.get(kind, kind)
+                summary = {k: v for k, v in op.items() if k not in ("text",)}
+                if kind == "implant":
+                    summary["text_preview"] = str(op.get("text", ""))[:80]
+                c.record(
+                    ev_op, reason="legacy_v1_cache_edit", detail=summary, slots=slots,
+                    slots_before=slots_before, slots_after=len(c.meta), bytes_before=bytes_before,
+                    bytes_after=int(c.nbytes()), version_before=version_before,
+                    version_after=int(c.version), revision=int(s.revision),
+                )
         s.trace_dirty = True
         return self.cache_view()

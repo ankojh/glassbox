@@ -5,6 +5,7 @@ import { Card, Check, Explain, Field, Num, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
 import { vis } from "../lib/color";
 import { tokDisplay } from "../panels/ContextPanel";
+import { TextSandboxPanel } from "../text/TextSandboxPanel";
 
 function hueFor(i: number) {
   const hues = [210, 30, 140, 280, 0, 180, 60, 320];
@@ -210,6 +211,9 @@ export function Tokens() {
         <Playground />
         <BpeReplay />
       </div>
+      <Card title="Tokenizer tracks & reversible sandbox" info="tokenizer" hint="raw → rendered → normalized → pre-tokenized → UTF-8 → merges → IDs → decoded">
+        <TextSandboxPanel />
+      </Card>
       <div className="grid2">
         <Template />
         <Vocab />

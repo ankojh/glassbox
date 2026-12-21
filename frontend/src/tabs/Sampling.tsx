@@ -1,17 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import { useLab, useRun } from "../store";
-import { Card, Check, Explain, Field, Loading, Seg, Slider, TabHead } from "../components/ui";
+import { useLab, useRun, viewportScopeKey } from "../store";
+import { Search3D } from "../three/Search3D";
+import { useViewportSelection } from "../three/viewport/selection";
+import { Card, Check, Empty, Explain, Field, Loading, Seg, Slider, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
 import { LineChart, ProbBars } from "../components/charts";
 import { fmt, pct, vis } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
 import { TokenPicker } from "../panels/ContextPanel";
+import { SpeculateWorkbench } from "../speculate/SpeculateWorkbench";
+import { StructuredWorkbench } from "../structured/StructuredWorkbench";
 
 const STAGE_NAMES: Record<string, string> = {
   raw: "Raw logits → softmax", bias: "Logit bias", repetition: "Repetition penalty", frequency: "Frequency / presence",
   no_repeat_ngram: "No-repeat n-gram", temperature: "Temperature", top_k: "Top-k", top_p: "Top-p (nucleus)", min_p: "Min-p",
-  typical: "Typical-p", xtc: "XTC", mirostat: "Mirostat",
+  typical: "Typical-p", xtc: "XTC", mirostat: "Mirostat", fallback: "All-filtered fallback",
 };
 
 const STAGE_INFO: Record<string, string> = {
@@ -235,6 +239,73 @@ function History() {
   );
 }
 
+function SearchPayloadView({ payload, sceneKind }: { payload: any; sceneKind: string }) {
+  const theme = useLab((s) => s.theme);
+  const rev = useLab((s) => s.state?.revision ?? 0);
+  const nodes = Array.isArray(payload?.nodes) ? payload.nodes : [];
+  const edges = Array.isArray(payload?.edges) ? payload.edges : [];
+  const items = useMemo(() => nodes.map((n: any) => ({ id: String(n.id) })), [nodes]);
+  const scopeKey = `${sceneKind}|${viewportScopeKey(payload?.scope, rev)}|${payload?.job_id ?? ""}|${payload?.steps ?? 0}|${nodes.length}|${payload?.config?.width ?? ""}`;
+  const sel = useViewportSelection({ scopeKey, items });
+  const primary = useMemo(() => nodes.find((n: any) => String(n.id) === sel.primaryId) ?? null, [nodes, sel.primaryId]);
+  if (!payload) return null;
+  const final = Array.isArray(payload.final) ? payload.final : [];
+  const totals = payload.pruning_totals || {};
+  return (
+    <div className="col" style={{ gap: 8 }} data-testid={`${sceneKind}-tree-panel`}>
+      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+        <span className="pill accent">{String(payload.mode)} · width {payload.config?.width ?? "?"} · {payload.complete ? `complete(${String(payload.stop_reason || "done")})` : `${payload.active_count ?? 0} active`}</span>
+        <span className="pill">nodes {payload.node_count ?? nodes.length}/{payload.budget?.max_nodes ?? "?"}</span>
+        <span className="pill ghost">pruning decisions {totals.total ?? 0} (beam_width {totals.beam_width ?? 0} · finished_rank {totals.finished_rank ?? 0} · node_budget {totals.node_budget ?? 0})</span>
+        <span className="pill ghost">session rev {payload.binding?.session_revision ?? "—"} · model v{payload.binding?.model_version ?? "—"}</span>
+      </div>
+      <Search3D
+        nodes={nodes}
+        edges={edges}
+        scope={payload.scope ?? null}
+        currentRevision={Number(payload.binding?.session_revision ?? rev)}
+        theme={theme === "dark" ? "dark" : "light"}
+        selectedIds={sel.selectedIds}
+        primaryId={sel.primaryId}
+        onSelect={(id, additive) => sel.select(id, additive, "scene")}
+        onClearSelection={() => sel.clear("clear")}
+        height={320}
+        sceneKind={sceneKind}
+        viewKey={sceneKind}
+        legend={
+          <div className="vp-legend">
+            <span><span className="swatch" style={{ background: "#059669" }} /> shared prompt root</span>
+            <span><span className="swatch" style={{ background: "#0e7490" }} /> active (box)</span>
+            <span><span className="swatch" style={{ background: "#7c3aed" }} /> stopped/frozen EOS (cone)</span>
+            <span><span className="swatch" style={{ background: "#94a3b8" }} /> pruned (octahedron)</span>
+            <span><span className="swatch" style={{ background: "#f07a1a" }} /> selected</span>
+          </div>
+        }
+        derivedLabels={[
+          String(payload.labels?.layout || "derived layout: x = depth, y = sibling lane, z = length-normalized score"),
+          String(payload.labels?.derived || "derived in Python from authoritative model logprob scores; sampled branches record isolated seed/RNG digests"),
+        ]}
+        overlay={<div className="ckt-overlay-hint">{String(payload.mode)} · step {payload.steps}/{payload.config?.max_new_tokens ?? "?"} · {nodes.length} nodes · pruning total {totals.total ?? 0} · rev {payload.binding?.session_revision ?? "—"}</div>}
+      />
+      {primary && (
+        <div className="small mono" style={{ overflowWrap: "anywhere" }} data-testid={`${sceneKind}-selected`}>
+          selected {String(primary.id)} / {String(primary.edge_id)} · token {String(primary.token_text ?? "root")} · depth {primary.depth} · logprob {Number(primary.logprob).toFixed(5)} · cum {Number(primary.cumulative_score).toFixed(5)} · norm {Number(primary.normalized_score).toFixed(5)} · stopped {String(primary.stopped)}/{String(primary.stop_reason ?? "—")} · seed {primary.seed} · pruning {String(primary.pruning_reason ?? "retained")} · prefix {String(primary.prefix_id)}{primary.shared_prefix ? ` (shared with ${(primary.shared_prefix_with || []).join(", ")})` : ""} · cache {String(primary.cache_digest ?? "—")}
+        </div>
+      )}
+      {final.length > 0 && (
+        <div className="col" style={{ gap: 2 }} data-testid={`${sceneKind}-final`}>
+          <span className="label">Ranked final rows (click to select in tree/table)</span>
+          {final.slice(0, 8).map((f: any) => (
+            <button key={String(f.node_id)} type="button" className="btn ghost sm" style={{ justifyContent: "flex-start", textAlign: "left" }} onClick={() => sel.select(String(f.node_id), false, "external")}>
+              <span className="num faint">#{f.rank}</span> <span className="mono">{String(f.node_id)}</span> <span className="mono">{String(f.text ?? "").slice(0, 48)}</span> <span className="faint">cum {fmt(f.cumulative_score, 4)} · norm {fmt(f.normalized_score, 4)}</span> {f.stopped && <span className="pill ghost">{String(f.stop_reason || "frozen")}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Explore() {
   const samples = useRun<any>();
   const beam = useRun<any>();
@@ -242,17 +313,18 @@ function Explore() {
   const [beams, setBeams] = useState(3);
   const [depth, setDepth] = useState(6);
   return (
-    <div className="grid2">
+    <div className="col" style={{ gap: 18 }}>
       <Card title="Many futures" info="many_futures" hint="sample several continuations with the current settings">
         <div className="row">
           <Seg value={n} onChange={setN} label="Samples" options={[{ v: 4, l: "4" }, { v: 6, l: "6" }, { v: 10, l: "10" }]} />
           <button className="btn primary" onClick={() => samples.run("/samples", { n, length: 24 })}>Sample</button>
           <Loading on={samples.loading} />
         </div>
-        {samples.data?.samples.map((s: string, i: number) => (
+        {samples.data?.samples?.map((s: string, i: number) => (
           <div key={i} className="mono small" style={{ whiteSpace: "pre-wrap", borderLeft: "2px solid var(--border-strong)", paddingLeft: 8 }}>{s}</div>
         ))}
-        <p className="faint">Each uses a different seed. Raise the temperature and they diverge sooner.</p>
+        {samples.data?.search && <SearchPayloadView payload={samples.data.search} sceneKind="search-sample" />}
+        <p className="faint">Each branch uses an independent seed (base 1000 + branch index) on cloned isolated RNG with its own KV cache; shared prefixes are flagged by prefix ID. Raise the temperature and they diverge sooner.</p>
       </Card>
       <Card title="Beam search" info="beam_search" hint="keep the most probable partial sequences">
         <div className="row">
@@ -261,7 +333,9 @@ function Explore() {
           <button className="btn primary" onClick={() => beam.run("/beam", { beams, depth })}>Search</button>
           <Loading on={beam.loading} />
         </div>
-        {beam.data && <BeamTree data={beam.data} />}
+        {beam.data && <SearchPayloadView payload={beam.data.search} sceneKind="search-beam" />}
+        {!beam.data?.search && beam.data && <BeamTree data={beam.data} />}
+        <p className="faint">Select any node in the 3D tree or equivalent ranked table to inspect per-edge ID, logprob, cumulative and length-normalized score, stopped/frozen state, seed, pruning reason and shared-prefix identity.</p>
       </Card>
     </div>
   );
@@ -314,6 +388,50 @@ function LogitBias() {
 }
 
 export function Sampling() {
+  const info = useLab((s) => s.info);
+  if (info?.arch?.state?.enabled) {
+    return (
+      <>
+        <TabHead
+          title="Sampling"
+          info="sample_mode"
+          sub="Legacy causal sampling is disabled for state-space / hybrid models; use the recurrent-memory workbench for inspect, replay, gradients and manual operation stepping."
+          analogy="A selective state-space block carries a fixed-size recurrent state instead of a growing attention KV cache."
+        />
+        <Card title="Legacy causal sampling unavailable">
+          <div data-testid="sampling-state-disabled" className="empty">
+            <Empty data-testid="sampling-state-disabled-note">
+              This {info.arch.state.arch_mode === "hybrid" ? "hybrid attention + state-space" : "pure selective state-space"} model routes stepping, gradients, checkpoint and replay through explicit recurrent memory capabilities (/api/state/*). Legacy sampling filters, Step/Generate and KV-based scoring are disabled; attention tools unavailable: {JSON.stringify(info.arch.state.unavailable_attention_tools)}.
+            </Empty>
+          </div>
+        </Card>
+      </>
+    );
+  }
+  if (info?.arch?.cross?.enabled) {
+    const mode = info.arch.cross.arch_mode;
+    return (
+      <>
+        <TabHead
+          title="Sampling"
+          info="sample_mode"
+          sub={mode === "encoder"
+            ? "Encoder-only models are bidirectional and have no causal next-token distribution; sampling and generation are disabled."
+            : "Encoder-decoder sampling needs source memory; use the manual greedy generation in the cross-attention workbench."}
+          analogy="A bidirectional encoder reads the whole source at once; it does not roll causal next-token dice."
+        />
+        <Card title="Causal sampling unavailable">
+          <div data-testid="sampling-cross-disabled" className="empty">
+            <Empty data-testid="sampling-cross-disabled-note">
+            {mode === "encoder"
+              ? "This encoder-only model produces masked-token predictions over the source token space. Causal generation, sampling filters, Step/Generate and target scoring are disabled."
+              : "This encoder-decoder generates target tokens conditioned on source memory. Use the Encoders, decoders & cross-attention workbench to inspect and manually generate one greedy token at a time."}
+            </Empty>
+          </div>
+        </Card>
+      </>
+    );
+  }
   return (
     <>
       <TabHead
@@ -334,6 +452,11 @@ export function Sampling() {
         </div>
       </div>
       <History />
+      <div style={{ height: 14 }} />
+      <SpeculateWorkbench />
+      <div style={{ height: 14 }} />
+      <StructuredWorkbench />
+      <div style={{ height: 14 }} />
       <Explore />
     </>
   );

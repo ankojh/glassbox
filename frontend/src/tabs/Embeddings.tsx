@@ -6,12 +6,14 @@ import { Info } from "../components/Info";
 import { VecStrip } from "../components/charts";
 import { fmt, getRamp, vis } from "../lib/color";
 import { TokenPicker, tokDisplay } from "../panels/ContextPanel";
+import { EmbeddingWorkbench } from "../embed/EmbeddingWorkbench";
 import type { Pt } from "../three/PointCloud3D";
 
 const PointCloud3D = lazy(() => import("../three/PointCloud3D"));
 
 function Cloud({ extra }: { extra: { point: number[]; label: string } | null }) {
   const theme = useLab((s) => s.theme);
+  const currentRevision = useLab((s) => s.state?.revision);
   const { data, loading } = useApi<any>("/embeddings", { n: 2500 });
   const [q, setQ] = useState("");
   const built = useMemo(() => {
@@ -51,17 +53,27 @@ function Cloud({ extra }: { extra: { point: number[]; label: string } | null }) 
     if (extra) out.push({ x: extra.point[0] * built.s, y: extra.point[1] * built.s, z: extra.point[2] * built.s, text: `◆ ${extra.label}`, strong: true });
     return out;
   }, [built, data, q, extra]);
+  const normArr = useMemo(() => decode(data?.norms)?.data ?? null, [data]);
   return (
     <Card title="Embedding space in 3D" info="pca" hint={data ? `${data.ids.length.toLocaleString()} tokens, projected from 576 dimensions with PCA` : ""}
       actions={<input className="input" placeholder="find a token" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find token" />}>
-      <div className="three-wrap" style={{ height: 480 }}>
-        {built ? (
-          <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
-            <PointCloud3D points={built.pts} labels={labels} theme={theme} />
-          </Suspense>
-        ) : <div style={{ padding: 20 }}><Loading on={loading} kind="three" /></div>}
-        <div className="overlay">orange = tokens in your context · hover for names · drag to orbit</div>
-      </div>
+      {built ? (
+        <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
+          <PointCloud3D
+            points={built.pts}
+            labels={labels}
+            theme={theme}
+            scope={data?.scope}
+            currentRevision={currentRevision}
+            tokenIds={data?.ids}
+            texts={data?.texts}
+            contextIds={data?.context}
+            norms={normArr}
+            labelsInfo={data?.labels}
+            height={380}
+          />
+        </Suspense>
+      ) : <div style={{ padding: 20 }}><Loading on={loading} kind="three" /></div>}
       <Explain title="What you're looking at">
         <p>Each dot is one row of the embedding table, the vector a token starts as. The model learned these so that tokens used in similar contexts sit near each other. Only 3 of the 576 directions can be shown, so true neighbours can look far apart here.</p>
         <p>Use the neighbour search to measure real similarity (cosine similarity in all 576 dimensions).</p>
@@ -170,6 +182,7 @@ export default function Embeddings() {
         sub="Explore the 576-number vectors each token starts as, do vector arithmetic, and blend or perturb them."
         analogy="Like giving every token a street address on a map of meaning where similar words live in the same neighbourhood."
       />
+      <EmbeddingWorkbench mode="v1" />
       <Cloud extra={extra} />
       <div className="grid2">
         <Arithmetic onResult={setExtra} />

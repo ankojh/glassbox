@@ -7,7 +7,9 @@ keys/values) or a *ghost* (the token was deleted but its keys/values are still t
 """
 from __future__ import annotations
 
+import copy
 import difflib
+import hashlib
 import itertools
 import math
 import threading
@@ -15,13 +17,83 @@ import time
 
 import torch
 
+from .events import json_safe
+from .runner import ForwardContinuation, PendingPass
 from .sampler import NEG, Sampler
 
 ROW_DIM2 = {"scores", "pattern"}  # hooks whose query-row axis is dim 2 instead of dim 1
 CAPTURE = ["embed", "resid_pre", "q", "k", "v", "pattern", "z", "attn_out", "resid_mid", "act", "mlp_out", "resid_post"]
+_RUN_IDS = itertools.count(1)
+_UNSET = object()
+
+
+def _iv_summary(iv: dict) -> dict:
+    """Compact JSON-safe description of one intervention for provenance metadata."""
+    out = {"id": iv.get("id"), "type": iv.get("type")}
+    for k, v in iv.items():
+        if k in ("id", "type"):
+            continue
+        if isinstance(v, (str, int, float, bool)) or v is None:
+            out[k] = json_safe(v)
+        elif isinstance(v, (list, tuple)) and len(v) <= 16 and all(
+            isinstance(x, (str, int, float, bool)) or x is None for x in v
+        ):
+            out[k] = json_safe(list(v))
+    return out
+
+
+def apply_embed_edit_tensor(x: torch.Tensor, rows: torch.Tensor, iv: dict, E: torch.Tensor) -> torch.Tensor:
+    """Apply one occurrence-scoped ``embed_edit`` intervention to embedding rows.
+
+    Operates on the gathered embedding tensor ``x`` [B, T, d] after the stored
+    row / optional embedding scale and before the effective embed hook output.
+    The edit spec never stores a tensor: every mode re-derives its result from
+    the current model row table (and a local seeded generator for noise), so
+    the same helper drives live forward passes, previews and replays.
+    """
+    spec = iv.get("edit") if isinstance(iv.get("edit"), dict) else {}
+    mode = str(spec.get("mode") or "")
+    if not bool(rows.any()):
+        return x
+    sel = x[:, rows]
+    out = sel.clone()
+    if mode == "interpolate":
+        other = E[int(spec.get("other_token_id", 0))].to(dtype=sel.dtype, device=sel.device)
+        alpha = float(spec.get("alpha", 1.0))
+        out = (1.0 - alpha) * sel + alpha * other
+    elif mode == "swap":
+        other = E[int(spec.get("other_token_id", 0))].to(dtype=sel.dtype, device=sel.device)
+        out = other.expand_as(sel).clone()
+    elif mode == "arithmetic":
+        out = sel.clone()
+        for term in spec.get("terms") or []:
+            if not isinstance(term, dict):
+                continue
+            vec = E[int(term.get("token_id", 0))].to(dtype=sel.dtype, device=sel.device)
+            out = out + float(term.get("coef", 0.0)) * vec
+    elif mode == "noise":
+        rms = sel.pow(2).mean(-1, keepdim=True).sqrt()
+        g = torch.Generator().manual_seed(int(spec.get("seed", 0)))
+        noise = torch.randn(sel.shape, generator=g, dtype=torch.float32).to(dtype=sel.dtype, device=sel.device)
+        out = sel + noise * float(spec.get("std", 0.0)) * rms
+    elif mode == "scale":
+        out = sel * float(spec.get("factor", 1.0))
+    y = x.clone()
+    y[:, rows] = out.to(dtype=x.dtype, device=x.device)
+    return y
 
 
 class KVCache:
+    """Committed KV storage plus a bounded audit log of cache reads/writes.
+
+    ``meta`` carries one dict per slot (uid/id/pos plus edit/visibility state and
+    write dependency revisions). ``K``/``V`` are the authoritative committed
+    tensors [n_layers][Hkv][slots][dh]; pending writes live privately in a
+    PendingPass until commit and are never counted in ``nbytes()``.
+    """
+
+    MAX_LOG = 256
+
     def __init__(self, n_slots: int, Hkv: int, dh: int):
         self.n_layers, self.Hkv, self.dh = n_slots, Hkv, dh
         self.K = [torch.zeros(Hkv, 0, dh) for _ in range(n_slots)]
@@ -29,6 +101,17 @@ class KVCache:
         self.meta: list[dict] = []
         self.hits = 0  # tokens served from cache (prefix reuse)
         self.misses = 0  # tokens that had to be computed
+        self.version = 0  # bumps on every cache mutation (continuation validity)
+        self.log: list[dict] = []
+        self.log_seq = 0
+
+    def record(self, op: str, **fields) -> dict:
+        self.log_seq += 1
+        entry = {"seq": int(self.log_seq), "op": str(op), "at": time.time(), "version": int(self.version), **copy.deepcopy(fields)}
+        self.log.append(entry)
+        if len(self.log) > self.MAX_LOG:
+            self.log = self.log[-self.MAX_LOG:]
+        return entry
 
     def __len__(self):
         return len(self.meta)
@@ -38,6 +121,7 @@ class KVCache:
             self.K[s] = torch.cat([self.K[s], new_k[s][0].permute(1, 0, 2)], 1)
             self.V[s] = torch.cat([self.V[s], new_v[s][0].permute(1, 0, 2)], 1)
         self.meta.extend(metas)
+        self.version += 1
 
     def remove(self, idx):
         idx = set(idx)
@@ -48,6 +132,7 @@ class KVCache:
             self.K[s] = self.K[s][:, keep]
             self.V[s] = self.V[s][:, keep]
         self.meta = [m for i, m in enumerate(self.meta) if i not in idx]
+        self.version += 1
 
     def nbytes(self):
         return sum(k.numel() * 4 + v.numel() * 4 for k, v in zip(self.K, self.V))
@@ -61,7 +146,7 @@ class Trace:
 
 
 class Session:
-    def __init__(self, model, tok):
+    def __init__(self, model, tok, *, auto_compose: bool = True):
         self.m = model
         self.tok = tok
         self.sampler = Sampler(tok)
@@ -73,6 +158,8 @@ class Session:
         self.vectors: dict[str, dict] = {}
         self.policy = "truncate"  # truncate | keep
         self.pos_offset = 0
+        self.cache_window: int | None = None  # bounded KV cache capacity (None = unbounded)
+        self.evicted_tokens: dict[int, dict] = {}  # uid -> token snapshot evicted by bounded cache
         self.cache = self._new_cache()
         self.trace: Trace | None = None
         self.trace_dirty = True
@@ -90,7 +177,30 @@ class Session:
         self.branch = None
         self.last_step = None
         self.gen_log: list[dict] = []
-        self.apply_compose()
+        self.run_id = f"run-{next(_RUN_IDS)}"
+        self.revision = 0  # session state revision; every mutation bumps it
+        self.compute_revision = 0  # weights/knobs/interventions affecting forward math
+        self.pass_count = 0  # forward passes recorded with an event sink
+        self.event_sink = None  # opt-in metadata sink; None keeps v1 behavior untouched
+        if auto_compose:
+            try:
+                self.apply_compose()
+            except ValueError as exc:
+                # A tiny finite-context checkpoint (e.g. a GPT-2 fixture with a short
+                # learned position table) may not fit the default demo prompt; keep
+                # the session usable with the prefix that fits and let the caller
+                # submit a shorter prompt.
+                limit = getattr(model, "P", None) or getattr(model, "effective_position_limit", None)
+                if (getattr(model, "position_scheme", "") == "learned_absolute_table"
+                        or getattr(model, "enforce_position_policy", False)) and limit:
+                    try:
+                        ids = self.tok.encode(self.render_compose())[: int(limit)]
+                        self.set_ids(ids)
+                    except Exception:
+                        self.ctx = []
+                        self.reset_cache()
+                else:
+                    raise
         b = self._new_branch("main", None, None)
         self.branch = b["id"]
 
@@ -98,12 +208,96 @@ class Session:
     def _new_cache(self):
         return KVCache(len(self.m.order()), self.m.Hkv, self.m.dh)
 
-    def reset_cache(self):
+    def reset_cache(self, reason: str | None = None):
+        old = getattr(self, "cache", None)
         self.cache = self._new_cache()
+        self.evicted_tokens = {}
+        if old is not None:
+            self.cache.log = list(getattr(old, "log", []) or [])[-KVCache.MAX_LOG:]
+            self.cache.log_seq = int(getattr(old, "log_seq", 0) or 0)
+            if reason:
+                self.cache.record(reason, revision=int(self.revision), slots_before=len(getattr(old, "meta", []) or []), bytes_before=int(old.nbytes()), slots_after=0, bytes_after=0)
+
+    def set_cache_window(self, size: int | None) -> list[dict]:
+        """Set the bounded KV cache capacity and evict oldest absolute positions.
+
+        ``None`` disables bounding.  A positive integer keeps at most ``size``
+        most-recent cache slots; absolute token positions are never rewritten.
+        """
+        if size is not None:
+            if isinstance(size, bool) or not isinstance(size, int) or size < 1:
+                raise ValueError("cache_window must be null or a positive integer")
+            size = int(size)
+        with self.lock:
+            previous = getattr(self, "cache_window", None)
+            self.cache_window = size
+            if size is None and previous is not None and self.evicted_tokens:
+                # Turning eviction off makes previously evicted tokens pending
+                # again so the next prefill can restore the full cache.
+                self.evicted_tokens = {}
+                self.cache.version += 1
+                self.revision += 1
+                self.trace_dirty = True
+                self.cache.record("cache_window_policy", enabled=False, reason="eviction_disabled",
+                                  revision=int(self.revision), cache_version=int(self.cache.version),
+                                  note="evicted tokens are pending again and will be recomputed")
+                return []
+            evicted = self._enforce_cache_window_locked(reason="bounded_cache_policy", bump_revision=True)
+            return evicted
+
+    def _enforce_cache_window_locked(self, *, reason: str = "bounded_cache", bump_revision: bool = False) -> list[dict]:
+        """Evict oldest cache entries to honor ``self.cache_window``; preserve absolute positions."""
+        size = getattr(self, "cache_window", None)
+        c = self.cache
+        if size is None or len(c.meta) <= int(size):
+            return []
+        order = sorted(range(len(c.meta)), key=lambda j: (float(c.meta[j].get("pos", 0.0)), j))
+        keep = set(order[-int(size):])
+        evict = sorted(j for j in range(len(c.meta)) if j not in keep)
+        if not evict:
+            return []
+        bytes_before = int(c.nbytes())
+        version_before = int(c.version)
+        slots_before = len(c.meta)
+        removed = []
+        for j in evict:
+            mt = c.meta[j]
+            entry = {
+                "slot": int(j), "uid": mt.get("uid"), "id": mt.get("id"),
+                "pos": float(mt.get("pos", 0.0)), "bytes": int(mt.get("bytes", 0) or 0),
+            }
+            removed.append(entry)
+            if mt.get("uid") is not None:
+                self.evicted_tokens[int(mt["uid"])] = {
+                    "uid": int(mt["uid"]), "id": mt.get("id"), "pos": float(mt.get("pos", 0.0)),
+                    "hidden": bool(mt.get("hidden", False)), "evicted_revision": int(self.revision),
+                }
+        c.remove(evict)
+        c.record(
+            "evict", reason=str(reason), size=int(size), basis="absolute_position",
+            removed=removed, evicted_slots=[int(j) for j in evict],
+            slots_before=slots_before, slots_after=len(c.meta),
+            bytes_before=bytes_before, bytes_after=int(c.nbytes()),
+            bytes_freed=int(bytes_before) - int(c.nbytes()),
+            version_before=version_before, version_after=int(c.version),
+            revision=int(self.revision) + (1 if bump_revision else 0),
+            absolute_positions_preserved=True,
+        )
+        self.trace_dirty = True
+        if bump_revision:
+            self.revision += 1
+        return removed
+
+    def _after_cache_append_locked(self) -> None:
+        """Hook invoked by a committed pending pass after appending new K/V metas."""
+        if getattr(self, "cache_window", None) is not None:
+            self._enforce_cache_window_locked(reason="bounded_cache", bump_revision=False)
 
     def weights_changed(self):
         """Called after weights or knobs change."""
         self.m.version += 1
+        self.revision += 1
+        self.compute_revision += 1
         if self.policy == "truncate" or len(self.m.order()) != self.cache.n_layers:
             self.reset_cache()
         else:
@@ -116,11 +310,23 @@ class Session:
         p = self.ctx[i]["pos"]
         return float(p) if p is not None else float(i + self.pos_offset)
 
+    def _validate_token_id(self, tid: int) -> int:
+        """Reject invalid token ids before they can reach the embedding gather."""
+        if isinstance(tid, bool) or not isinstance(tid, int):
+            raise ValueError(f"token id must be an integer, got {tid!r}")
+        V = int(getattr(self.m, "V", 0) or 0)
+        if tid < 0 or (V > 0 and tid >= V):
+            raise ValueError(f"token id {tid} is outside model vocabulary range [0, {V})")
+        return int(tid)
+
     def new_tok(self, tid: int, src: str) -> dict:
-        return {"uid": next(self.uids), "id": int(tid), "pos": None, "hidden": False, "src": src}
+        return {"uid": next(self.uids), "id": self._validate_token_id(tid), "pos": None, "hidden": False, "src": src}
 
     def commit(self, new_ctx: list[dict]):
         """Replace the context and reconcile the KV cache according to the policy."""
+        validate_positions = getattr(self.m, "validate_positions_for_context", None)
+        if callable(validate_positions):
+            validate_positions(new_ctx, int(getattr(self, "pos_offset", 0) or 0))
         old = self.ctx
         old_pos = [self.eff_pos(i) for i in range(len(old))]
         self.ctx = new_ctx
@@ -138,23 +344,123 @@ class Session:
                 i += 1
             valid = {t["uid"] for t in new_ctx[:i]}
             # a hidden token changes what every later token saw, so it invalidates from there on
-            self.cache.remove([s for s, mt in enumerate(meta) if mt["uid"] not in valid or mt.get("ghost") or mt.get("stale")])
+            removed_idx = [s for s, mt in enumerate(meta) if mt["uid"] not in valid or mt.get("ghost") or mt.get("stale")]
+            removed = [
+                {"slot": int(s), "uid": meta[s].get("uid"), "pos": meta[s].get("pos"), "id": meta[s].get("id"),
+                 "ghost": bool(meta[s].get("ghost")), "stale": bool(meta[s].get("stale"))}
+                for s in removed_idx
+            ]
+            bytes_before = int(self.cache.nbytes())
+            version_before = int(self.cache.version)
+            slots_before = len(meta)
+            self.cache.remove(removed_idx)
+            if removed:
+                self.cache.record(
+                    "invalidate", reason="context_truncate", kept_prefix=len(meta) - len(removed), removed=removed,
+                    slots_before=slots_before, slots_after=len(self.cache.meta), bytes_before=bytes_before,
+                    bytes_after=int(self.cache.nbytes()), version_before=version_before, revision=int(self.revision) + 1,
+                )
         else:
             by_uid = {t["uid"]: (j, t) for j, t in enumerate(new_ctx)}
+            marked = []
             for mt in meta:
                 if mt.get("ghost"):
                     continue
                 if mt["uid"] not in by_uid:
                     mt["ghost"] = True
+                    marked.append({"uid": mt["uid"], "kind": "ghost"})
                 else:
                     j, t = by_uid[mt["uid"]]
                     if t["id"] != mt["id"] or new_pos[j] != mt["pos"]:
                         mt["stale"] = True
+                        marked.append({"uid": mt["uid"], "kind": "stale", "old_pos": mt["pos"], "new_pos": new_pos[j]})
+            if marked:
+                self.cache.record(
+                    "invalidate", reason="context_keep_stale", marked=marked, kept_slots=len(meta),
+                    bytes_before=int(self.cache.nbytes()), bytes_after=int(self.cache.nbytes()),
+                    version_before=int(self.cache.version), revision=int(self.revision) + 1,
+                )
+        # Evicted-token bookkeeping remains valid only for unchanged tokens still
+        # present in the context; edited/replaced/deleted tokens become pending.
+        new_by_uid = {t["uid"]: (j, t) for j, t in enumerate(new_ctx)}
+        for uid, snap in list(self.evicted_tokens.items()):
+            found = new_by_uid.get(uid)
+            if found is None:
+                self.evicted_tokens.pop(uid, None)
+                continue
+            j, tok = found
+            if (tok.get("id") != snap.get("id") or new_pos[j] != snap.get("pos")
+                    or bool(tok.get("hidden", False)) != bool(snap.get("hidden", False))):
+                self.evicted_tokens.pop(uid, None)
+        self.revision += 1
         self.trace_dirty = True
         self._sync_branch()
 
+    def set_policy(self, policy: str):
+        self.policy = policy
+        if self.policy == "truncate":
+            self.commit(list(self.ctx))
+        else:
+            self.revision += 1
+
+    def sequence_fingerprint(self) -> str:
+        """Stable fingerprint of the current token sequence (UIDs, IDs, positions, visibility)."""
+        h = hashlib.sha256()
+        for t in self.ctx:
+            h.update(f"{t['uid']}:{t['id']}:{t['pos']}:{int(bool(t['hidden']))}|".encode("utf-8"))
+        return "seq-" + h.hexdigest()[:12]
+
+    @staticmethod
+    def _public_plan(plan) -> list[dict]:
+        out = []
+        for idx, p in enumerate(plan):
+            out.append({
+                "slot": int(p.get("slot", idx)),
+                "slot_id": str(p.get("slot_id") or f"slot-{idx}"),
+                "source": int(p["source"]),
+                "occurrence": int(p.get("occurrence", 0)),
+            })
+        return out
+
+    def viewport_scope(self, model=None, plan=None) -> dict:
+        """Revision + stable graph-plan metadata bound to every 3D viewport response.
+
+        Mirrors the selection-scope fields used by the control debugger (run, branch,
+        revision, sequence) and exposes the authoritative Python graph plan so views
+        can key layer slots by their stable ``slot_id`` across graph surgery.
+        """
+        m = self.m if model is None else model
+        raw_plan = plan if plan is not None else m.graph_plan(dict(m.knobs))
+        plan_pub = self._public_plan(raw_plan)
+        return {
+            "revision": int(self.revision),
+            "compute_revision": int(self.compute_revision),
+            "run_id": self.run_id,
+            "branch": int(self.branch) if self.branch is not None else 0,
+            "sequence": self.sequence_fingerprint(),
+            "model_version": int(m.version),
+            "graph_active": bool(m.graph_active()),
+            "graph_plan": plan_pub,
+        }
+
+    def _event_context(self, token_uids, phase: str, batch: int = 0) -> dict:
+        """Envelope for one forward pass's opt-in event sink."""
+        self.pass_count += 1
+        return {
+            "run": self.run_id,
+            "branch": self.branch if self.branch is not None else 0,
+            "revision": self.revision,
+            "compute_revision": self.compute_revision,
+            "sequence": self.sequence_fingerprint(),
+            "phase": phase,
+            "pass": self.pass_count,
+            "batch": batch,
+            "token_uids": [int(u) for u in token_uids],
+        }
+
     def set_ids(self, ids: list[int], src="prompt"):
         """Set the context from token ids, keeping uids for unchanged runs (enables prefix reuse)."""
+        ids = [self._validate_token_id(int(i) if isinstance(i, int) and not isinstance(i, bool) else i) for i in ids]
         old_ids = [t["id"] for t in self.ctx]
         sm = difflib.SequenceMatcher(a=old_ids, b=ids, autojunk=False)
         new = []
@@ -265,6 +571,7 @@ class Session:
         if self.policy == "truncate":
             self.cache.remove(range(len(self.cache)))
             self.ctx = new_ctx
+            self.revision += 1
             self.trace_dirty = True
             self._sync_branch()
         else:
@@ -288,13 +595,30 @@ class Session:
         b = self._new_branch(name or f"branch {len(self.branches) + 1}", parent, at)
         self.branch = b["id"]
         self.commit(new_ctx)
+        if getattr(self, "_weights_branch_state", None):
+            from .weights import copy_branch_weights_on_fork
+            copy_branch_weights_on_fork(self, parent, b["id"])
+        if getattr(self, "_graph_branch_state", None):
+            from .surgery import copy_branch_graph_on_fork
+            copy_branch_graph_on_fork(self, parent, b["id"])
         return b
 
     def checkout(self, bid: int):
         b = self.branches[bid]
+        old_branch = self.branch
         self.branch = None
         self.commit([dict(t) for t in b["tokens"]])
         self.branch = bid
+        if getattr(self, "_weights_branch_state", None):
+            from .weights import switch_branch_weights
+            self._last_branch_weight_switch = switch_branch_weights(
+                self, old_branch, bid, reason="branch_weights_restore",
+            )
+        if getattr(self, "_graph_branch_state", None):
+            from .surgery import switch_branch_graph
+            self._last_branch_graph_switch = switch_branch_graph(
+                self, old_branch, bid, reason="branch_graph_restore",
+            )
 
     def branch_list(self):
         out = []
@@ -329,6 +653,8 @@ class Session:
 
     def _iv_changed(self):
         # interventions change what K/V would be; under 'truncate' the cache is recomputed
+        self.revision += 1
+        self.compute_revision += 1
         if self.policy == "truncate":
             self.reset_cache()
         self.trace_dirty = True
@@ -367,6 +693,14 @@ class Session:
             key = id(iv)
             if key in row_cache:
                 return row_cache[key]
+            if iv.get("uids") is not None:
+                uids = {int(u) for u in (iv.get("uids") or [])}
+                r = torch.tensor(
+                    [0 <= ci < len(self.ctx) and int(self.ctx[ci]["uid"]) in uids for ci in ctx_index],
+                    dtype=torch.bool,
+                )
+                row_cache[key] = r
+                return r
             p = iv.get("positions", "all")
             if p in (None, "all"):
                 r = torch.ones(T, dtype=torch.bool)
@@ -386,7 +720,18 @@ class Session:
                 return list(range(H))
             return [int(x) for x in (h if isinstance(h, list) else [h])]
 
-        def apply(iv, name, li, x):
+        def slot_matches(iv, slot):
+            if "slot" in iv and iv.get("slot") is not None:
+                return int(iv.get("slot")) == int(slot)
+            slots = iv.get("slots")
+            if slots is not None:
+                try:
+                    return int(slot) in {int(s) for s in slots}
+                except Exception:
+                    return False
+            return True
+
+        def apply(iv, name, li, x, slot=None):
             t = iv["type"]
             rows = rows_for(iv)
             if not rows.any():
@@ -438,12 +783,53 @@ class Session:
                             if cols[0] <= ri + (x.shape[-1] - T):  # only attend backwards
                                 x[:, h, ri] = 0
                                 x[:, h, ri, cols[0]] = 1
+            elif t == "score_temp" and name == "scores":
+                x = x.clone()
+                temp = max(float(iv.get("temp", iv.get("value", 1.0))), 1e-12)
+                for h in heads_of(iv):
+                    if 0 <= h < x.shape[1]:
+                        x[:, h, rows, :] = x[:, h, rows, :] / temp
+            elif t in ("score_edit", "pattern_edit") and name == {"score_edit": "scores", "pattern_edit": "pattern"}[t] and key_cols is not None:
+                if iv.get("keys") is not None:
+                    kset = set(int(k) for k in (iv.get("keys") or []))
+                elif iv.get("key") is not None:
+                    kset = {int(iv.get("key"))}
+                else:
+                    kset = set()
+                cols = torch.tensor([kc is not None and kc in kset for kc in key_cols], dtype=torch.bool)
+                if cols.any() and rows.any():
+                    x = x.clone()
+                    mask2 = rows[:, None] & cols[None, :]
+                    mode = str(iv.get("mode", "set")).strip().lower()
+                    val = float(iv.get("value", 0.0))
+                    for h in heads_of(iv):
+                        if not (0 <= h < x.shape[1]):
+                            continue
+                        for b in range(x.shape[0]):
+                            block = x[b, h]
+                            if mode == "set":
+                                block[mask2] = val
+                            elif mode in ("add", "delta"):
+                                block[mask2] += val
+                            elif mode == "scale":
+                                block[mask2] *= val
             elif t == "component":
                 comp = iv.get("component", "attn")
                 target = {"attn": "attn_out", "mlp": "mlp_out", "resid": "resid_post"}[comp]
                 if name == target:
                     x = x.clone()
                     x[:, rows] *= float(iv.get("scale", 0.0))
+            elif t == "branch":
+                branch = str(iv.get("branch", "attn"))
+                target = {"attn": "attn_out", "mlp": "mlp_out"}.get(branch)
+                if name == target:
+                    bypass = bool(iv.get("bypass", False))
+                    scale = 0.0 if bypass else float(iv.get("scale", iv.get("factor", 1.0)))
+                    x = x.clone()
+                    if bypass:
+                        x[:, rows] = 0.0
+                    elif scale != 1.0:
+                        x[:, rows] = x[:, rows] * scale
             elif t == "neuron" and name == "act":
                 x = x.clone()
                 ns = [int(n) for n in (iv.get("neurons") or [])]
@@ -455,6 +841,8 @@ class Session:
                         x[:, rows, n] *= val
                     elif mode == "add":
                         x[:, rows, n] += val
+            elif t == "embed_edit" and name == "embed":
+                x = apply_embed_edit_tensor(x, rows, iv, self.m.E)
             elif t == "embed_mix" and name == "embed":
                 x = x.clone()
                 a = float(iv.get("alpha", 1.0))
@@ -470,25 +858,43 @@ class Session:
             "attn_temp": lambda iv: ["scores"],
             "attn_block": lambda iv: ["scores"],
             "attn_force": lambda iv: ["pattern"],
+            "score_temp": lambda iv: ["scores"],
+            "score_edit": lambda iv: ["scores"],
+            "pattern_edit": lambda iv: ["pattern"],
             "component": lambda iv: [{"attn": "attn_out", "mlp": "mlp_out", "resid": "resid_post"}[iv.get("component", "attn")]],
+            "branch": lambda iv: [{"attn": "attn_out", "mlp": "mlp_out"}[str(iv.get("branch", "attn"))]],
             "neuron": lambda iv: ["act"],
             "embed_mix": lambda iv: ["embed"],
+            "embed_edit": lambda iv: ["embed"],
         }
         for iv in ivs:
             for hn in hook_of.get(iv["type"], lambda iv: [])(iv):
                 table.setdefault(hn, []).append(iv)
 
+        last: dict[str, object] = {"entry": None}
+
         def hook(name, li, x, slot):
+            applied = []
             for iv in table.get(name, ()):
+                if not slot_matches(iv, slot):
+                    continue
                 if name in ("embed", "final") or self._layers_match(iv, li):
-                    x = apply(iv, name, li, x)
+                    x = apply(iv, name, li, x, slot)
+                    applied.append(_iv_summary(iv))
             if extra is not None:
                 x = extra(name, li, x, slot)
             if capture is not None and name in capture:
                 v = x[0].detach()
                 capture[name][slot] = v.half() if name == "pattern" else v.clone()
+            last["entry"] = {"hook": name, "layer": li, "slot": slot, "applied": applied}
             return x
 
+        def take_provenance():
+            entry = last["entry"]
+            last["entry"] = None
+            return entry
+
+        hook.take_provenance = take_provenance
         return hook
 
     # ------------------------------------------------------------ processing
@@ -526,42 +932,223 @@ class Session:
                 return None
         new_k = [tr.k[s].unsqueeze(0) for s in range(self.cache.n_layers)]
         new_v = [tr.v[s].unsqueeze(0) for s in range(self.cache.n_layers)]
-        metas = [{"uid": t["uid"], "id": t["id"], "pos": self.eff_pos(i)} for i, t in enumerate(self.ctx)]
+        metas = [
+            {
+                "uid": t["uid"], "id": t["id"], "pos": self.eff_pos(i),
+                "source_uid": int(t["uid"]), "origin": "computed",
+                "write_revision": int(self.revision), "write_compute_revision": int(self.compute_revision),
+                "write_model_version": int(getattr(self.m, "version", 0)),
+            }
+            for i, t in enumerate(self.ctx)
+        ]
+        bytes_before = int(self.cache.nbytes())
+        version_before = int(self.cache.version)
         self.cache.append(new_k, new_v, metas)
+        self.cache.record(
+            "append", reason="seed_from_trace", slots=list(range(len(metas) - T, len(metas))),
+            uids=[int(t["uid"]) for t in self.ctx], positions=[self.eff_pos(i) for i in range(T)],
+            slots_before=0, slots_after=len(self.cache.meta), bytes_before=bytes_before,
+            bytes_after=int(self.cache.nbytes()), bytes_added=int(self.cache.nbytes()) - bytes_before,
+            version_before=version_before, version_after=int(self.cache.version), revision=int(self.revision),
+        )
         self.cache.misses += T
+        self.cache.record(
+            "reuse", reason="seed_from_trace", hits_delta=0, misses_delta=T,
+            total_hits=int(self.cache.hits), total_misses=int(self.cache.misses),
+            version=int(self.cache.version), revision=int(self.revision),
+        )
         return tr.last_logits.clone(), T
 
-    def process_pending(self):
-        """Run the not-yet-cached context tokens through the model, attending to the cache."""
-        if not self.ctx:
-            raise ValueError("context is empty")
-        meta = self.cache.meta
+    def _pending_plan_locked(self) -> dict:
+        """Inspect which context tokens the next staged pass would process."""
+        meta = list(self.cache.meta)
+        n_ctx = len(self.ctx)
+        if n_ctx == 0:
+            return {
+                "context_length": 0,
+                "pending": [],
+                "hits_delta": 0,
+                "misses_delta": 0,
+                "recompute_slot": None,
+                "recompute_uid": None,
+                "cache_len": len(meta),
+                "effective_cache_len": 0,
+                "tokens": [],
+            }
         uid2slot = {mt["uid"]: s for s, mt in enumerate(meta) if not mt.get("ghost")}
-        last = len(self.ctx) - 1
-        if self.ctx[last]["uid"] in uid2slot:
-            # need fresh logits for the last token: drop its slot and recompute it
-            self.cache.remove([uid2slot[self.ctx[last]["uid"]]])
-            uid2slot = {mt["uid"]: s for s, mt in enumerate(self.cache.meta) if not mt.get("ghost")}
-        pending = [i for i, t in enumerate(self.ctx) if t["uid"] not in uid2slot]
-        self.cache.hits += len(self.ctx) - len(pending)
-        self.cache.misses += len(pending)
-        ids = torch.tensor([[self.ctx[i]["id"] for i in pending]])
-        pos = torch.tensor([self.eff_pos(i) for i in pending])
-        kvis = torch.tensor([not self.ctx[i]["hidden"] for i in pending])
-        uid_to_idx = {t["uid"]: i for i, t in enumerate(self.ctx)}
-        key_cols = [None if mt.get("ghost") else uid_to_idx.get(mt["uid"]) for mt in self.cache.meta] + pending
-        hook = self.make_hook(pending, key_cols)
-        S = len(self.cache)
-        with torch.no_grad():
-            out = self.m.forward(
-                ids, pos,
-                past_k=self.cache.K if S else None, past_v=self.cache.V if S else None,
-                past_visible=self.past_visible() if S else None,
-                key_visible=kvis, hook=hook, logits="last",
+        last = n_ctx - 1
+        recompute_slot = uid2slot.get(self.ctx[last]["uid"])
+        effective_meta = [mt for s, mt in enumerate(meta) if s != recompute_slot]
+        uid2slot_eff = {mt["uid"]: s for s, mt in enumerate(effective_meta) if not mt.get("ghost")}
+        evicted_uids = set(getattr(self, "evicted_tokens", {}) or {})
+        pending = [
+            i for i, t in enumerate(self.ctx)
+            if t["uid"] not in uid2slot_eff and t["uid"] not in evicted_uids
+        ]
+        cached_in_ctx = sum(1 for t in self.ctx if t["uid"] in uid2slot_eff)
+        evicted_in_ctx = [i for i, t in enumerate(self.ctx) if t["uid"] in evicted_uids and t["uid"] not in uid2slot_eff]
+        hits_delta = cached_in_ctx
+        misses_delta = len(pending)
+        return {
+            "context_length": n_ctx,
+            "pending": pending,
+            "hits_delta": hits_delta,
+            "misses_delta": misses_delta,
+            "recompute_slot": recompute_slot,
+            "recompute_uid": self.ctx[last]["uid"] if recompute_slot is not None else None,
+            "cache_len": len(meta),
+            "effective_cache_len": len(effective_meta),
+            "cache_window": getattr(self, "cache_window", None),
+            "evicted": [
+                {
+                    "index": i,
+                    "uid": self.ctx[i]["uid"],
+                    "id": self.ctx[i]["id"],
+                    "pos": self.eff_pos(i),
+                }
+                for i in evicted_in_ctx
+            ],
+            "tokens": [
+                {
+                    "index": i,
+                    "uid": self.ctx[i]["uid"],
+                    "id": self.ctx[i]["id"],
+                    "pos": self.eff_pos(i),
+                    "source": self.ctx[i].get("src"),
+                    "hidden": bool(self.ctx[i].get("hidden")),
+                }
+                for i in pending
+            ],
+        }
+
+    def pending_plan(self) -> dict:
+        """Public snapshot of the next pending plan without starting a generator."""
+        with self.lock:
+            return self._pending_plan_locked()
+
+    def start_pending(
+        self,
+        event_sink=_UNSET,
+        *,
+        step_addresses: bool = True,
+        pending_indices: list[int] | None = None,
+        hits_delta: int | None = None,
+        misses_delta: int | None = None,
+        step_metrics: bool = False,
+        step_probe=None,
+        value_edit=None,
+    ) -> PendingPass:
+        """Prepare one staged forward pass over pending tokens without mutating the Session.
+
+        The returned PendingPass holds one resumable continuation.  Cache append,
+        hit/miss counters and any recompute eviction commit only when the pass
+        completes; abort/invalidations leave session state untouched.  Passing
+        ``pending_indices`` restricts the pass to a subset (used by token-at-a-time
+        serial prefill) and lets the caller keep aggregate hit/miss counters exact.
+        """
+        sink = self.event_sink if event_sink is _UNSET else event_sink
+        with self.lock:
+            if not self.ctx:
+                raise ValueError("context is empty")
+            plan = self._pending_plan_locked()
+            meta = list(self.cache.meta)
+            recompute_slot = plan["recompute_slot"]
+            effective_meta = [mt for s, mt in enumerate(meta) if s != recompute_slot]
+            if pending_indices is None:
+                pending = list(plan["pending"])
+                hits_delta_val = plan["hits_delta"] if hits_delta is None else int(hits_delta)
+                misses_delta_val = plan["misses_delta"] if misses_delta is None else int(misses_delta)
+            else:
+                allowed = set(plan["pending"])
+                pending = sorted({int(i) for i in pending_indices})
+                if any(i < 0 or i >= len(self.ctx) or i not in allowed for i in pending):
+                    raise ValueError("pending_indices must select currently pending context tokens")
+                hits_delta_val = (plan["hits_delta"] if hits_delta is None else int(hits_delta))
+                misses_delta_val = (len(pending) if misses_delta is None else int(misses_delta))
+            if not pending:
+                raise ValueError("nothing pending to process")
+            n_ctx = len(self.ctx)
+            ids = torch.tensor([[self.ctx[i]["id"] for i in pending]])
+            pos = torch.tensor([self.eff_pos(i) for i in pending])
+            kvis = torch.tensor([not self.ctx[i]["hidden"] for i in pending])
+            uid_to_idx = {t["uid"]: i for i, t in enumerate(self.ctx)}
+            key_cols = [None if mt.get("ghost") else uid_to_idx.get(mt["uid"]) for mt in effective_meta] + pending
+            staged_capture = {"k": {}, "v": {}}
+            hook = self.make_hook(pending, key_cols, capture=staged_capture)
+            S = len(effective_meta)
+            if S:
+                past_vis = torch.tensor(
+                    [not mt.get("disabled") and mt["uid"] not in {t["uid"] for t in self.ctx if t["hidden"]} for mt in effective_meta],
+                    dtype=torch.bool,
+                )
+                past_pos = torch.tensor([float(mt.get("pos", 0.0)) for mt in effective_meta], dtype=torch.float32)
+                if recompute_slot is None:
+                    past_k = self.cache.K
+                    past_v = self.cache.V
+                else:
+                    past_k = [torch.cat([k[:, :recompute_slot], k[:, recompute_slot + 1:]], dim=1) for k in self.cache.K]
+                    past_v = [torch.cat([v[:, :recompute_slot], v[:, recompute_slot + 1:]], dim=1) for v in self.cache.V]
+            else:
+                past_k = past_v = past_vis = None
+                past_pos = None
+            # Always carry real token UIDs, run/branch/revision metadata so stepped
+            # control boundaries (even without a trace sink) have stable token identity.
+            event_ctx = self._event_context(
+                [self.ctx[i]["uid"] for i in pending],
+                phase="prefill" if S == 0 else "decode",
             )
-        metas = [{"uid": self.ctx[i]["uid"], "id": self.ctx[i]["id"], "pos": self.eff_pos(i)} for i in pending]
-        self.cache.append(out.new_k, out.new_v, metas)
-        return out.logits[0], len(pending)
+            metas = [
+                {
+                    "uid": self.ctx[i]["uid"], "id": self.ctx[i]["id"], "pos": self.eff_pos(i),
+                    "source_uid": int(self.ctx[i]["uid"]), "origin": "computed",
+                    "write_revision": int(self.revision), "write_compute_revision": int(self.compute_revision),
+                    "write_model_version": int(getattr(self.m, "version", 0)),
+                }
+                for i in pending
+            ]
+            gen = self.m._forward_sequence(
+                ids, pos,
+                past_k=past_k, past_v=past_v,
+                past_visible=past_vis,
+                past_positions=past_pos,
+                key_visible=kvis, hook=hook, logits="last",
+                event_sink=sink, event_ctx=event_ctx,
+                step_addresses=step_addresses,
+                step_metrics=step_metrics,
+                step_probe=step_probe,
+                value_edit=value_edit,
+            )
+            cont = ForwardContinuation(gen, meta={"mode": "pending", "n_pending": len(pending)})
+            pending_pass = PendingPass(
+                self, cont,
+                revision=self.revision,
+                compute_revision=self.compute_revision,
+                cache=self.cache,
+                cache_version=self.cache.version,
+                cache_len=len(self.cache.meta),
+                cache_hits=self.cache.hits,
+                cache_misses=self.cache.misses,
+                recompute_slot=recompute_slot,
+                pending=pending,
+                metas=metas,
+                hits_delta=hits_delta_val,
+                misses_delta=misses_delta_val,
+            )
+            pending_pass._hook = hook
+            pending_pass._staged_capture = staged_capture
+            pending_pass._past_k = past_k
+            pending_pass._past_v = past_v
+            pending_pass._past_visible = past_vis
+            pending_pass._ids = ids
+            pending_pass._pos = pos
+            pending_pass._key_visible = kvis
+            return pending_pass
+
+    def process_pending(self, event_sink=_UNSET):
+        """Run the not-yet-cached context tokens through the model, attending to the cache."""
+        pending_pass = self.start_pending(event_sink=event_sink, step_addresses=False)
+        out = pending_pass.run()
+        return out.logits[0], pending_pass.n_pending
 
     def peek(self):
         with self.lock:
@@ -581,6 +1168,12 @@ class Session:
 
     def generate(self, n: int):
         """Yields one record per generated token."""
+        if getattr(self.m, "arch_mode", "decoder") in ("encoder", "encoder_decoder"):
+            raise ValueError(
+                "legacy causal Session.generate is disabled for encoder/encoder-decoder models; "
+                "encoder-only is bidirectional with no causal generation, and encoder-decoder generation "
+                "requires source memory through the /api/cross/generate workbench endpoint"
+            )
         self.stop_flag = False
         stop_ids = set() if self.sampler.cfg.get("ignore_eos") else {self.tok.eos_id, 0}
         stop_strings = [s for s in self.sampler.cfg.get("stop_strings", []) if s]
@@ -590,6 +1183,13 @@ class Session:
                 yield {"type": "done", "reason": "stopped"}
                 return
             with self.lock:
+                validate_positions = getattr(self.m, "validate_positions_for_context", None)
+                if callable(validate_positions):
+                    try:
+                        validate_positions(self.ctx, int(getattr(self, "pos_offset", 0) or 0))
+                    except ValueError as exc:
+                        yield {"type": "done", "reason": "context_limit", "error": str(exc)}
+                        return
                 t0 = time.perf_counter()
                 logits, processed = self.process_pending()
                 t1 = time.perf_counter()
@@ -598,10 +1198,12 @@ class Session:
                 t2 = time.perf_counter()
                 tok = self.new_tok(tid, "gen")
                 self.ctx.append(tok)  # pending token: not cached yet, so no cache reconciliation
+                self.revision += 1
                 self.trace_dirty = True
                 self._sync_branch()
                 rec.update(
                     type="token", index=len(self.ctx) - 1, uid=tok["uid"], processed=processed,
+                    revision=self.revision,
                     ms_forward=(t1 - t0) * 1000, ms_sample=(t2 - t1) * 1000, cache_slots=len(self.cache),
                 )
                 self.last_step = rec
@@ -617,7 +1219,8 @@ class Session:
         yield {"type": "done", "reason": "length"}
 
     # ----------------------------------------------------------------- trace
-    def ensure_trace(self) -> Trace | None:
+    def ensure_trace(self, event_sink=_UNSET) -> Trace | None:
+        sink = self.event_sink if event_sink is _UNSET else event_sink
         with self.lock:
             if not self.ctx:
                 self.trace = None
@@ -630,9 +1233,15 @@ class Session:
             ids = torch.tensor([[t["id"] for t in self.ctx]])
             pos = torch.tensor([self.eff_pos(i) for i in range(T)])
             kvis = torch.tensor([not t["hidden"] for t in self.ctx])
+            event_ctx = None
+            if sink is not None:
+                event_ctx = self._event_context([t["uid"] for t in self.ctx], phase="trace")
             t0 = time.perf_counter()
             with torch.no_grad():
-                out = self.m.forward(ids, pos, key_visible=kvis, hook=hook, logits="all")
+                out = self.m.forward(
+                    ids, pos, key_visible=kvis, hook=hook, logits="all",
+                    event_sink=sink, event_ctx=event_ctx,
+                )
                 logp = torch.log_softmax(out.logits[0], -1)
                 p = logp.exp()
                 ent = -(p * logp).nan_to_num().sum(-1) / math.log(2)
@@ -641,6 +1250,7 @@ class Session:
                 ranks = [None] + [int((logp[i - 1] > logp[i - 1, ids[0, i]]).sum()) for i in range(1, T)]
             ms = (time.perf_counter() - t0) * 1000
             order = self.m.order()
+            plan = self._public_plan(self.m.graph_plan())
 
             def stack(name):
                 if not order:
@@ -649,6 +1259,7 @@ class Session:
 
             self.trace = Trace(
                 ctx=[dict(t) for t in self.ctx], ids=ids[0].tolist(), pos=pos.tolist(), order=order,
+                plan=plan,
                 embed=cap["embed"][-1], resid_pre=stack("resid_pre"), resid_mid=stack("resid_mid"),
                 resid_post=stack("resid_post"), attn_out=stack("attn_out"), mlp_out=stack("mlp_out"),
                 q=stack("q"), k=stack("k"), v=stack("v"), z=stack("z"), act=stack("act"),
@@ -671,22 +1282,30 @@ class Session:
                     pass
             tr = self.trace if not self.trace_dirty else None
             cached = {mt["uid"]: mt for mt in self.cache.meta if not mt.get("ghost")}
-            toks = []
+            tokens = []
+            evicted_uids = set(getattr(self, "evicted_tokens", {}) or {})
+            cache_slot_by_uid = {mt["uid"]: s for s, mt in enumerate(self.cache.meta) if not mt.get("ghost")}
             for i, t in enumerate(self.ctx):
                 d = {
                     "i": i, "uid": t["uid"], "id": t["id"], "text": self.tok.text(t["id"]), "piece": self.tok.piece(t["id"]),
                     "pos": self.eff_pos(i), "custom_pos": t["pos"] is not None, "hidden": t["hidden"], "src": t["src"],
                     "cached": t["uid"] in cached, "stale": bool(cached.get(t["uid"], {}).get("stale")),
+                    "evicted": bool(t["uid"] in evicted_uids and t["uid"] not in cached),
+                    "cache_slot": cache_slot_by_uid.get(t["uid"]),
                 }
                 if tr is not None and i < len(tr.ids):
                     d["surprisal"] = tr.surprisal[i]
                     d["rank"] = tr.ranks[i]
                     d["entropy"] = tr.entropy[i]
                     d["pred"] = {"id": tr.top_ids[i][0], "text": self.tok.text(tr.top_ids[i][0]), "p": tr.top_p[i][0]}
-                toks.append(d)
+                tokens.append(d)
             meta = self.cache.meta
             return {
-                "tokens": toks,
+                "revision": self.revision,
+                "run_id": self.run_id,
+                "model_revision": int(getattr(self, "model_revision", 0)),
+                "model_id": getattr(self, "model_id", None),
+                "tokens": tokens,
                 "text": self.tok.decode([t["id"] for t in self.ctx]),
                 "traced": tr is not None,
                 "cache": {
@@ -694,6 +1313,14 @@ class Session:
                     "stale": sum(1 for m in meta if m.get("stale")), "disabled": sum(1 for m in meta if m.get("disabled")),
                     "edited": sum(1 for m in meta if m.get("edited")), "bytes": self.cache.nbytes(),
                     "hits": self.cache.hits, "misses": self.cache.misses, "policy": self.policy,
+                    "window": getattr(self, "cache_window", None),
+                    "evicted": len(getattr(self, "evicted_tokens", {}) or {}),
+                    "ring_slots": [
+                        {"slot": s, "uid": mt.get("uid"), "pos": mt.get("pos"),
+                         "ring_slot": (int(float(mt.get("pos", 0.0))) % int(self.cache_window))
+                         if getattr(self, "cache_window", None) else None}
+                        for s, mt in enumerate(meta)
+                    ],
                 },
                 "interventions": self.interventions,
                 "vectors": [{"name": k, **{kk: vv for kk, vv in v.items() if kk != "vec"}} for k, v in self.vectors.items()],

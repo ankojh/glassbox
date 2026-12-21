@@ -5,6 +5,7 @@ import { useLab, Token, Intervention, layerName } from "../store";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { Seg, Skeleton, Switch } from "../components/ui";
 import { Info } from "../components/Info";
+import { TextSandboxPanel } from "../text/TextSandboxPanel";
 
 export function tokDisplay(t: string) {
   return t.replace(/\n/g, "↵") || "∅";
@@ -197,6 +198,11 @@ function TokenStrip() {
 function GenerateControls() {
   const generating = useLab((s) => s.generating);
   const state = useLab((s) => s.state)!;
+  const info = useLab((s) => s.info);
+  const cross = !!info?.arch?.cross?.enabled;
+  const crossMode = info?.arch?.cross?.arch_mode;
+  const stateSpace = !!info?.arch?.state?.enabled;
+  const stateMode = info?.arch?.state?.arch_mode;
   const act = useLab((s) => s.act);
   const [n, setN] = useState(40);
   const [reply, setReply] = useState("");
@@ -208,6 +214,36 @@ function GenerateControls() {
   };
 
   const endsWithAssistant = state.text.trimEnd().endsWith("<|im_end|>");
+  if (stateSpace) {
+    return (
+      <div className="side-section" data-testid="context-generate-disabled">
+        <div className="row">
+          <button type="button" className="btn primary" disabled data-testid="context-generate-btn-disabled">Generate</button>
+          <button type="button" className="btn" disabled data-testid="context-step-btn-disabled">Step</button>
+          <span className="pill warn">{stateMode === "hybrid" ? "hybrid state-space: use workbench" : "pure SSM: use workbench"}</span>
+        </div>
+        <p className="faint small" style={{ marginTop: 6 }}>
+          Legacy causal generation is disabled for selective state-space models. Use the recurrent state-space workbench (Builder, Overview, Surgery or Debug) to inspect recurrence, edit decay/state, step operations, compute gradients and replay deterministically.
+        </p>
+      </div>
+    );
+  }
+  if (cross) {
+    return (
+      <div className="side-section" data-testid="context-generate-disabled">
+        <div className="row">
+          <button type="button" className="btn primary" disabled data-testid="context-generate-btn-disabled">Generate</button>
+          <button type="button" className="btn" disabled data-testid="context-step-btn-disabled">Step</button>
+          <span className="pill warn">{crossMode === "encoder" ? "encoder-only: causal generation disabled" : "encoder-decoder: use workbench"}</span>
+        </div>
+        <p className="faint small" style={{ marginTop: 6 }}>
+          {crossMode === "encoder"
+            ? "This model is a bidirectional encoder with a masked-token head. Causal decoding, sampling and legacy generation are unsupported."
+            : "This encoder-decoder requires a source sequence; step/generate manually in the Encoders & cross-attention workbench (Builder, Overview, Surgery or Debug)."}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="side-section">
       <div className="row">
@@ -405,6 +441,10 @@ export function ContextPanel({ onCollapse }: { onCollapse?: () => void }) {
         </h4>
         <TokenStrip />
       </div>
+      <details className="side-section tx-side-details" open>
+        <summary>Text tracks &amp; sandbox · raw → bytes → merges → IDs → decoded</summary>
+        <TextSandboxPanel compact />
+      </details>
       <GenerateControls />
       <SelectedToken />
       <ActiveEdits />

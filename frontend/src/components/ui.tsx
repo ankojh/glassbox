@@ -76,11 +76,11 @@ export function Explain({ title, children, open }: { title: string; children: Re
 }
 
 export function Slider({
-  label, value, min, max, step = 0.01, onChange, onCommit, format, log, info, compact,
+  label, value, min, max, step = 0.01, onChange, onCommit, format, log, info, compact, disabled = false,
 }: {
   label: React.ReactNode; value: number; min: number; max: number; step?: number;
   onChange?: (v: number) => void; onCommit?: (v: number) => void; format?: (v: number) => string; log?: boolean;
-  info?: string; compact?: boolean;
+  info?: string; compact?: boolean; disabled?: boolean;
 }) {
   const [v, setV] = useState(value);
   const latest = useRef(value);
@@ -103,8 +103,10 @@ export function Slider({
       <div className={compact ? "slider compact" : "slider"}>
         <input
           type="range" aria-label={typeof label === "string" ? label : undefined}
+          disabled={disabled}
           min={toPos(min)} max={toPos(max)} step={log ? 0.01 : step} value={toPos(v)}
           onChange={(e) => {
+            if (disabled) return;
             const x = fromPos(parseFloat(e.target.value));
             const r = log ? parseFloat(x.toPrecision(3)) : x;
             latest.current = r;
@@ -118,8 +120,10 @@ export function Slider({
         {!compact && (
           <input
             className="input num" type="number" step={step} value={v}
+            disabled={disabled}
             aria-label={typeof label === "string" ? `${label} value` : undefined}
             onChange={(e) => {
+              if (disabled) return;
               const x = parseFloat(e.target.value);
               latest.current = x;
               setV(x);

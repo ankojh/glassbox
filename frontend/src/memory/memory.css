@@ -1,0 +1,34 @@
+/* Ticket 27 cache & parameter storage workbench */
+.mem-workbench { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.mem-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.mem-head h3 { margin: 0 0 2px; font-size: 15px; }
+.mem-head-actions { gap: 6px; flex-wrap: wrap; align-items: center; }
+.mem-banner { gap: 6px; flex-wrap: wrap; align-items: center; }
+.mem-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.mem-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; align-items: start; }
+.mem-control-group { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mem-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+.mem-inline { gap: 5px; flex-wrap: wrap; align-items: center; }
+.mem-select { padding: 3px 5px; height: 26px; width: auto; max-width: 190px; }
+.mem-select-wide { max-width: 260px; }
+.mem-num { width: 62px; padding: 3px 5px; height: 26px; }
+.mem-breakdown { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.mem-occ { display: flex; flex-direction: column; gap: 3px; line-height: 1.45; overflow-wrap: anywhere; }
+.mem-reconcile { padding-top: 2px; }
+.mem-highlight { padding: 5px 7px; border: 1px dashed var(--border); border-radius: 6px; line-height: 1.45; overflow-wrap: anywhere; }
+.mem-view-wrap { min-width: 0; }
+.mem-lower-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 10px; align-items: start; }
+@media (max-width: 1050px) { .mem-lower-grid { grid-template-columns: minmax(0, 1fr); } }
+.mem-panel { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mem-panel-wide { grid-column: 1 / -1; }
+.mem-panel-title { font-size: 13px; font-weight: 600; }
+.mem-wrap { overflow-wrap: anywhere; line-height: 1.5; }
+.mem-hole-table { max-height: 190px; overflow: auto; }
+.mem-details { border-top: 1px dashed var(--border); padding-top: 4px; font-size: 12px; }
+.mem-details summary { cursor: pointer; }
+.mem-notice { padding: 4px 6px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius: 5px; background: var(--accent-soft); }
+.mem-hud { display: flex; gap: 4px; flex-wrap: wrap; }
+.mem-legend .swatch { border-radius: 2px; }
+.mem-hole-swatch { background: transparent; border: 1.5px dashed var(--muted, #64748b); }
+.mem-overlay-hint { position: absolute; left: 8px; bottom: 34px; z-index: 5; pointer-events: none; font-family: var(--mono); font-size: 10.5px; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--surface, #fff) 82%, transparent); border: 1px solid var(--border); color: var(--text-2, inherit); }
+.mem-explain { line-height: 1.5; border-top: 1px dashed var(--border); padding-top: 6px; }

@@ -7,6 +7,7 @@ import { Heatmap } from "../components/Heatmap";
 import { ProbBars, TokenHeat } from "../components/charts";
 import { fmt, vis } from "../lib/color";
 import { LayerPicker } from "./Attention";
+import { MlpWorkbench } from "../mlp/MlpWorkbench";
 
 function SwiGLUDiagram() {
   const box = (x: number, y: number, w: number, t: string, s?: string) => (
@@ -121,6 +122,7 @@ export function Mlp() {
           <p>The gate multiplies rather than adds, so a neuron can switch a feature off entirely. Try "activation function" in Surgery to replace SiLU with ReLU or identity.</p>
         </Explain>
       </Card>
+      <MlpWorkbench mode="v1" />
     </>
   );
 }

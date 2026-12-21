@@ -1,5 +1,5 @@
-import { lazy, Suspense, useState } from "react";
-import { decode } from "../api";
+import { lazy, Suspense, useMemo, useState } from "react";
+import { api, decode } from "../api";
 import { useApi, useLab, layerName, layerOf, useRun } from "../store";
 import { Card, Check, Empty, Explain, Field, Loading, Seg, Skeleton, Slider, TabHead, ErrorBox } from "../components/ui";
 import { Info } from "../components/Info";
@@ -8,6 +8,8 @@ import { LineChart } from "../components/charts";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { TokenPicker } from "../panels/ContextPanel";
 import { LayerPicker } from "./Attention";
+import { NormWorkbench } from "../norm/NormWorkbench";
+import { ReadoutWorkbench } from "../readout/ReadoutWorkbench";
 
 const Trajectory3D = lazy(() => import("../three/Trajectory3D"));
 
@@ -134,22 +136,34 @@ function DLA() {
 
 function Trajectory() {
   const { selPos, select, theme } = useLab();
+  const state = useLab((s) => s.state);
   const [norm, setNorm] = useState(true);
   const [skip, setSkip] = useState(true);
   const { data, loading } = useApi<any>("/pca", { normalize: norm, skip_first: skip });
-  const arr = decode(data?.coords);
+  const arr = useMemo(() => decode(data?.coords), [data]);
   return (
     <Card title="Token journeys in 3D" info="pca" hint="each token's residual vector after every layer, projected to 3D"
       actions={<><Check label="unit length" checked={norm} onChange={setNorm} /><Check label="ignore first token" checked={skip} onChange={setSkip} /></>}>
-      <div className="three-wrap" style={{ height: 460 }}>
-        {arr ? (
-          <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
-            <Trajectory3D coords={arr.data} L={arr.shape[0]} T={arr.shape[1]} tokens={data.tokens} sel={selPos} onPick={(t) => select({ selPos: t })} theme={theme} />
-          </Suspense>
-        ) : <div style={{ padding: 20 }}><Loading on={loading} kind="three" /></div>}
-        <div className="overlay">dots go light → dark from embedding to last layer · selected token in orange</div>
-        {data && <div className="hud">explained variance {data.explained.map((v: number) => pct(v, 0)).join(" / ")}</div>}
-      </div>
+      {arr ? (
+        <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
+          <Trajectory3D
+            coords={arr.data}
+            L={arr.shape[0]}
+            T={arr.shape[1]}
+            tokens={data.tokens}
+            sel={selPos}
+            onPick={(t) => select({ selPos: t })}
+            onClearSelection={() => select({ selPos: null })}
+            theme={theme}
+            scope={data.scope}
+            currentRevision={state?.revision}
+            tokenUids={data.token_uids ?? state?.tokens.map((t) => t.uid)}
+            labels={data.labels}
+            hud={data ? `explained variance ${data.explained.map((v: number) => pct(v, 0)).join(" / ")}` : undefined}
+            height={340}
+          />
+        </Suspense>
+      ) : <div style={{ padding: 20 }}><Loading on={loading} kind="three" /></div>}
       <p className="faint">Tokens start spread out by identity and often converge as layers mix in context. The first token is excluded by default because its huge vector would dominate the projection.</p>
     </Card>
   );
@@ -200,7 +214,7 @@ function Steering() {
                   {state!.vectors.map((v) => (
                     <tr key={v.name} className={`click ${vname === v.name ? "sel" : ""}`} onClick={() => setVec(v.name)}>
                       <td className="mono">{v.name}</td><td className="small">{v.source}{v.layer !== undefined ? ` @L${v.layer}` : ""}</td><td className="num" style={{ textAlign: "right" }}>{fmt(v.norm, 1)}</td>
-                      <td><button className="btn ghost sm" aria-label="Delete vector" onClick={(e) => { e.stopPropagation(); fetch(`/api/vectors/${encodeURIComponent(v.name)}`, { method: "DELETE" }).then((r) => r.json()).then((s) => useLab.getState().setState(s)); }}>✕</button></td>
+                      <td><button className="btn ghost sm" aria-label="Delete vector" onClick={(e) => { e.stopPropagation(); api.del(`/vectors/${encodeURIComponent(v.name)}`).then((s: any) => useLab.getState().setState(s)); }}>✕</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -252,6 +266,8 @@ export function Residual() {
           </Explain>
         </div>
       </div>
+      <NormWorkbench mode="v1" />
+      <ReadoutWorkbench mode="v1" />
       <Steering />
       <Trajectory />
     </>

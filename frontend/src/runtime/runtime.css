@@ -1,0 +1,152 @@
+.rt-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rt-bind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.rt-banner {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  line-height: 1.45;
+}
+
+.rt-banner.warn {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.rt-banner.ok {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.rt-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  min-width: 0;
+}
+
+.rt-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.rt-controls .field {
+  margin: 0;
+}
+
+.rt-grid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 900px) {
+  .rt-grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.rt-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.rt-kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.rt-banners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.rt-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 300px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.rt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.rt-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.rt-bar-track {
+  position: relative;
+  min-width: 110px;
+  height: 14px;
+  background: var(--surface-2);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.rt-bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--accent);
+  opacity: 0.35;
+}
+
+.rt-bar-label {
+  position: relative;
+  padding-left: 4px;
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.rt-mono {
+  font-family: var(--mono);
+  font-size: 11px;
+  word-break: break-word;
+}
+
+.rt-row-sel {
+  background: var(--accent-soft);
+}
+
+.rt-workbench details summary {
+  cursor: pointer;
+}
