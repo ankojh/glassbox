@@ -4,7 +4,7 @@ import { tokenCaption } from "../narratorScript";
 import { KeyRow, useJourney } from "./data";
 
 /** Tokens made only of spaces or invisible characters would otherwise look like an empty box. */
-function visible(text: string) {
+export function visible(text: string) {
   if (/^ +$/.test(text)) return text.length > 4 ? `· ×${text.length}` : "·".repeat(text.length);
   const v = vis(text);
   return /^[\p{C}\p{Z}]*$/u.test(v)

@@ -8,12 +8,6 @@
 .jr-pickers { font-size: 13px; color: var(--text-2); justify-self: start; }
 .jr-pickers select { max-width: 220px; }
 
-/* parts on the page */
-.jr-part { margin: 18px 0 0 44px; display: grid; gap: 2px; scroll-margin-top: 12px; }
-.jr-part small { color: var(--accent); font-weight: 600; }
-.jr-part h2 { font-size: 19px; }
-.jr-part p { color: var(--text-2); font-size: 14px; }
-.jr-jump { display: flex; flex-wrap: wrap; gap: 6px; }
 .flow-station { scroll-margin-top: 12px; }
 .jr-stalebar { position: sticky; top: 8px; z-index: 15; background: var(--warn-soft); color: var(--text); border: 1px solid var(--warn); border-radius: var(--radius-sm); padding: 8px 12px; }
 
@@ -155,7 +149,6 @@
   .jr-outline { display: none; }
 }
 @media (max-width: 600px) {
-  .jr-part { margin-left: 0; }
   .jr-stage { padding: 14px; }
   .jr-pair, .jr-lookup { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .jr-flowline, .jr-dials { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -101,7 +101,7 @@ export function StepBody({ step, detailed }: { step: Step; detailed: boolean }) 
   );
 }
 
-function QuizBox({ quiz }: { quiz: Quiz }) {
+export function QuizBox({ quiz }: { quiz: Quiz }) {
   const [pick, setPick] = useState<number | null>(null);
   const chosen = pick === null ? null : quiz.options[pick];
   return (
@@ -220,15 +220,5 @@ export function StepStation({ id, stale, detailed, children }: { id: string; sta
         {children}
       </div>
     </section>
-  );
-}
-
-export function PartHead({ n }: { n: number }) {
-  return (
-    <header className="jr-part" id={`flow-part-${n + 1}`}>
-      <small>Part {n + 1} of {PARTS.length}</small>
-      <h2>{PARTS[n].title}</h2>
-      <p>{PARTS[n].sub}</p>
-    </header>
   );
 }

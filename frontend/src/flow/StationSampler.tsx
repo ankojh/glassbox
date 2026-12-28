@@ -29,7 +29,6 @@ type Station7Props = {
   onRerun: () => void;
   rerunning: boolean;
   busy: boolean;
-  stationRef?: React.Ref<HTMLElement>;
 };
 
 export function StationSampler({
@@ -46,7 +45,6 @@ export function StationSampler({
   onRerun,
   rerunning,
   busy,
-  stationRef,
 }: Station7Props) {
   const { setTab, state, flowDetailed } = useLab();
   const [openEdit, setOpenEdit] = useState(false);
@@ -93,7 +91,7 @@ export function StationSampler({
       : `temperature ${localCfg.temperature.toFixed(2).replace(/\.?0+$/, "") || "0"} · top-k ${localCfg.top_k === 0 ? "off" : localCfg.top_k} · top-p ${localCfg.top_p.toFixed(2)}`;
 
   return (
-    <section ref={stationRef} className={stCls} data-station="7" id="flow-step-dice">
+    <section className={stCls} data-station="7" id="flow-step-dice">
       <span className="flow-num">{numberOf("dice")}</span>
       <div className="card">
         <div className="card-head">
@@ -362,7 +360,6 @@ type Station8Props = {
   onNext: () => void;
   onPlay: () => void;
   onStop: () => void;
-  stationRef?: React.Ref<HTMLElement>;
 };
 
 export function StationResult({
@@ -378,7 +375,6 @@ export function StationResult({
   controlsDisabled = false,
   onPlay,
   onStop,
-  stationRef,
 }: Station8Props) {
   const { state, setTab, flowDetailed } = useLab();
 
@@ -405,7 +401,7 @@ export function StationResult({
   const openCache = () => setTab("cache");
 
   return (
-    <section ref={stationRef} className={stCls} data-station="8" id="flow-step-append">
+    <section className={stCls} data-station="8" id="flow-step-append">
       <span className="flow-num">{numberOf("append")}</span>
       <div className="card">
         <div className="card-head">

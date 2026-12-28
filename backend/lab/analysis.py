@@ -111,6 +111,21 @@ class Analysis:
                 "attends": attends,
             })
 
+        # At a glance, for every layer: the most attention any single head gives each token (and which
+        # head that is), and how many neurons clearly respond. Same definitions as flow_inside.
+        looks = None
+        if tr.order:
+            strongest, by_head = tr.pattern[:len(tr.order), :, pos].float().max(1)
+            acts = getattr(tr, "act", None)
+            busy = [None] * len(tr.order)
+            width = None
+            if acts is not None and acts.numel():
+                a = acts[:len(tr.order), pos].float().abs()
+                busy = (a >= 0.05 * a.max(-1, keepdim=True).values).sum(-1).tolist()
+                width = int(a.shape[-1])
+            looks = {"w": enc(strongest, "f32"), "head": by_head.tolist(), "heads": int(tr.pattern.shape[1]),
+                     "busy": busy, "width": width}
+
         # KV-cached next-token logits and sampler preview (matches peek() without consuming RNG).
         # When safe (truncate policy, empty clean cache, matching fresh trace), seed the KV cache
         # directly from the trace's post-hook K/V instead of running a second full forward pass.
@@ -182,6 +197,7 @@ class Analysis:
             "tokens": tokens,
             "embeddings": {"strips": enc(strips, "f32"), "norms": emb_norms},
             "layers": layers,
+            "looks": looks,
             "logits": {
                 "ids": logit_ids,
                 "values": lv.tolist(),

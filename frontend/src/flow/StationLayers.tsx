@@ -24,7 +24,6 @@ type Props = {
   onUndo: (changeId: string) => void;
   runMuted: <T>(fn: () => Promise<T>) => Promise<T>;
   withEditLock: (fn: () => Promise<void>) => Promise<void>;
-  stationRef?: React.Ref<HTMLElement>;
 };
 
 export function StationLayers({
@@ -39,7 +38,6 @@ export function StationLayers({
   onUndo,
   runMuted,
   withEditLock,
-  stationRef,
 }: Props) {
   const { state, info, flowState, setFlowState, flowDetailed } = useLab();
   const [steerOpen, setSteerOpen] = useState(false);
@@ -247,7 +245,7 @@ export function StationLayers({
 
   return (
     <section
-      ref={stationRef}
+
       className={stCls}
       data-station="5"
       id="flow-step-repeat"

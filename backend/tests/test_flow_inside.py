@@ -163,3 +163,22 @@ def test_reading_details_changes_nothing(client):
     for path in ("/api/flow/inside", "/api/flow/token?i=0"):
         client.get(path)
     assert client.get("/api/state").json()["revision"] == before
+
+
+def test_looks_summarises_every_layer(client):
+    """The glass view's per-layer glance agrees with opening that layer and trying every head."""
+    import base64
+    import struct
+
+    prompt(client, "Write one short sentence about the ocean.")
+    f = get(client, "/api/flow")
+    looks, T, L = f["looks"], len(f["tokens"]), len(f["layers"]) - 1
+    assert looks["w"]["shape"] == [L, T] and len(looks["head"]) == len(looks["busy"]) == L
+    flat = struct.unpack(f"<{L * T}f", base64.b64decode(looks["w"]["b64"]))
+    for slot in (0, 13, L - 1):
+        views = [get(client, "/api/flow/inside", slot=slot, head=h) for h in range(looks["heads"])]
+        for i in range(T):
+            shares = [v["query"]["keys"][i]["w"] for v in views]
+            assert flat[slot * T + i] == pytest.approx(max(shares), abs=1e-5)
+            assert shares[looks["head"][slot][i]] == pytest.approx(max(shares), abs=1e-5)
+        assert looks["busy"][slot] == views[0]["mlp"]["busy"] and looks["width"] == views[0]["mlp"]["width"]

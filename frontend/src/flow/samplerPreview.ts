@@ -46,6 +46,8 @@ export type FlowData = {
   tokens: FlowToken[];
   embeddings: { strips: Enc; norms: number[] };
   layers: FlowLayer[];
+  /** Per layer: the most attention any one head gives each token, which head, and how many neurons respond. */
+  looks?: { w: Enc; head: number[][]; heads: number; busy: (number | null)[]; width: number | null } | null;
   logits: {
     ids: number[];
     values: number[];

@@ -4,7 +4,7 @@ import { generate } from "../gen";
 import { FlowChange, useLab } from "../store";
 import { Info } from "../components/Info";
 import { Narrator } from "../components/Narrator";
-import { Check, Empty, ErrorBox, Loading, Seg, Skeleton, Slider } from "../components/ui";
+import { Check, Empty, ErrorBox, Loading, Skeleton, Slider } from "../components/ui";
 import { css, fmt, pct, vis } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
 import { TokenPicker } from "../panels/ContextPanel";
@@ -18,10 +18,13 @@ import {
   summarizeShift,
 } from "../flow/samplerPreview";
 import { JourneyProvider, parseTurns, useJourneyData } from "../flow/journey/data";
-import { PARTS, Step, numberOf, stepById } from "../flow/journey/steps";
-import { PartHead, StepIntro, StepMaths, StepStation, TutorialPicker, TutorialPlayer, useTutorial } from "../flow/journey/Tutorials";
+import { STEPS, Step, numberOf, stepById } from "../flow/journey/steps";
+import { StepIntro, StepMaths, StepStation, TutorialPicker, TutorialPlayer, useTutorial } from "../flow/journey/Tutorials";
 import { TurnsVisual } from "../flow/journey/visuals";
 import "../flow/journey/journey.css";
+import { Closer, useCloser } from "../flow/glass/Closer";
+import { Glass, GlassHandle } from "../flow/glass/Glass";
+import { kindOf, momentForStep } from "../flow/glass/moments";
 import { StationLayers } from "../flow/StationLayers";
 import { StationResult, StationSampler } from "../flow/StationSampler";
 import { StateWorkbench } from "../state/StateWorkbench";
@@ -140,8 +143,11 @@ export function Flow() {
   const playRunRef = useRef<{ id: number; abort: AbortController } | null>(null);
   const playSeqRef = useRef(0);
   const tutorial = useTutorial();
+  const glass = useRef<GlassHandle>(null);
+  const [at, setAt] = useState(0);
+  const closer = useCloser();
+  const [toursShown, setToursShown] = useState(false);
   const [samplerOpenSignal, setSamplerOpenSignal] = useState(0);
-  const stationRefs = useRef<Record<number, HTMLElement | null>>({});
   // Edit lock to prevent overlapping intervention/context writes
   const editBusyRef = useRef(false);
   const seqRef = useRef(0);
@@ -349,14 +355,43 @@ export function Flow() {
 
   const journey = useJourneyData(flow, preview, localSampler, staleFrom !== null);
 
+  // ---------------------------------------------------------------- the glass and what is behind it
+  const layerCount = flow && !flow.empty ? flow.layers.length - 1 : 0;
+  const { selLayerNum } = flowState;
+  /** The glass came to rest: the details below follow it. */
+  const handleSettle = (k: number) => {
+    setAt(k);
+    if (kindOf(k, layerCount) !== "layer" || !journey) return;
+    journey.setSlot(k - 3);
+    setFlowState({ selLayerNum: flow!.layers[k - 2].layer });
+  };
+  /** A layer picked inside a step moves the glass as well, so both always show the same layer. */
+  const showLayer = (slot: number) => {
+    if (kindOf(at, layerCount) === "layer") glass.current?.go(slot + 3);
+    journey?.setSlot(slot);
+  };
+  useEffect(() => {
+    if (selLayerNum === null || kindOf(at, layerCount) !== "layer") return;
+    const k = (flow?.layers.findIndex((l) => l.layer === selLayerNum) ?? -1) + 2;
+    if (k > 2 && k !== at) glass.current?.go(k);
+    // Only a new choice of layer moves the glass; the glass moving is handled above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selLayerNum]);
+
   /** Leave the tutorial and open the controls that go with one of its steps. */
   const showControls = (step: Step) => {
-    const at = step.station ?? ({ map: 5, heads: 5, filter: 7 } as Record<string, number>)[step.id];
+    const station = step.station ?? ({ map: 5, heads: 5, filter: 7 } as Record<string, number>)[step.id];
+    const id = STEPS.find((s) => s.station === station)?.id ?? step.id;
     tutorial.close();
-    if (at === 7) setSamplerOpenSignal((n) => n + 1);
-    else if (at !== 2 && at !== 5) setOpenEdit((p) => ({ ...p, [at]: true }));
+    setToursShown(false);
+    setAt(momentForStep(id, at, layerCount));
+    closer.setShown(true);
+    closer.setWhole(false);
+    closer.setOpen({ ...closer.open, [id]: true });
+    if (station === 7) setSamplerOpenSignal((n) => n + 1);
+    else if (station !== 2 && station !== 5) setOpenEdit((p) => ({ ...p, [station]: true }));
     window.setTimeout(() => {
-      stationRefs.current[at]?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
+      document.querySelector(`[data-step-row="${id}"]`)?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
     }, 0);
   };
 
@@ -472,6 +507,25 @@ export function Flow() {
       });
     });
   };
+
+  const lastUser = state?.compose.messages.map((m) => m.role).lastIndexOf("user") ?? -1;
+  const promptText = state?.compose.mode === "raw" ? state.compose.raw : state?.compose.messages[lastUser]?.content ?? "";
+  /** Text typed on the glass replaces the last message and is run straight away. */
+  const writePrompt = (text: string) => withEditLock(async () => {
+    const compose = useLab.getState().state?.compose;
+    if (!compose) return;
+    const messages = lastUser >= 0
+      ? compose.messages.map((m, i) => (i === lastUser ? { ...m, content: text } : m))
+      : [...compose.messages, { role: "user", content: text }];
+    try {
+      await runMuted(() => useLab.getState().act("/compose", compose.mode === "raw" ? { ...compose, raw: text } : { ...compose, messages }));
+      // Edits to single tokens belonged to the old text. The results stay marked as old until the new ones are here.
+      setFlowState((prev) => ({ before: null, staleFrom: 2, changes: Object.fromEntries(Object.entries(prev.changes).filter(([k]) => Number(k) > 3)) }));
+      if (await fetchFlow({ keepChanges: true })) setFlowState({ staleFrom: null });
+    } catch (e: any) {
+      setError(`Your text could not be used: ${String(e.message || e)}`);
+    }
+  });
 
   // Station 2 action
   const toggleChatTemplate = (useChat: boolean) => {
@@ -814,60 +868,19 @@ export function Flow() {
   ]
     .filter(Boolean)
     .join(" ");
+  const stepIsStale = (id: string) => staleFrom !== null && staleFrom <= stepById[id].stale;
   const stepStation = (id: string) => (
-    <StepStation id={id} detailed={flowDetailed} stale={staleFrom !== null && staleFrom <= stepById[id].stale} />
+    <StepStation id={id} detailed={flowDetailed} stale={stepIsStale(id)} />
   );
 
   return (
     <div className={rootCls}>
-      {!tutorial.open && (
-        <>
-          <div className="flow-head">
-            <h1>How the next word is chosen</h1>
-            <p className="flow-lede">
-              Follow your text through the model, from what you typed to the one new word it adds. Take a tutorial, or scroll through all {numberOf("loop")} steps and change things as you go.
-            </p>
-          </div>
-          <TutorialPicker t={tutorial} disabled={!journey} />
-        </>
+      {(loading || rerunning || samplerPending > 0 || !matchesServerCfg(localSampler, flowSamplerCfg ?? undefined)) && (
+        <div className="row flow-controls" role="status">
+          <Loading on={loading || rerunning} label={rerunning ? "Running your change…" : "Reading your text…"} />
+          {!loading && !rerunning && <span className="faint">Waiting for the confirmed sampler result…</span>}
+        </div>
       )}
-
-      <div className="row flow-controls">
-        {(samplerPending > 0 || !matchesServerCfg(localSampler, flowSamplerCfg ?? undefined)) && <span role="status" className="faint">Waiting for the confirmed sampler result…</span>}
-        <Seg
-          value={flowDetailed ? 1 : 0}
-          onChange={(v) => setFlowDetailed(v === 1)}
-          label="Detail level"
-          options={[
-            { v: 0, l: "Simple" },
-            { v: 1, l: "Detailed" },
-          ]}
-        />
-        <Loading on={loading || rerunning} label={rerunning ? "rerunning…" : "loading flow…"} />
-        <span className="spacer" />
-        <button
-          type="button"
-          className="btn"
-          disabled={generating || playing || editBusy || generationBlocked || !flow || !!flow.empty}
-          onClick={handleNextToken}
-        >
-          Add the word
-        </button>
-        {playing ? (
-          <button type="button" className="btn" onClick={handleStop}>
-            Stop
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn"
-            disabled={generating || editBusy || generationBlocked || !flow || !!flow.empty}
-            onClick={handlePlay}
-          >
-            Keep going ▶
-          </button>
-        )}
-      </div>
 
       {samplerFailure && <div className="flow-sampler-failure row" role="alert">
         <span>{samplerFailure.message}</span>
@@ -917,20 +930,11 @@ export function Flow() {
         </JourneyProvider>
       )}
 
-      {state && flow && !flow.empty && preview && journey && !tutorial.open && (
-        <JourneyProvider value={journey}>
-        <nav className="jr-jump" aria-label="Jump to a part">
-          {PARTS.map((p, i) => (
-            <button key={i} type="button" className="btn sm" onClick={() => document.getElementById(`flow-part-${i + 1}`)?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior })}>
-              {i + 1} · {p.title}
-            </button>
-          ))}
-        </nav>
-        <div className="flow-stations">
-          <PartHead n={0} />
-          {/* Station 1: What you wrote */}
-          <section
-            ref={(el) => { stationRefs.current[1] = el; }}
+      {state && flow && !flow.empty && preview && journey && !tutorial.open && (() => {
+        /** The steps that carry their own controls. Every other step is a plain explanation with its picture. */
+        const stations: Record<string, () => React.ReactNode> = {
+          text: () => (
+            <section
             className={stationClass(1)}
             data-station="1"
             id="flow-step-text"
@@ -1016,10 +1020,9 @@ export function Flow() {
               <StepMaths step={stepById.text} open={flowDetailed} />
             </div>
           </section>
-
-          {/* Station 2: How it's wrapped */}
-          <section
-            ref={(el) => { stationRefs.current[2] = el; }}
+          ),
+          wrap: () => (
+            <section
             className={stationClass(2)}
             data-station="2"
             id="flow-step-wrap"
@@ -1067,11 +1070,9 @@ export function Flow() {
               <StepMaths step={stepById.wrap} open={flowDetailed} />
             </div>
           </section>
-          {stepStation("openturn")}
-
-          {/* Station 3: Cut into pieces */}
-          <section
-            ref={(el) => { stationRefs.current[3] = el; }}
+          ),
+          split: () => (
+            <section
             className={stationClass(3)}
             data-station="3"
             id="flow-step-split"
@@ -1208,12 +1209,9 @@ export function Flow() {
               <StepMaths step={stepById.split} open={flowDetailed} />
             </div>
           </section>
-          {stepStation("ids")}
-          <PartHead n={1} />
-
-          {/* Station 4: Turned into numbers */}
-          <section
-            ref={(el) => { stationRefs.current[4] = el; }}
+          ),
+          lookup: () => (
+            <section
             className={stationClass(4)}
             data-station="4"
             id="flow-step-lookup"
@@ -1358,25 +1356,9 @@ export function Flow() {
               <StepMaths step={stepById.lookup} open={flowDetailed} />
             </div>
           </section>
-          {stepStation("neighbours")}
-          {stepStation("stream")}
-          <PartHead n={2} />
-          {stepStation("map")}
-          {stepStation("norm")}
-          {stepStation("qkv")}
-          {stepStation("position")}
-          {stepStation("scores")}
-          {stepStation("shares")}
-          {stepStation("blend")}
-          {stepStation("heads")}
-          {stepStation("addattn")}
-          {stepStation("mlp")}
-          {stepStation("neurons")}
-          {stepStation("addmlp")}
-          <PartHead n={3} />
-
-          {/* Station 5: Thinking, layer by layer */}
-          <StationLayers
+          ),
+          repeat: () => (
+            <StationLayers
             flow={flow}
             isStale={isStale(5)}
             isFirstStale={isFirstStale(5)}
@@ -1388,15 +1370,10 @@ export function Flow() {
             onUndo={(id) => handleUndo(5, id)}
             runMuted={runMuted}
             withEditLock={withEditLock}
-            stationRef={(el) => { stationRefs.current[5] = el; }}
           />
-
-          {stepStation("confidence")}
-          <PartHead n={4} />
-          {stepStation("match")}
-          {/* Station 6: Every word gets a score */}
-          <section
-            ref={(el) => { stationRefs.current[6] = el; }}
+          ),
+          probs: () => (
+            <section
             className={stationClass(6)}
             data-station="6"
             id="flow-step-probs"
@@ -1543,10 +1520,9 @@ export function Flow() {
               <StepMaths step={stepById.probs} open={flowDetailed} />
             </div>
           </section>
-          {stepStation("filter")}
-
-          {/* Station 7: Rolling the dice */}
-          <StationSampler
+          ),
+          dice: () => (
+            <StationSampler
             openSignal={samplerOpenSignal}
             flow={flow}
             preview={preview}
@@ -1560,11 +1536,10 @@ export function Flow() {
             onRerun={handleRerun}
             rerunning={rerunning}
             busy={busy}
-            stationRef={(el) => { stationRefs.current[7] = el; }}
           />
-
-          {/* Station 8: The new word */}
-          <StationResult
+          ),
+          append: () => (
+            <StationResult
             flow={flow}
             chosen={preview.chosen}
             isStale={isStale(8)}
@@ -1577,13 +1552,49 @@ export function Flow() {
             onNext={handleNextToken}
             onPlay={handlePlay}
             onStop={handleStop}
-            stationRef={(el) => { stationRefs.current[8] = el; }}
           />
-          {stepStation("memory")}
-          {stepStation("loop")}
-        </div>
-        </JourneyProvider>
-      )}
+          ),
+        };
+        return (
+          <JourneyProvider value={{ ...journey, setSlot: showLayer }}>
+            <Glass
+              ref={glass}
+              j={journey}
+              at={at}
+              onSettle={handleSettle}
+              prompt={promptText}
+              onWrite={writePrompt}
+              busy={busy || loading}
+              playing={playing}
+              canAdd={!(generating || playing || editBusy || generationBlocked)}
+              onAdd={handleNextToken}
+              onPlay={handlePlay}
+              onStop={handleStop}
+              foot={
+                <>
+                  <button type="button" className="g-btn more" aria-expanded={closer.shown} aria-controls="flow-closer" onClick={() => closer.setShown(!closer.shown)}>
+                    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 8v12M8 14h12" /></svg>
+                    Look closer
+                  </button>
+                  <button type="button" className="g-btn" aria-expanded={toursShown} onClick={() => setToursShown(!toursShown)}>Tours</button>
+                </>
+              }
+            />
+            {toursShown && <div className="closer c-tours"><TutorialPicker t={tutorial} disabled={!journey} /></div>}
+            {closer.shown && (
+              <Closer
+                at={at}
+                open={closer.open}
+                setOpen={closer.setOpen}
+                whole={closer.whole}
+                setWhole={closer.setWhole}
+                isStale={stepIsStale}
+                render={(id) => stations[id]?.() ?? stepStation(id)}
+              />
+            )}
+          </JourneyProvider>
+        );
+      })()}
     </div>
   );
 }
