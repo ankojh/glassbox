@@ -1,7 +1,11 @@
 import React, { useState } from "react";
 import { fmt, pct, vis } from "../../lib/color";
-import { chance, pickSlices, stageCaption, visibleSamplerStages } from "../samplerPreview";
+import { chance, stageCaption, visibleSamplerStages } from "../samplerPreview";
 import { useLab } from "../../store";
+import { piecesOf } from "../glass/moments";
+import { ownStopChance, afterSettings, lineOf, stagesOn } from "../glass/out";
+import { cleanWord } from "../glass/partShared";
+import { ChanceLine, LitWords, WorkedNeuronSum, WorkedScore } from "../glass/pictures";
 import { InsideData, KeyRow, Turn, useJourney } from "./data";
 import { Bar, LayerPicker, Note, Strip, Tok, TokenPick, quote, shownKeys } from "./parts";
 
@@ -85,7 +89,7 @@ export function OpenTurnVisual() {
       <div className="jr-stats">
         <div><b className="num">{starts}</b><span>turns opened</span></div>
         <div><b className="num">{ends}</b><span>turns closed</span></div>
-        {end && <div><b className="num">{chance(end.p)}</b><span>chance the next token is {vis(end.text)} (rank {end.rank.toLocaleString()} of {j.vocab.toLocaleString()})</span></div>}
+        {end && <div><b className="num">{chance(end.p)}</b><span>is the model’s own chance that the next token is {vis(end.text)} (rank {end.rank.toLocaleString()} of {j.vocab.toLocaleString()})</span></div>}
       </div>
     </div>
   );
@@ -180,29 +184,31 @@ export function StreamVisual() {
 }
 
 // ------------------------------------------------------------ part 3: inside one layer
-export function MapVisual() {
+export function MapVisual({ showPicker = true }: { showPicker?: boolean } = {}) {
   return (
     <Inside>{(d) => (
       <div className="jr-stack">
-        <LayerPicker />
+        {showPicker && <LayerPicker />}
         <div className="jr-map">
-          <div className="jr-map-end">In: {d.dims.d_model} numbers, size {fmt(d.stream.pre.norm, 1)}</div>
-          <div className="jr-map-block"><b>1 · Attention</b><span>look back at earlier tokens and copy over what is useful</span><em className="num">adds size {fmt(d.stream.attn.norm, 1)}</em></div>
-          <div className="jr-map-block"><b>2 · MLP</b><span>think about what is now in the column</span><em className="num">adds size {fmt(d.stream.mlp.norm, 1)}</em></div>
-          <div className="jr-map-end">Out: {d.dims.d_model} numbers, size {fmt(d.stream.post.norm, 1)}</div>
+          <div className="jr-map-end">In: {d.dims.d_model} numbers, strength {fmt(d.stream.pre.norm, 1)}</div>
+          <div className="jr-map-block"><b>1 · Attention</b><span>look back at earlier tokens and copy over what is useful</span><em className="num">adds strength {fmt(d.stream.attn.norm, 1)}</em></div>
+          <div className="jr-map-block"><b>2 · MLP</b><span>think about what is now in the column</span><em className="num">adds strength {fmt(d.stream.mlp.norm, 1)}</em></div>
+          <div className="jr-map-end">Out: {d.dims.d_model} numbers, strength {fmt(d.stream.post.norm, 1)}</div>
         </div>
       </div>
     )}</Inside>
   );
 }
 
-export function NormVisual() {
+export function NormVisual({ which = "norm1" }: { which?: "norm1" | "norm2" } = {}) {
   return (
-    <Inside>{({ norm1: n }) => (
+    <Inside>{(d) => {
+      const n = which === "norm2" ? d.mlp.norm : d.norm1;
+      return (
       <div className="jr-stack">
         <LayerPicker />
-        <div className="jr-pair"><span>Before <small className="num">size {fmt(n.before, 2)}</small></span><Strip values={n.strip_before} label="Before normalising" /></div>
-        <div className="jr-pair"><span>After <small className="num">size {fmt(n.after, 2)}</small></span><Strip values={n.strip_after} label="After normalising" /></div>
+        <div className="jr-pair"><span>Before <small className="num">strength {fmt(n.before, 2)}</small></span><Strip values={n.strip_before} label="Before normalising" /></div>
+        <div className="jr-pair"><span>After <small className="num">strength {fmt(n.after, 2)}</small></span><Strip values={n.strip_after} label="After normalising" /></div>
         <div className="jr-scroll"><table className="jr-tbl">
           <thead><tr><th>First 4 numbers</th>{n.sample_before.map((_, i) => <th key={i}>{i + 1}</th>)}</tr></thead>
           <tbody>
@@ -212,7 +218,8 @@ export function NormVisual() {
         </table></div>
         {!n.enabled && <Note>Normalising is switched off in Surgery, so before and after are the same.</Note>}
       </div>
-    )}</Inside>
+      );
+    }}</Inside>
   );
 }
 
@@ -234,7 +241,7 @@ export function QkvVisual() {
   );
 }
 
-function Dial({ before, after, angle, perToken }: { before: number[]; after: number[]; angle: number; perToken: number }) {
+export function Dial({ before, after, angle, perToken }: { before: number[]; after: number[]; angle: number; perToken: number }) {
   const r = Math.hypot(before[0], before[1]) || 1;
   const pt = (v: number[]) => [50 + (v[0] / r) * 36, 50 - (v[1] / r) * 36];
   const [ax, ay] = pt(before), [bx, by] = pt(after);
@@ -284,11 +291,14 @@ function KeyRows({ d, value, bar }: { d: InsideData; value: (k: KeyRow) => React
 export function ScoresVisual() {
   return (
     <Inside>{(d) => {
-      const all = d.query.keys.filter((k) => k.allowed).map((k) => k.score);
+      const open = d.query.keys.filter((k) => k.allowed);
+      const best = open.reduce<KeyRow | undefined>((a, b) => (!a || b.score > a.score ? b : a), undefined);
+      const all = open.map((k) => k.score);
       const lo = Math.min(...all), hi = Math.max(...all);
       return (
         <div className="jr-stack">
           <LayerPicker withHead />
+          {best && <WorkedScore k={best} d={d} />}
           <KeyRows d={d} bar={(k) => (k.score - lo) / Math.max(hi - lo, 1e-9)} value={(k) => k.score.toFixed(2)} />
           <Note>Bars run from the worst match in the text ({lo.toFixed(2)}) to the best ({hi.toFixed(2)}).</Note>
         </div>
@@ -298,12 +308,23 @@ export function ScoresVisual() {
 }
 
 export function SharesVisual() {
+  const j = useJourney();
   return (
     <Inside>{(d) => {
       const { restW, hidden } = shownKeys(d.query.keys, d.pos);
+      const { pieces } = piecesOf(j.flow, j.turns, false, cleanWord);
+      const places = pieces.length ? pieces.map((p) => p.i) : d.query.keys.map((k) => k.i);
+      const byI = new Map(d.query.keys.map((k) => [k.i, k]));
       return (
         <div className="jr-stack">
           <LayerPicker withHead />
+          <LitWords
+            places={places.slice(-48)}
+            share={(i) => byI.get(i)?.w ?? 0}
+            asking={d.pos}
+            blocked={(i) => byI.get(i)?.allowed === false}
+            label={`Your words, lit by how much head ${d.head} looks at each one`}
+          />
           <KeyRows d={d} bar={(k) => k.w} value={(k) => <><small className="faint">{k.score.toFixed(1)} →</small> {pct(k.w, 1)}</>} />
           {hidden > 0 && <Bar label="everything else" v={restW} value={pct(restW, 1)} off />}
           {!d.checks.attention && <Note>An active edit changed these shares, so they no longer follow from the scores alone.</Note>}
@@ -321,8 +342,8 @@ export function BlendVisual() {
         <div className="jr-stack">
           <LayerPicker withHead />
           <KeyRows d={d} bar={(k) => k.gives / top} value={(k) => <><small className="faint">{pct(k.w, 0)} × {k.v_norm.toFixed(1)} =</small> {k.gives.toFixed(2)}</>} />
-          <div className="jr-pair"><span><b>The blend</b> <small className="num">size {fmt(d.query.mixed_norm, 2)}</small></span><Strip values={d.query.mixed} label="Blended value" /></div>
-          <Note>Share × size of that token’s value = how much it contributes. All contributions added together make the blend.</Note>
+          <div className="jr-pair"><span><b>The blend</b> <small className="num">strength {fmt(d.query.mixed_norm, 2)}</small></span><Strip values={d.query.mixed} label="Blended value" /></div>
+          <Note>Share × strength of that token’s value = how much it contributes. All contributions added together make the blend.</Note>
         </div>
       );
     }}</Inside>
@@ -337,11 +358,11 @@ export function HeadsVisual() {
         <LayerPicker />
         <div className="jr-heads">
           {d.heads.map((h) => (
-            <button key={h.head} type="button" disabled={j.locked} aria-pressed={h.head === d.head} className={h.head === d.head ? "on" : ""} onClick={() => j.setHead(h.head)}>
+            <button key={h.head} type="button" disabled={j.locked} aria-pressed={h.head === (j.head ?? d.head)} className={h.head === (j.head ?? d.head) ? "on" : ""} onClick={() => j.setHead(h.head)}>
               <b>Head {h.head}</b>
               <span>looks at <Tok text={h.top.text} /> <small className="faint">place&nbsp;{h.top.i}</small></span>
               <small className="num">{pct(h.top.w, 0)} of its attention{h.top.i === d.pos ? " (itself)" : ""}</small>
-              {h.out_norm !== null && <small className="num">writes size {fmt(h.out_norm, 1)}</small>}
+              {h.out_norm !== null && <small className="num">writes strength {fmt(h.out_norm, 1)}</small>}
             </button>
           ))}
         </div>
@@ -366,9 +387,9 @@ function AddVisual({ part }: { part: "attn" | "mlp" }) {
       return (
         <div className="jr-stack">
           <LayerPicker />
-          <div className="jr-pair"><span>Column so far <small className="num">size {fmt(from.norm, 1)}</small></span><Strip values={from.strip} scale={scale} label="Before the addition" /></div>
-          <div className="jr-pair"><span><b>+ {part === "attn" ? "attention" : "MLP"}</b> <small className="num">size {fmt(add.norm, 1)}</small></span><Strip values={add.strip} scale={scale} label="What is added" /></div>
-          <div className="jr-pair"><span><b>= new column</b> <small className="num">size {fmt(to.norm, 1)}</small></span><Strip values={to.strip} scale={scale} label="After the addition" /></div>
+          <div className="jr-pair"><span>Column so far <small className="num">strength {fmt(from.norm, 1)}</small></span><Strip values={from.strip} scale={scale} label="Before the addition" /></div>
+          <div className="jr-pair"><span><b>+ {part === "attn" ? "attention" : "MLP"}</b> <small className="num">strength {fmt(add.norm, 1)}</small></span><Strip values={add.strip} scale={scale} label="What is added" /></div>
+          <div className="jr-pair"><span><b>= new column</b> <small className="num">strength {fmt(to.norm, 1)}</small></span><Strip values={to.strip} scale={scale} label="After the addition" /></div>
           <div className="jr-scroll"><table className="jr-tbl">
             <thead><tr><th>First 4 numbers</th><th>before</th><th>added</th><th>after</th></tr></thead>
             <tbody>{s.sample.map((r, i) => <tr key={i}><td>number {i + 1}</td>{c.map((k) => <td key={k} className="num">{r[k].toFixed(3)}</td>)}</tr>)}</tbody>
@@ -409,9 +430,11 @@ export function NeuronsVisual() {
     <Inside>{(d) => {
       const m = d.mlp;
       if (!m.neurons) return <><LayerPicker /><Note>Neuron details are not available for this layer.</Note></>;
+      const lead = m.neurons[0];
       return (
         <div className="jr-stack">
           <LayerPicker />
+          {lead && <WorkedNeuronSum nr={lead} />}
           <div className="jr-scroll"><table className="jr-tbl">
             <thead><tr><th>Neuron</th>{m.kind === "gated" && <><th>gate</th><th>content</th></>}<th>result</th><th className="l">nudges toward</th></tr></thead>
             <tbody>{m.neurons.map((n) => (
@@ -475,11 +498,13 @@ export function MatchVisual() {
 }
 
 export function ProbsVisual() {
-  const { flow } = useJourney();
+  const { flow, preview } = useJourney();
   const rows = flow.top.slice(0, 6);
   const rest = Math.max(0, 1 - rows.reduce((s, r) => s + r.p, 0));
+  const raw = preview.stages[0];
   return (
     <div className="jr-stack">
+      {raw && <ChanceLine slices={lineOf(raw)} hot={rows[0]?.id} tall label="Each candidate's share of 100% before sampling settings" />}
       {rows.map((r, i) => <Bar key={r.id} on={i === 0} label={<Tok text={r.text} />} v={r.p} value={<><small className="faint">{r.logit.toFixed(1)} →</small> {pct(r.p, 1)}</>} />)}
       <Bar label="everything else" v={rest} value={pct(rest, 1)} off />
     </div>
@@ -514,16 +539,19 @@ export function FilterVisual() {
 }
 
 export function DiceVisual() {
-  const { flow, preview: p } = useJourney();
+  const { preview: p, cfg } = useJourney();
   if (p.greedy) return <Note>Greedy mode is on, so there is no draw: {quote(p.chosen?.text ?? "")} wins outright.</Note>;
+  const stages = stagesOn(p, cfg);
+  const slices = stages.length ? lineOf(stages[stages.length - 1]) : [];
   return (
     <div className="jr-stack">
-      <div className="jr-dice">
-        {pickSlices(flow, p).map((s, i) => (
-          <span key={i} className={s.chosen ? "on" : ""} style={{ left: `${s.start * 100}%`, width: `${s.p * 100}%` }} title={`${vis(s.text)}: ${chance(s.p)}`}>{s.p > 0.05 ? vis(s.text) : ""}</span>
-        ))}
-        {p.u !== null && <i style={{ left: `${p.u * 100}%` }} aria-hidden="true" />}
-      </div>
+      <ChanceLine
+        slices={slices}
+        point={p.u}
+        hot={p.chosen?.id}
+        tall
+        label={p.u !== null ? `Final chances along a line, with the random point at ${p.u.toFixed(4)} landing on ${cleanWord(p.chosen?.text ?? "")}` : "Final chances along a line"}
+      />
       <Note>{p.approximate || p.u === null
         ? <>This preview is approximate. The most likely pick is {quote(p.chosen?.text ?? "")}.</>
         : <>The draw is <b className="num">{p.u.toFixed(4)}</b>. It lands in the slice of {quote(p.chosen?.text ?? "")}, which covers {chance(p.chosen?.p ?? 0)} of the line.</>}</Note>
@@ -563,13 +591,14 @@ export function MemoryVisual() {
 
 export function LoopVisual() {
   const j = useJourney();
-  const end = j.flow.end;
+  const end = j.flow.end, after = afterSettings(j);
   return (
     <div className="jr-stack">
       <ol className="jr-flowline loop"><li><b>Read</b><span>the newest token</span></li><li><b>Think</b><span>{j.nLayers} layers</span></li><li><b>Pick</b><span>one token</span></li><li><b>Append</b><span>then start again</span></li></ol>
       <div className="jr-stats">
         <div><b className="num">{j.written}</b><span>tokens written so far</span></div>
-        {end && <div><b className="num">{chance(end.p)}</b><span>chance of stopping now, by picking {vis(end.text)}</span></div>}
+        {end && <div><b className="num">{chance(ownStopChance(j.flow))}</b><span>is the model’s own chance of picking an end marker</span></div>}
+        {end && after && <div><b className="num">{after}</b><span>is that chance after the settings</span></div>}
       </div>
     </div>
   );

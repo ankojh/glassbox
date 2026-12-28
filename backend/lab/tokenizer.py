@@ -22,6 +22,11 @@ def bytes_to_unicode():
     return dict(zip(bs, map(chr, cs)))
 
 
+@lru_cache(maxsize=1)
+def _unicode_to_bytes() -> dict[str, int]:
+    return {c: b for b, c in bytes_to_unicode().items()}
+
+
 DEFAULT_TEMPLATE = {
     "start": "<|im_start|>",
     "end": "<|im_end|>",
@@ -280,6 +285,15 @@ class Tok:
     def text(self, i: int) -> str:
         return self._texts[i]
 
+    def bytes_of(self, i: int) -> list[int]:
+        """The bytes a token stands for. A piece of a character has bytes of its own, although it has no letter."""
+        piece = self._pieces[i]
+        if i not in set(self.special.values()):
+            u2b = _unicode_to_bytes()
+            if all(ch in u2b for ch in piece):
+                return [u2b[ch] for ch in piece]
+        return list(self._texts[i].encode("utf-8"))
+
     def info(self, i: int) -> dict:
         return {"id": i, "piece": self._pieces[i], "text": self._texts[i], "special": self._pieces[i] in self.special}
 
@@ -404,36 +418,103 @@ class Tok:
                 out.append(i)
         return [self.info(i) for i in out[:limit]]
 
+    def _words(self, text: str) -> list[tuple[str, tuple]]:
+        """The stretches merging never crosses, each written with the byte-level mapping."""
+        b2u = bytes_to_unicode()
+        known = set(b2u.values())
+        words = self.tk.pre_tokenizer.pre_tokenize_str(text) if self.tk.pre_tokenizer else [(text, (0, len(text)))]
+        # pre_tokenize_str already applies the byte-level mapping
+        return [(w if all(ch in known for ch in w) else "".join(b2u[b] for b in w.encode()), span) for w, span in words]
+
+    def _replay(self, word: str) -> list[dict]:
+        """Merge one byte-mapped word, always taking the pair with the lowest rank, until no rule fits."""
+        parts = list(word)
+        steps = [{"parts": parts[:], "merged": None, "rank": None}]
+        while len(parts) > 1:
+            best, best_rank = None, None
+            for a, b in zip(parts, parts[1:]):
+                r = self.merge_rank.get((a, b))
+                if r is not None and (best_rank is None or r < best_rank):
+                    best, best_rank = (a, b), r
+            if best is None:
+                break
+            merged, i = [], 0
+            while i < len(parts):
+                if i < len(parts) - 1 and (parts[i], parts[i + 1]) == best:
+                    merged.append(parts[i] + parts[i + 1])
+                    i += 2
+                else:
+                    merged.append(parts[i])
+                    i += 1
+            parts = merged
+            steps.append({"parts": parts[:], "merged": list(best), "rank": best_rank})
+        return steps
+
     def bpe_trace(self, text: str) -> dict:
         """Replay byte-level BPE merges step by step for each pre-tokenized word."""
-        b2u = bytes_to_unicode()
-        words = self.tk.pre_tokenizer.pre_tokenize_str(text) if self.tk.pre_tokenizer else [(text, (0, len(text)))]
         result = []
-        for w, span in words[:40]:
-            # pre_tokenize_str already applies the byte-level mapping
-            parts = list(w) if all(ch in b2u.values() for ch in w) else [b2u[b] for b in w.encode()]
-            steps = [{"parts": parts[:], "merged": None, "rank": None}]
-            while len(parts) > 1:
-                best, best_rank = None, None
-                for a, b in zip(parts, parts[1:]):
-                    r = self.merge_rank.get((a, b))
-                    if r is not None and (best_rank is None or r < best_rank):
-                        best, best_rank = (a, b), r
-                if best is None:
-                    break
-                merged, i = [], 0
-                while i < len(parts):
-                    if i < len(parts) - 1 and (parts[i], parts[i + 1]) == best:
-                        merged.append(parts[i] + parts[i + 1])
-                        i += 2
-                    else:
-                        merged.append(parts[i])
-                        i += 1
-                parts = merged
-                steps.append({"parts": parts[:], "merged": list(best), "rank": best_rank})
-            ids = [self.vocab.get(p) for p in parts]
-            result.append({"word": w, "span": span, "steps": steps, "ids": ids})
+        for w, span in self._words(text)[:40]:
+            steps = self._replay(w)
+            result.append({"word": w, "span": span, "steps": steps, "ids": [self.vocab.get(p) for p in steps[-1]["parts"]]})
         return {"words": result, "n_merges": self.n_merges}
+
+    def word_around(self, ids: list[int], i: int, max_bytes: int = 48) -> dict:
+        """The word that token ``i`` of a text was cut from, with the merges that made its pieces.
+
+        ``made`` is False when the pieces in the text are not the ones the tokenizer would cut, which
+        happens when the model wrote them or somebody edited them. A very long word is replayed for the
+        one piece only (``scope`` "piece"); ``steps`` is None when this tokenizer cannot be replayed.
+        """
+        specials = set(self.special.values())
+        base = {"i": i, "from": i, "to": i, "n_merges": self.n_merges, "special": ids[i] in specials,
+                "scope": "piece", "made": True, "word": self.piece(ids[i]), "steps": None}
+        if base["special"]:
+            return base
+        u2b = {c: b for b, c in bytes_to_unicode().items()}
+        lo, hi = i, i + 1
+        while lo > 0 and ids[lo - 1] not in specials:
+            lo -= 1
+        while hi < len(ids) and ids[hi] not in specials:
+            hi += 1
+        pieces = [self.piece(t) for t in ids[lo:hi]]
+
+        def alone():
+            """Only this piece. Its own merges are the same whatever stands around it."""
+            piece = pieces[i - lo]
+            if len(piece) <= 4 * max_bytes and all(ch in u2b for ch in piece):
+                steps = self._replay(piece)
+                if steps[-1]["parts"] == [piece]:
+                    return {**base, "steps": steps}
+            return base
+
+        mapped = "".join(pieces)
+        if not all(ch in u2b for ch in mapped):
+            return alone()
+        try:
+            words = [w for w, _ in self._words(bytes(u2b[ch] for ch in mapped).decode("utf-8"))]
+        except UnicodeDecodeError:
+            return alone()  # an edit left half a character behind
+        if "".join(words) != mapped:
+            return alone()
+        starts, at = [], 0
+        for p in pieces:
+            starts.append(at)
+            at += len(p)
+        a = 0
+        for word in words:
+            if starts[i - lo] < a + len(word):
+                break
+            a += len(word)
+        b = a + len(word)
+        inside = [k for k, p in enumerate(pieces) if starts[k] < b and starts[k] + len(p) > a]
+        if len(word) > max_bytes:
+            return alone()
+        steps = self._replay(word)
+        # A tokenizer with rules of its own (a trained export) may cut differently from this replay.
+        if [self.vocab.get(p) for p in steps[-1]["parts"]] != self.encode(bytes(u2b[ch] for ch in word).decode("utf-8", "replace")):
+            return base
+        return {**base, "from": lo + inside[0], "to": lo + inside[-1], "scope": "word", "word": word, "steps": steps,
+                "made": [pieces[k] for k in inside] == steps[-1]["parts"]}
 
     def render_chat(self, messages: list[dict], template: dict | None = None) -> str:
         return self.render_chat_segments(messages, template)[0]

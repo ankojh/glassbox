@@ -11,6 +11,8 @@ import {
   summarizeShift,
 } from "./samplerPreview";
 import { StepIntro, StepMaths } from "./journey/Tutorials";
+import { lineOf, stagesOn } from "./glass/out";
+import { ChanceLine } from "./glass/pictures";
 import { numberOf, stepById } from "./journey/steps";
 
 
@@ -62,21 +64,8 @@ export function StationSampler({
   const shiftSummary =
     showBeforeAfter && beforePreview ? summarizeShift(beforePreview.rows, preview.rows) : null;
 
-  let acc = 0;
-  const diceSegs = topRows.map((r, i) => {
-    const w = Math.max(0, Math.min(1 - acc, r.p));
-    acc += w;
-    const isChosen = Boolean(chosen && r.id === chosen.id);
-    const bg = isChosen
-      ? "var(--accent)"
-      : i % 2 === 0
-        ? "var(--border-strong)"
-        : "var(--border)";
-    return { id: r.id, text: r.text, p: r.p, w, bg, isChosen };
-  });
-  const remW = Math.max(0, 1 - acc);
-
-  const uPct = preview.u !== null ? Math.max(0, Math.min(100, preview.u * 100)) : 50;
+  const activeStages = stagesOn(preview, localCfg);
+  const lineSlices = activeStages.length ? lineOf(activeStages[activeStages.length - 1]) : [];
 
   const stCls = [
     "flow-station",
@@ -209,34 +198,17 @@ export function StationSampler({
 
             {chosen && !preview.greedy && preview.u !== null && !preview.approximate && (
               <>
-                <div className="flow-dice" role="img" aria-label={`Dice roll at ${preview.u.toFixed(2)}`}>
-                  <div className="flow-dice-bar">
-                    {diceSegs.map((seg) => (
-                      <span
-                        key={seg.id}
-                        className={seg.isChosen ? "seg-chosen" : undefined}
-                        style={{ width: `${seg.w * 100}%`, background: seg.bg }}
-                        title={`${vis(seg.text)} (${pct(seg.p, 1)})`}
-                      />
-                    ))}
-                    {remW > 0.001 && (
-                      <span style={{ width: `${remW * 100}%`, background: "var(--surface-2)" }} title="Other tokens" />
-                    )}
-                  </div>
-                  <i
-                    className="marker"
-                    style={
-                      {
-                        left: `${uPct}%`,
-                        "--u-pct": `${uPct}%`,
-                      } as React.CSSProperties
-                    }
-                  />
-                </div>
+                <ChanceLine
+                  slices={lineSlices}
+                  point={preview.u}
+                  hot={chosen.id}
+                  tall
+                  label={`The random point lands at ${preview.u.toFixed(2)}, inside ${vis(chosen.text)}`}
+                />
                 <p className="flow-say">
                   {top0 && chosen.id !== top0.id
-                    ? `The dice landed at ${preview.u.toFixed(2)}, inside “${chosen.text}” (${Math.round(chosen.p * 100)}%), not “${top0.text}” (${Math.round(top0.p * 100)}%). Unlikely picks happen.`
-                    : `The dice landed at ${preview.u.toFixed(2)}, inside “${chosen.text}” (${Math.round(chosen.p * 100)}%), the top choice.`}
+                    ? `The random point lands at ${preview.u.toFixed(2)}, inside “${chosen.text}” (${Math.round(chosen.p * 100)}%), not “${top0.text}” (${Math.round(top0.p * 100)}%). Less likely picks happen.`
+                    : `The random point lands at ${preview.u.toFixed(2)}, inside “${chosen.text}” (${Math.round(chosen.p * 100)}%), the top choice.`}
                   <Info term="seed" />
                 </p>
               </>
@@ -245,14 +217,14 @@ export function StationSampler({
             {chosen && !preview.greedy && (preview.approximate || preview.u === null) && (
               <p className="flow-say">
                 Next token will most likely pick “{(top0 ?? chosen).text}” ({Math.round((top0 ?? chosen).p * 100)}%)
-                {preview.u === null ? " — loading exact dice roll…" : " — release slider to confirm exact roll."}
+                {preview.u === null ? " — loading exact draw…" : " — release slider to confirm exact draw."}
                 <Info term="seed" />
               </p>
             )}
 
             {chosen && preview.greedy && (
               <p className="flow-say">
-                Greedy mode: always picks the top token “{chosen.text}” ({Math.round(chosen.p * 100)}%), no dice roll.
+                Greedy mode: always picks the top token “{chosen.text}” ({Math.round(chosen.p * 100)}%), no draw.
                 <Info term="greedy" />
               </p>
             )}

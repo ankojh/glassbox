@@ -10,6 +10,9 @@ import { AttentionBeams } from "./AttentionBeams";
 import type { FlowData } from "./samplerPreview";
 import { StepIntro, StepMaths } from "./journey/Tutorials";
 import { numberOf, stepById } from "./journey/steps";
+import { layerName, putBack, rowOf, timeOf } from "./layerOrder";
+import { defaultLayerSlot } from "./glass/moments";
+import { quotedWord } from "./glass/partShared";
 
 
 type Props = {
@@ -46,21 +49,25 @@ export function StationLayers({
   const [coef, setCoef] = useState(5);
   const [buildingHappy, setBuildingHappy] = useState(false);
 
-  const defaultLayer = flow.layers.length > 0 ? flow.layers[flow.layers.length - 1].layer : -1;
+  const nSlots = Math.max(0, flow.layers.length - 1);
+  const defaultLayer = nSlots > 0 ? flow.layers[defaultLayerSlot(nSlots) + 1].layer : (flow.layers[0]?.layer ?? -1);
   const selLayerNum = flowState.selLayerNum ?? defaultLayer;
-  const foundIdx = flow.layers.findIndex((l) => l.layer === selLayerNum);
+  const foundIdx = rowOf(flow.layers, selLayerNum, flowState.selLayerTime);
   const safeIdx = foundIdx >= 0 ? foundIdx : Math.max(0, flow.layers.length - 1);
   const cell = flow.layers[safeIdx];
+  const cellName = layerName(flow.layers, safeIdx - 1);
 
   const lastTok = flow.tokens[flow.pos];
   const nTotalLayers = info?.arch?.n_layers ?? 30;
+  const nHeads = info?.arch?.n_heads ?? flow.looks?.heads;
   const nActiveLayers = Math.max(0, flow.layers.filter((l) => l.layer >= 0).length);
   const fullOrder = Array.from({ length: nTotalLayers }, (_, i) => i);
   const curOrder: number[] = state?.knobs?.layer_order ?? fullOrder;
   const skippedLayers = fullOrder.filter((l) => !curOrder.includes(l));
 
   const isLayerSkipped = cell && cell.layer >= 0 && !curOrder.includes(cell.layer);
-  const canSkipCurrent = !isLayerSkipped && curOrder.length > 1;
+  const canSkipCurrent = !isLayerSkipped && curOrder.some((l) => l !== cell?.layer);
+  const attnOffInRun = Boolean(cell && cell.layer >= 0 && (cell.attn_norm ?? 1) === 0);
   const attnOffIv =
     cell && cell.layer >= 0
       ? state?.interventions.find(
@@ -76,63 +83,42 @@ export function StationLayers({
 
   const chosenVec = vecName || state?.vectors.at(-1)?.name || "";
 
-  const setLayerOrder = async (next: number[] | null) => {
-    await runMuted(() => useLab.getState().act("/knobs", { layer_order: next }));
+  const orderNow = (): number[] => useLab.getState().state?.knobs?.layer_order ?? fullOrder;
+  const setLayerOrder = async (next: number[]) => {
+    const usual = JSON.stringify(next) === JSON.stringify(fullOrder);
+    await runMuted(() => useLab.getState().act("/knobs", { layer_order: usual ? null : next }));
   };
 
   const unskipLayer = (layerNum: number) => {
     return withEditLock(async () => {
-      const liveCur: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
-      if (liveCur.includes(layerNum)) return;
-      const next = [...liveCur, layerNum].sort((a, b) => a - b);
-      const val = JSON.stringify(next) === JSON.stringify(fullOrder) ? null : next;
-      await setLayerOrder(val);
+      if (orderNow().includes(layerNum)) return;
+      await setLayerOrder(putBack(orderNow(), fullOrder, layerNum));
       onEdit({
         label: `Layer ${layerNum} restored`,
         undo: async () => {
-          const curNow: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
-          const reverted = curNow.filter((l) => l !== layerNum);
-          if (reverted.length === 0) return;
-          await setLayerOrder(reverted);
+          const without = orderNow().filter((l) => l !== layerNum);
+          if (without.length) await setLayerOrder(without);
         },
       });
     });
   };
 
-  const toggleSkipLayer = () => {
+  const toggleSkipLayer = async () => {
+    if (!cell || cell.layer < 0) return;
+    const layerNum = cell.layer;
+    if (!orderNow().includes(layerNum)) return unskipLayer(layerNum);
     return withEditLock(async () => {
-      if (!cell || cell.layer < 0) return;
-      const layerNum = cell.layer;
-      const liveCur: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
-      const currentlySkipped = !liveCur.includes(layerNum);
-      if (currentlySkipped) {
-        const next = [...liveCur, layerNum].sort((a, b) => a - b);
-        const val = JSON.stringify(next) === JSON.stringify(fullOrder) ? null : next;
-        await setLayerOrder(val);
-        onEdit({
-          label: `Layer ${layerNum} restored`,
-          undo: async () => {
-            const curNow: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
-            const reverted = curNow.filter((l) => l !== layerNum);
-            if (reverted.length === 0) return;
-            await setLayerOrder(reverted);
-          },
-        });
-      } else {
-        const next = liveCur.filter((l) => l !== layerNum);
-        if (next.length === 0) return;
-        await setLayerOrder(next);
-        onEdit({
-          label: `Layer ${layerNum} skipped`,
-          undo: async () => {
-            const curNow: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
-            if (curNow.includes(layerNum)) return;
-            const restored = [...curNow, layerNum].sort((a, b) => a - b);
-            const val = JSON.stringify(restored) === JSON.stringify(fullOrder) ? null : restored;
-            await setLayerOrder(val);
-          },
-        });
-      }
+      const before = orderNow();
+      const next = before.filter((l) => l !== layerNum);
+      if (next.length === 0) return;
+      await setLayerOrder(next);
+      onEdit({
+        label: `Layer ${layerNum} skipped`,
+        // Back to where it was, every time it ran, also when the order was not the usual one.
+        undo: async () => {
+          if (!orderNow().includes(layerNum)) await setLayerOrder(putBack(orderNow(), before, layerNum));
+        },
+      });
     });
   };
 
@@ -189,7 +175,7 @@ export function StationLayers({
               "This is great, I'm so delighted.",
             ],
             negative: [
-              "I hate this. What a terrible, sad, miserable day.",
+              "I hate this. What a terrible, sad, miserable day!",
               "This is awful, I'm so upset.",
             ],
             layer: cell.layer,
@@ -310,6 +296,7 @@ export function StationLayers({
           <Skeleton kind="bars" rows={4} />
         ) : (
           <>
+            <p className="faint" style={{ margin: "0 0 8px" }}>One box per layer: L0 is layer 0{flow.layers[0]?.name === "embed" && ", emb is the start before it"}. Under its name stands the word the model would choose if it stopped there. The dot · is a space.</p>
             <div className="flow-layers">
               {flow.layers.map((l, idx) => {
                 const st = heatStyle("seq", 0.6 * Math.sqrt(l.guess.p));
@@ -322,7 +309,7 @@ export function StationLayers({
                     style={st}
                     title={`${label}: best guess ${vis(l.guess.text)} (${pct(l.guess.p, 0)})`}
                     onClick={() => {
-                      setFlowState({ selLayerNum: l.layer });
+                      setFlowState({ selLayerNum: l.layer, selLayerTime: idx > 0 ? timeOf(flow.layers, idx - 1) : 0 });
                     }}
                   >
                     <b>{label}</b>
@@ -359,7 +346,7 @@ export function StationLayers({
                     <div className="row">
                       <b>Embedding (before layers)</b>
                       <span className="faint">
-                        top guesses: {cell.top.map((g) => `“${g.text}” ${pct(g.p, 0)}`).join(" · ")}
+                        top guesses: {cell.top.map((g) => `${quotedWord(g.text)} ${pct(g.p, 0)}`).join(" · ")}
                       </span>
                     </div>
                     <span className="faint">
@@ -369,9 +356,9 @@ export function StationLayers({
                 ) : (
                   <>
                     <div className="row">
-                      <b>Layer {cell.layer}</b>
+                      <b>Layer {cellName}</b>
                       <span className="faint">
-                        best guess “{cell.guess.text}”{" "}
+                        best guess {quotedWord(cell.guess.text)}{" "}
                         <FormattedNumber value={cell.guess.p} format={(v) => pct(v, 0)} className="num" />
                       </span>
                       <span className="faint detail-only label-row">
@@ -379,16 +366,28 @@ export function StationLayers({
                         <Info term="norm" />
                       </span>
                     </div>
-                    <span className="faint label-row">
-                      Where the last token “{tokenCaption(lastTok?.text ?? "")}” looked to decide (attention):
-                      <Info term="attention_pattern" />
-                    </span>
+                    {attnOffInRun ? (
+                      <div className="fi-layer-notice" role="status" data-testid="station-attn-off">
+                        <p>
+                          <strong>Attention is switched off in layer {cell.layer}.</strong> Its output is zeroed (+ 0.0), so no
+                          information flows back from earlier tokens here.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="faint label-row">
+                          Where the last token {quotedWord(lastTok?.text ?? "")} looked to decide (average across all{" "}
+                          {nHeads ? `${nHeads} heads` : "heads"} — individual heads can focus elsewhere):
+                          <Info term="attention_pattern" />
+                        </span>
 
-                    <AttentionBeams
-                      attends={cell.attends}
-                      lastPos={flow.pos}
-                      lastText={tokenCaption(lastTok?.text ?? "")}
-                    />
+                        <AttentionBeams
+                          attends={cell.attends}
+                          lastPos={flow.pos}
+                          lastText={tokenCaption(lastTok?.text ?? "")}
+                        />
+                      </>
+                    )}
 
                     <div className="row" style={{ gap: 6 }}>
                       <button

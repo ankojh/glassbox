@@ -106,6 +106,14 @@ export function Learn() {
         </span>
       </TabHead>
 
+      <Card title="New to this? Start here">
+        <p style={{ marginTop: 0 }}>See the transformer, attention and the MLP at work on your own words, one picture at a time.</p>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn primary" data-testid="learn-start" onClick={() => { window.location.hash = "#flow/transformer"; }}>See the transformer</button>
+          <button type="button" className="btn" onClick={() => { window.location.hash = "#flow/attention"; }}>What is attention?</button>
+        </div>
+      </Card>
+
       <div className="learn-search-bar">
         <label className="sr-only" htmlFor="learn-search">Search operations, glossary, concepts and lessons</label>
         <input

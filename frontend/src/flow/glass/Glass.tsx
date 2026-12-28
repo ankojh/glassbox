@@ -1,8 +1,9 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { stopTokens } from "./out";
 import { decode } from "../../api";
 import type { Journey } from "../journey/data";
 import { visible } from "../journey/parts";
-import { Answer, Looks, PART, Piece, answerOf, endOf, isPart, kindOf, notableLayers, percent, piecesOf } from "./moments";
+import { Answer, Looks, PART, Piece, answerOf, endOf, isPart, kindOf, notableLayers, percent, piecesOf, hiddenAs, strongestLook } from "./moments";
 import "./glass.css";
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -356,17 +357,41 @@ export const Glass = forwardRef<GlassHandle, {
   // ---------------------------------------------------------------- words for this moment
   const kind = kindOf(near, layers), slot = near - 3;
   const answer = answerOf(j);
-  const headline = (k: number) => headlineOf(j, k, layers, strongest, looks, answer);
+  const headline = (k: number) => headlineOf(j, k, layers, strongest, looks, answer, all);
+  /** What a word outside the glass gets, when that is more than any word on it. */
+  const also = (k: number) => {
+    if (kindOf(k, layers) !== "layer") return null;
+    const { shown, beyond } = strongestLook(k - 3, j.flow.tokens.length, pieces, looks);
+    return beyond && `It looks ${shown.w < 0.4 ? "hardest" : "even harder"} at ${said(j.flow.tokens[beyond.i].text)}, ${hiddenAs(j.flow, j.turns, beyond.i)}.`;
+  };
   const [title, line] = headline(near);
   const guess = kind === "layer" ? j.flow.layers[slot + 1]?.guess : null;
   const others = j.flow.top.filter((t) => t.id !== answer?.id).slice(0, g.W && g.W < 560 ? 2 : 3);
   const tipped = tip === null ? null : g.placed[tip];
   const sentence = pieces.map((p) => (p.joined ? "" : " ") + p.label).join("").trim();
 
+  const realName =
+    kind === "words" ? "Tokenizer"
+    : kind === "numbers" ? "Token IDs"
+    : kind === "meaning" ? "Embedding"
+    : kind === "layer" ? `Transformer · ${layers === 1 ? "1 layer" : `${layers} layers`}`
+    : "Output";
+  const dockLabels: [string, string][] = [
+    ["Tokenizer", "Tokens"],
+    ["Token IDs", "IDs"],
+    ["Embedding", "Embed"],
+    [layers === 1 ? "Transformer · 1 layer of attention and MLP" : `Transformer · ${layers} layers of attention and MLP`, layers === 1 ? "1 layer" : `${layers} layers`],
+    ["Output", "Output"],
+  ];
+
   return (
     <section className="glass" aria-label="How the next word is chosen" data-moment={kind} data-k={near}>
-      <h1 className="g-head">{title} <span>{line}</span></h1>
-      <p className="sr-only" role="status">{headline(settled).join(" ")}</p>
+      <p className="g-kicker">{realName}</p>
+      <div className="g-top">
+        <h1 className="g-head">{title} <span>{line}</span></h1>
+        <p className="g-also" data-testid="glass-also">{also(near)}</p>
+      </div>
+      <p className="sr-only" role="status">{[...headline(settled), also(settled)].filter(Boolean).join(" ")}</p>
 
       <div className="g-stage" ref={stage} {...onStage}>
         <div ref={panes} aria-hidden="true">
@@ -413,8 +438,8 @@ export const Glass = forwardRef<GlassHandle, {
             <div className="g-next" data-kind={kind}>
               {kind === "answer" ? (
                 <>
-                  {answer && <span className={answer.ends ? "g-guess plain" : "g-guess"}>{answer.ends ? "End of reply" : bare(answer.text)}<small>{answer.p === null ? "a rare pick" : percent(answer.p)}</small></span>}
-                  {others.map((t) => <span key={t.id} className="g-guess lost">{t.id === j.flow.end?.id ? "end" : bare(t.text)}<small>{percent(t.p)}</small></span>)}
+                  {answer && <span className={answer.ends ? "g-guess plain" : "g-guess"}>{answer.ends ? "End marker" : bare(answer.text)}<small>{answer.p === null ? "a rare pick" : percent(answer.p)}</small></span>}
+                  {others.map((t) => <span key={t.id} className="g-guess lost">{stopTokens(j.flow).some((e) => e.id === t.id) ? "end" : bare(t.text)}<small>{percent(t.p)}</small></span>)}
                 </>
               ) : guess ? (
                 <>
@@ -426,6 +451,7 @@ export const Glass = forwardRef<GlassHandle, {
               ) : <span className="g-caret" />}
               <span className="g-tools" data-still>
                 {cutOff > 0 && <span>{cutOff} earlier pieces not drawn</span>}
+                {kind === "answer" && j.full !== null && !answer?.ends && <span role="status" data-testid="glass-full">The text is full: all {j.full.toLocaleString()} places are taken</span>}
                 {(unseen > 0 || all) && kind !== "answer" && (
                   <button type="button" className="g-quiet" aria-pressed={all} onClick={() => { setAll(!all); setTip(null); }}>
                     {all ? "Hide the extra pieces" : `Show ${unseen} hidden pieces`}
@@ -445,8 +471,11 @@ export const Glass = forwardRef<GlassHandle, {
         aria-valuemin={0} aria-valuemax={end} aria-valuenow={near} aria-valuetext={`${title} ${line}`} {...onDock}
       >
         {Array.from({ length: end + 1 }, (_, k) => <i key={k} className="g-bar" />)}
-        {["Words", "Numbers", "Meaning", layers === 1 ? "1 layer" : `${layers} layers`, "Answer"].map((n, i) => (
-          <span key={i} className={`g-name${i === ["words", "numbers", "meaning", "layer", "answer"].indexOf(kind) ? " on" : ""}`}>{n}</span>
+        {dockLabels.map(([full, short], i) => (
+          <span key={i} className={`g-name${i === ["words", "numbers", "meaning", "layer", "answer"].indexOf(kind) ? " on" : ""}`}>
+            <span className="g-name-full">{full}</span>
+            <span className="g-name-short">{short}</span>
+          </span>
         ))}
       </div>
 
@@ -460,7 +489,7 @@ export const Glass = forwardRef<GlassHandle, {
             <button type="button" className="g-btn primary-go" onClick={() => step(1)}>Next</button>
           ) : playing ? (
             <button type="button" className="g-btn primary-go" onClick={onStop}>Stop</button>
-          ) : answer?.ends ? (
+          ) : j.flow.finished ? (
             <button type="button" className="g-btn primary-go" disabled={busy} onClick={openDraft}>Write another</button>
           ) : (
             <>
@@ -478,20 +507,20 @@ export const Glass = forwardRef<GlassHandle, {
 
 const bare = (text: string) => { if (isPart(text)) return PART; const s = said(text); return s.startsWith("“") ? s.slice(1, -1) : s; };
 
-function headlineOf(j: Journey, k: number, layers: number, strongest: Piece[], looks: Looks, answer: Answer): [string, string] {
+function headlineOf(j: Journey, k: number, layers: number, strongest: Piece[], looks: Looks, answer: Answer, all: boolean): [string, string] {
   switch (kindOf(k, layers)) {
     case "words": return ["Words.", j.written ? "The model reads your text, and its own reply so far, in small pieces." : "The model reads your text in small pieces."];
     case "numbers": return ["Numbers.", "It can’t read letters, so every piece becomes a number."];
     case "meaning": return ["Meaning.", "Each number opens up into a pattern of its own."];
     case "answer":
-      if (!answer) return ["The answer.", "Your settings leave no word to pick."];
-      if (answer.steered) return ["The answer.", `Your settings steer it to ${answer.ends ? "its end marker" : said(answer.text)}, not its own favourite, ${said(j.flow.top[0].text)}.`];
-      if (answer.ends) return ["The answer.", "It picks its end marker. The reply is finished."];
-      return ["The answer.", answer.favourite ? `${said(answer.text)} wins. Then it begins the next word.` : `The dice land on ${said(answer.text)}, not the favourite, ${said(j.flow.top[0].text)}.`];
+      if (!answer) return ["The answer.", "The settings leave no word to pick."];
+      if (answer.steered) return ["The answer.", `The settings steer it to ${answer.ends ? "its end marker" : said(answer.text)}, not its own favourite, ${said(j.flow.top[0].text)}.`];
+      if (answer.ends) return ["The answer.", "Add the end marker to finish the reply."];
+      return ["The answer.", answer.favourite ? `${said(answer.text)} wins. Then it begins the next word.` : `The draw lands on ${said(answer.text)}, not the favourite, ${said(j.flow.top[0].text)}.`];
     default: {
       const p = strongest[k - 3], w = p ? looks.at(k - 3, p.i) : 0, name = `Layer ${j.flow.layers[k - 2]?.layer ?? k - 3}.`;
       if (w < 0.4) return [name, "It only glances at these words."];
-      return [name, `Of all these words, it looks hardest at ${p.label === "." ? "the full stop" : said(p.label)}.`];
+      return [name, `${j.turns && !all ? "Of your words" : "Of all these words"}, it looks hardest at ${p.label === "." ? "the full stop" : said(p.label)}.`];
     }
   }
 }

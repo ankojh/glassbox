@@ -2666,6 +2666,9 @@ class BuiltModelStore:
         except BuilderError:
             return False
 
+    def delete(self, model_id: str) -> None:
+        shutil.rmtree(self.path_for(model_id))
+
     def _allocate_id(self, name: str, digest: str, models_dir: Path) -> str:
         suffix = re.sub(r"[^0-9a-f]", "", str(digest).lower())[:10] or secrets_hex(5)
         base = f"built-{_slugify(name)}-{suffix}"

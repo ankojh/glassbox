@@ -4,9 +4,16 @@ import { vis } from "../lib/color";
 export type AttendItem = { i: number; text: string; w: number; known?: boolean };
 
 const SVG_W = 680;
-const SVG_H = 148;
-const BASE_Y = 100;
-const PAD_X = 60;
+const SVG_H = 156;
+const BASE_Y = 104;
+const PAD_X = 64;
+
+/** Human-readable token label for beam diagrams: omit leading/trailing space dot. */
+function beamLabel(text: string): string {
+  if (/^ +$/.test(text)) return text.length === 1 ? "space" : `${text.length} spaces`;
+  const bare = text.replace(/^ +| +$/g, "");
+  return vis(bare.length > 0 ? bare : text);
+}
 
 export function AttentionBeams({
   attends,
@@ -17,7 +24,7 @@ export function AttentionBeams({
   lastPos: number;
   lastText: string;
 }) {
-  const { nodes, arcs } = useMemo(() => {
+  const { nodes, arcs, mobileTargets } = useMemo(() => {
     // Take top-5 targets and ensure lastPos (the query token) is included on the right.
     const byIdx = new Map<number, AttendItem>();
     for (const a of [...attends]
@@ -47,8 +54,7 @@ export function AttentionBeams({
 
     const maxDist = Math.max(...targets.map((t) => Math.abs(srcNode.x - t.x)), 1);
 
-    // Max arc peak <= 70% of SVG height (0.70 * 148 = 103.6px), capped at 88px so
-    // base(100) - peak(88) = 12px margin above top edge even with 10px stroke.
+    // Max arc peak <= 70% of SVG height, capped so top arc keeps >= 12px clearance.
     const maxPeak = Math.min(SVG_H * 0.7, BASE_Y - 12);
 
     const arcs = targets.map((tgt, rank) => {
@@ -67,47 +73,70 @@ export function AttentionBeams({
       };
     });
 
-    return { nodes, arcs };
+    const mobileTargets = nodes.filter((nd) => nd.w > 0 && nd.known !== false).sort((a, b) => b.w - a.w);
+    return { nodes, arcs, mobileTargets };
   }, [attends, lastPos, lastText]);
 
+  const maxMobileW = Math.max(...mobileTargets.map((t) => t.w), 1e-6);
+
   return (
-    <svg
-      className="beams"
-      viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-      role="img"
-      aria-label={`Attention from “${vis(lastText)}” to earlier tokens`}
-    >
-      {arcs.map((a) => (
-        <path
-          key={a.key}
-          className="beam"
-          d={a.d}
-          style={
-            {
-              strokeWidth: a.sw.toFixed(1),
-              strokeOpacity: a.op.toFixed(2),
-            } as React.CSSProperties
-          }
-        >
-          <title>{`${vis(a.tgt.text)}: ${Math.round(a.tgt.w * 100)}%`}</title>
-        </path>
-      ))}
-      {nodes.map((nd) => {
-        const label = vis(nd.text);
-        const short = label.length > 11 ? `${label.slice(0, 10)}…` : label;
-        const pctLabel = nd.known === false ? "" : `${Math.round(nd.w * 100)}%`;
-        return (
-          <g key={nd.i}>
-            <title>{`#${nd.i} ${label}${nd.known === false ? " (weight not included in top five)" : ` (${pctLabel})`}`}</title>
-            <text x={nd.x} y={122} textAnchor="middle">
-              {short}
-            </text>
-            <text data-weight-for={nd.i} className="w" x={nd.x} y={140} textAnchor="middle">
-              {pctLabel}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
+    <div className="beams-wrap">
+      <svg
+        className="beams"
+        viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+        role="img"
+        aria-label={`Attention from “${beamLabel(lastText)}” to earlier tokens`}
+      >
+        {arcs.map((a) => (
+          <path
+            key={a.key}
+            className="beam"
+            d={a.d}
+            style={
+              {
+                strokeWidth: a.sw.toFixed(1),
+                strokeOpacity: a.op.toFixed(2),
+              } as React.CSSProperties
+            }
+          >
+            <title>{`${beamLabel(a.tgt.text)}: ${Math.round(a.tgt.w * 100)}%`}</title>
+          </path>
+        ))}
+        {nodes.map((nd) => {
+          const label = beamLabel(nd.text);
+          const short = label.length > 12 ? `${label.slice(0, 11)}…` : label;
+          const pctLabel = nd.known === false ? "" : `${Math.round(nd.w * 100)}%`;
+          return (
+            <g key={nd.i}>
+              <title>{`#${nd.i} ${label}${nd.known === false ? " (weight not included in top five)" : ` (${pctLabel})`}`}</title>
+              <text x={nd.x} y={126} textAnchor="middle">
+                {short}
+              </text>
+              <text data-weight-for={nd.i} className="w" x={nd.x} y={146} textAnchor="middle">
+                {pctLabel}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Readable compact bar list on narrow mobile screens where a 680px arc SVG would shrink labels below 12px */}
+      <div className="beams-list" role="list" aria-label={`Top tokens attended by “${beamLabel(lastText)}”`}>
+        {mobileTargets.map((tgt) => {
+          const tokText = `${beamLabel(tgt.text)}${tgt.i === lastPos ? " (itself)" : ""}`;
+          return (
+            <div key={tgt.i} className="beams-list-row" role="listitem">
+              <span className="beams-list-tok" title={`#${tgt.i} ${tokText}`}>
+                {tokText}
+              </span>
+              <span className="beams-list-track" aria-hidden="true">
+                <i style={{ width: `${Math.max(3, (tgt.w / maxMobileW) * 100)}%` }} />
+              </span>
+              <span className="beams-list-pct num">{Math.round(tgt.w * 100)}%</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

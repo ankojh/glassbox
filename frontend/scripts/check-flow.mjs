@@ -1,0 +1,1891 @@
+#!/usr/bin/env node
+/**
+ * Standalone browser verification suite for Glassbox Flow.
+ *
+ * Usage:
+ *   node frontend/scripts/check-flow.mjs <server-url> [options]
+ *
+ * Options:
+ *   --suite=<name>   One of: still, edges, walk, steps, layout, prompts, speed, models, all (default: all)
+ *   --allow-8800     Explicitly permit running against port 8800 (refused by default)
+ *   --chrome=<path>  Path to Chrome/Chromium binary (auto-detected if omitted)
+ *   --jobs=<1..4>    Max parallel browsers for multi-item suites (default: 2, capped at 4)
+ *   --only=<names>   With --suite=edges: run only these cases, separated by commas
+ *   --shots=<dir>    Optional directory to save layout PNGs (390 & 1440, light & dark)
+ *
+ * Exits 0 if all selected checks pass, 1 otherwise. Always deletes its temporary
+ * server workspaces, closes Chrome processes, and removes temp profile directories.
+ */
+
+import { removeWorkspace } from "./flow-cleanup.mjs";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const ALL_PARTS = [
+  "transformer", "model",
+  "text", "prompt", "template", "openturn", "tokenizer", "ids", "embedding",
+  "layers", "layer", "norm1", "attention", "qkv", "position", "scores", "mask", "softmax", "sum", "heads", "map", "output",
+  "add1", "norm2", "mlp", "widen", "gate", "neurons", "narrow", "add2", "stream",
+  "finalnorm", "unembedding", "probabilities", "sampling", "draw", "next", "loop", "cache", "stopping",
+];
+
+// Order visited when pressing "Next" from Transformer (excluding off-chain Model fact sheet).
+const NEXT_CHAIN_MIN = 38;
+
+const VIEWPORTS = [
+  { w: 390, h: 844 },
+  { w: 820, h: 1024 },
+  { w: 1000, h: 800 },
+  { w: 1440, h: 900 },
+  { w: 1920, h: 1080 },
+];
+
+const LAYOUT_SCREENS = [
+  { id: "glass", hash: "#flow", waitSel: ".glass" },
+  { id: "map", hash: "#flow/transformer", waitSel: '[data-part-view="transformer"]' },
+  { id: "layer", hash: "#flow/layer-13", waitSel: '[data-part-view="layer"]' },
+  { id: "attention", hash: "#flow/layer-13/attention", waitSel: '[data-part-view="attention"]' },
+  { id: "scores", hash: "#flow/layer-13/attention/scores", waitSel: '[data-part-view="scores"]' },
+  { id: "gate", hash: "#flow/layer-13/mlp/gate", waitSel: '[data-part-view="gate"]' },
+  { id: "sampling", hash: "#flow/sampling", waitSel: '[data-part-view="sampling"]' },
+  { id: "az", hash: "#flow/a-z", waitSel: '[data-part-view="a-z"]' },
+];
+
+const PROMPT_CASES = [
+  {
+    id: "default",
+    setup: null,
+  },
+  {
+    id: "one-word",
+    setup: { compose: { mode: "chat", messages: [{ role: "user", content: "Ocean" }] } },
+  },
+  {
+    id: "250-tokens",
+    setup: {
+      compose: {
+        mode: "chat",
+        messages: [{
+          role: "user",
+          content: Array.from(
+            { length: 24 },
+            (_, i) => `Sentence ${i + 1}: gentle waves roll across the dark blue ocean under quiet northern stars tonight.`
+          ).join(" "),
+        }],
+      },
+    },
+  },
+  {
+    id: "emoji-scripts",
+    setup: {
+      compose: {
+        mode: "chat",
+        messages: [{ role: "user", content: "Hello 🌍 こんにちは مرحبا café 🚀 naïve" }],
+      },
+    },
+  },
+  {
+    id: "plain-text",
+    setup: {
+      compose: { mode: "raw", raw: "The deep blue ocean stretches past the horizon." },
+    },
+  },
+  {
+    id: "ended-reply",
+    setup: {
+      compose: { mode: "chat", messages: [{ role: "user", content: "Say yes." }] },
+      generate: 24,
+    },
+  },
+];
+
+const MODEL_CASES = [
+  {
+    id: "mha-untied",
+    allowMoeNotice: false,
+    spec: {
+      name: "chk-mha-untied",
+      family: "llama",
+      vocab_size: 257,
+      max_position_embeddings: 128,
+      num_hidden_layers: 2,
+      hidden_size: 32,
+      num_attention_heads: 4,
+      num_key_value_heads: 4,
+      head_dim: 8,
+      mlp_expansion: 2.0,
+      norm_type: "rmsnorm",
+      activation: "silu",
+      position_scheme: "rope",
+      tie_word_embeddings: false,
+      tokenizer_template: "plain_continuation",
+      seed: 42,
+    },
+  },
+  {
+    id: "gpt2-plain",
+    allowMoeNotice: false,
+    spec: {
+      name: "chk-gpt2",
+      family: "gpt2",
+      vocab_size: 257,
+      max_position_embeddings: 128,
+      num_hidden_layers: 2,
+      hidden_size: 32,
+      num_attention_heads: 4,
+      num_key_value_heads: 4,
+      head_dim: 8,
+      mlp_expansion: 2.0,
+      norm_type: "layernorm",
+      activation: "gelu_new",
+      position_scheme: "learned_absolute_table",
+      tie_word_embeddings: true,
+      tokenizer_template: "plain_continuation",
+      seed: 42,
+    },
+  },
+  {
+    id: "moe-last",
+    allowMoeNotice: true,
+    spec: {
+      name: "chk-moe",
+      family: "llama",
+      vocab_size: 257,
+      max_position_embeddings: 128,
+      num_hidden_layers: 2,
+      hidden_size: 32,
+      num_attention_heads: 4,
+      num_key_value_heads: 2,
+      head_dim: 8,
+      mlp_expansion: 2.0,
+      norm_type: "rmsnorm",
+      activation: "silu",
+      position_scheme: "rope",
+      tie_word_embeddings: true,
+      tokenizer_template: "plain_continuation",
+      moe_enabled: true,
+      moe_num_experts: 4,
+      moe_top_k: 2,
+      moe_layers: "last",
+      seed: 42,
+    },
+  },
+];
+
+// ---------------------------------------------------------------------------
+// CLI argument parsing & safety guard
+// ---------------------------------------------------------------------------
+
+function parseArgs(argv) {
+  let url = "";
+  let suite = "all";
+  let allow8800 = false;
+  let chrome = process.env.CHROME_BIN || "";
+  let jobs = 2;
+  let shotsDir = "";
+  let only = "";
+
+  for (const arg of argv.slice(2)) {
+    if (arg === "--allow-8800") allow8800 = true;
+    else if (arg.startsWith("--suite=")) suite = arg.slice("--suite=".length);
+    else if (arg.startsWith("--chrome=")) chrome = arg.slice("--chrome=".length);
+    else if (arg.startsWith("--jobs=")) jobs = Number(arg.slice("--jobs=".length));
+    else if (arg.startsWith("--only=")) only = arg.slice("--only=".length);
+    else if (arg.startsWith("--shots=")) shotsDir = arg.slice("--shots=".length);
+    else if (arg === "--help" || arg === "-h") {
+      console.log("Usage: node frontend/scripts/check-flow.mjs <server-url> [--suite=still|edges|walk|steps|layout|prompts|speed|models|all] [--allow-8800] [--chrome=<path>] [--jobs=1..4] [--shots=<dir>]");
+      process.exit(0);
+    } else if (!arg.startsWith("-") && !url) {
+      url = arg;
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+
+  if (!url) {
+    throw new Error("Missing server URL argument, e.g.: node frontend/scripts/check-flow.mjs http://127.0.0.1:8899");
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Invalid server URL: ${url}`);
+  }
+
+  const effectivePort = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+  if (effectivePort === "8800" && !allow8800) {
+    throw new Error("Refusing to run against port 8800 by default. Point at a test server (e.g. :8899) or pass --allow-8800.");
+  }
+
+  const validSuites = new Set(["still", "edges", "walk", "steps", "layout", "prompts", "speed", "models", "all"]);
+  if (!validSuites.has(suite)) {
+    throw new Error(`Invalid --suite=${suite}. Expected one of: ${[...validSuites].join(", ")}`);
+  }
+
+  if (!Number.isFinite(jobs) || jobs < 1) jobs = 1;
+  if (jobs > 4) jobs = 4;
+
+  const baseUrl = `${parsed.protocol}//${parsed.host}`;
+  return { baseUrl, suite, chrome, jobs, shotsDir, only };
+}
+
+function findChrome(explicitPath) {
+  if (explicitPath) {
+    if (!fs.existsSync(explicitPath)) throw new Error(`Chrome binary not found: ${explicitPath}`);
+    return explicitPath;
+  }
+
+  const candidates = [
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  ];
+
+  const traycerRoot = path.join(os.homedir(), ".traycer", "browsers", "chrome");
+  if (fs.existsSync(traycerRoot)) {
+    for (const entry of fs.readdirSync(traycerRoot)) {
+      candidates.push(path.join(traycerRoot, entry, "chrome-linux64", "chrome"));
+    }
+  }
+
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  throw new Error("Could not find Chrome/Chromium. Pass --chrome=/path/to/chrome or set CHROME_BIN.");
+}
+
+// ---------------------------------------------------------------------------
+// Minimal CDP browser harness (zero external dependencies, always cleans up)
+// ---------------------------------------------------------------------------
+
+/** Test models that could not be deleted. */
+const leftBehind = [];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const activeBrowsers = new Set();
+/** How to close each open page, with everything it made on the server. */
+const openPages = new Set();
+
+function cleanupAllBrowsers() {
+  for (const cleanup of activeBrowsers) {
+    try { cleanup(); } catch { /* ignore */ }
+  }
+  activeBrowsers.clear();
+}
+
+/** Close every browser that is still open the proper way, so the workspaces and models it made go too. */
+async function closeEverything() {
+  await Promise.race([Promise.allSettled([...openPages].map((close) => close())), wait(9000)]);
+  cleanupAllBrowsers();
+}
+let stopping = false;
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(sig, () => {
+    // A second signal means now.
+    if (stopping) { cleanupAllBrowsers(); process.exit(143); }
+    stopping = true;
+    console.log(`Stopped by ${sig}: removing what was made…`);
+    void closeEverything().finally(() => process.exit(143));
+  });
+}
+process.on("exit", cleanupAllBrowsers);
+
+async function openBrowser(chromePath, url, { w = 1440, h = 900 } = {}) {
+  const prof = fs.mkdtempSync(path.join(os.tmpdir(), "glassbox-check-"));
+  const proc = spawn(
+    chromePath,
+    [
+      "--headless=new",
+      "--no-sandbox",
+      "--disable-gpu-sandbox",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${prof}`,
+      "--hide-scrollbars",
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "about:blank",
+    ],
+    { stdio: ["ignore", "ignore", "pipe"] }
+  );
+
+  let ws = null;
+  let closed = false;
+  const cleanupSync = () => {
+    if (closed) return;
+    closed = true;
+    try { ws?.close(); } catch { /* ignore */ }
+    try { proc.kill("SIGKILL"); } catch { /* ignore */ }
+    try { fs.rmSync(prof, { recursive: true, force: true }); } catch { /* ignore */ }
+    activeBrowsers.delete(cleanupSync);
+  };
+  activeBrowsers.add(cleanupSync);
+
+  try {
+    const wsUrl = await new Promise((resolve, reject) => {
+      let buf = "";
+      const timer = setTimeout(() => reject(new Error(`Chrome did not start within 15s:\n${buf.slice(-600)}`)), 15000);
+      proc.once("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Chrome exited early (${code}):\n${buf.slice(-600)}`));
+      });
+      proc.stderr.on("data", (chunk) => {
+        buf += chunk.toString();
+        const m = buf.match(/ws:\/\/\S+/);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[0]);
+        }
+      });
+    });
+
+    const port = new URL(wsUrl).port;
+    let tab = null;
+    for (let attempt = 0; attempt < 50 && !tab; attempt++) {
+      try {
+        const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+        tab = targets.find((t) => t.type === "page") || null;
+      } catch { /* retry */ }
+      if (!tab) await wait(100);
+    }
+    if (!tab) throw new Error("No page target found in Chrome");
+
+    ws = new WebSocket(tab.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+
+    let nextId = 0;
+    const pending = new Map();
+    const errs = [];
+    const requests = [];
+
+    ws.onmessage = (evt) => {
+      const msg = JSON.parse(evt.data);
+      if (msg.id) {
+        const fn = pending.get(msg.id);
+        if (fn) {
+          pending.delete(msg.id);
+          fn(msg);
+        }
+        return;
+      }
+      if (msg.method === "Runtime.exceptionThrown") {
+        const d = msg.params.exceptionDetails;
+        errs.push(`EXC ${d.exception?.description || d.text}`);
+      } else if (msg.method === "Runtime.consoleAPICalled" && (msg.params.type === "error" || msg.params.type === "warning")) {
+        const txt = msg.params.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 300);
+        errs.push(`CON(${msg.params.type}) ${txt}`);
+      } else if (msg.method === "Network.requestWillBeSent") {
+        requests.push(msg.params.request.url);
+      } else if (msg.method === "Network.responseReceived" && msg.params.response.status >= 400) {
+        errs.push(`HTTP ${msg.params.response.status} ${msg.params.response.url}`);
+      }
+    };
+
+    const send = (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        const id = ++nextId;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error(`CDP timeout: ${method}`));
+        }, 25000);
+        pending.set(id, (res) => {
+          clearTimeout(timer);
+          if (res.error) reject(new Error(`CDP ${method}: ${res.error.message}`));
+          else resolve(res);
+        });
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+
+    const ev = async (expression) => {
+      const res = await send("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (res.result?.exceptionDetails) {
+        throw new Error(res.result.exceptionDetails.exception?.description || res.result.exceptionDetails.text);
+      }
+      return res.result?.result?.value;
+    };
+
+    const size = (width, height) =>
+      send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+
+    const until = async (expr, timeoutMs = 25000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < timeoutMs) {
+        if (await ev(`Boolean(${expr})`).catch(() => false)) return true;
+        await wait(120);
+      }
+      const snippet = await ev("document.body ? document.body.innerText.slice(0, 240) : ''").catch(() => "");
+      throw new Error(`Timeout waiting for (${expr}). Errors: ${errs.join(" | ")}. Body: ${snippet.replace(/\s+/g, " ")}`);
+    };
+
+    const shot = async (filePath) => {
+      const res = await send("Page.captureScreenshot", { format: "png" });
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, Buffer.from(res.result.data, "base64"));
+    };
+
+    const navigate = async (nextUrl) => {
+      await send("Page.navigate", { url: nextUrl });
+    };
+
+    const apiPost = async (apiPath, body) => {
+      return ev(`(async () => {
+        const tok = sessionStorage.getItem('glassbox.workspace');
+        const headers = {};
+        if (tok) headers['X-Lab-Workspace'] = tok;
+        const init = { method: 'POST', headers };
+        if (${body !== undefined ? "true" : "false"}) {
+          headers['Content-Type'] = 'application/json';
+          init.body = ${JSON.stringify(body === undefined ? null : JSON.stringify(body))};
+        }
+        const r = await fetch(${JSON.stringify(apiPath)}, init);
+        return { status: r.status, body: (await r.text()).slice(0, 300) };
+      })()`);
+    };
+
+    /** Ids of the models this page made. They outlive the workspace, so they are deleted on their own. */
+    const models = [], modelNames = [];
+    let closing = null;
+    const close = () => (closing ??= (async () => {
+      let told = false;
+      try {
+        await Promise.race([
+          ev(`(async () => {
+            return (${removeWorkspace})(${JSON.stringify(models)}, ${JSON.stringify(modelNames)});
+          })()`).then((left) => { for (const id of left ?? []) leftBehind.push(id); told = true; }),
+          wait(6000),
+        ]);
+      } catch { /* the page is gone: said below */ }
+      if (!told) leftBehind.push(...new Set([...models, ...modelNames]), "workspace (the page stopped answering)");
+      openPages.delete(close);
+      cleanupSync();
+    })());
+    openPages.add(close);
+
+    await send("Page.enable");
+    await send("Runtime.enable");
+    await send("Network.enable");
+    await size(w, h);
+    await navigate(url);
+
+    return { ev, send, size, until, shot, navigate, apiPost, errs, requests, models, modelNames, close };
+  } catch (err) {
+    cleanupSync();
+    throw err;
+  }
+}
+
+async function runPool(items, maxConcurrent, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(maxConcurrent, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+// ---------------------------------------------------------------------------
+// Shared DOM inspection helpers
+// ---------------------------------------------------------------------------
+
+const CHECK_PAGE_SCRIPT = `(() => {
+  const root = document.querySelector('.fi-root');
+  if (!root) return { ok: false, reason: 'missing .fi-root' };
+  const head = root.querySelector('.fi-head')?.textContent?.trim() || '';
+  const text = root.innerText || '';
+  const details = [...root.querySelectorAll('.fi-sections details')];
+  const summaries = details.map(d => d.querySelector('summary')?.textContent?.trim() || '');
+  const hasQuiz = summaries.some(s => /quick check/i.test(s));
+  const hasChange = summaries.some(s => /change it/i.test(s));
+  const notices = [];
+  if (/cannot open|cannot show/i.test(text)) {
+    const m = text.match(/[^.\\n]*(?:cannot open|cannot show)[^.\\n]*/i);
+    notices.push(m ? m[0].trim() : 'cannot open/show');
+  }
+  if (/mixture of experts/i.test(text) && /no single row of neurons/i.test(text)) {
+    notices.push('MoE router explanation');
+  }
+  return {
+    ok: true,
+    head,
+    textLen: text.length,
+    secCount: details.length,
+    summaries,
+    hasQuiz,
+    hasChange,
+    notices,
+    hasNaN: /\\bNaN\\b/.test(text),
+    hasUndefined: /\\bundefined\\b/.test(text),
+    hasBlackBox: /black\\s*box/i.test(text),
+    hasDice: /\\bdice\\b/i.test(text),
+  };
+})()`;
+
+const CHECK_LAYOUT_SCRIPT = `(() => {
+  const vw = window.innerWidth;
+  const docSw = document.documentElement.scrollWidth;
+  const mainEl = document.querySelector('.main');
+  const mainSw = mainEl ? mainEl.scrollWidth : 0;
+  const mainCw = mainEl ? mainEl.clientWidth : 0;
+  const overflow = docSw > vw + 1 || (mainEl && mainSw > mainCw + 1);
+
+  const clipped = [];
+  const checkSelectors = [
+    '.fi-head', '.fi-crumb', '.fi-tile b', '.fi-tile small', '.fi-az-name b',
+    '.fi-find-input', '.fi-btn', '.fi-link-btn', '.fi-pill-link', '.g-btn', '.c-row b'
+  ];
+  // Text that runs out of its own button, tile or table cell.
+  const root = document.querySelector('.fi-root');
+  const texts = root && document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let k = texts?.nextNode(); k; k = texts.nextNode()) {
+    const p = k.parentElement, box = p.closest('button, td, th');
+    if (!k.data.trim() || !box || p.closest('svg, [aria-hidden=true]') || !p.checkVisibility()) continue;
+    let cut = p;
+    while (cut !== box && getComputedStyle(cut).overflowX === 'visible') cut = cut.parentElement;
+    if (getComputedStyle(cut).overflowX !== 'visible') continue;
+    const range = document.createRange(); range.selectNodeContents(k);
+    const t = range.getBoundingClientRect(), q = box.getBoundingClientRect();
+    if (t.width > 2 && q.width > 2 && (t.right > q.right + 2 || t.left < q.left - 2)) clipped.push({ sel: box.tagName, kind: 'spills-out', text: k.data.trim().slice(0, 60), by: Math.round(Math.max(t.right - q.right, q.left - t.left)) });
+  }
+
+  const canvasCtx = document.createElement('canvas').getContext('2d');
+
+  for (const sel of checkSelectors) {
+    for (const el of document.querySelectorAll(sel)) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') continue;
+
+      if (el.tagName === 'INPUT' && el.placeholder && canvasCtx) {
+        canvasCtx.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+        const phW = canvasCtx.measureText(el.placeholder).width;
+        const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        if (phW > avail + 2) {
+          clipped.push({ sel, kind: 'placeholder', text: el.placeholder, phW: Math.round(phW), avail: Math.round(avail) });
+        }
+        continue;
+      }
+
+      if (cs.textOverflow === 'ellipsis' || cs.overflowX === 'auto' || cs.overflowX === 'scroll') continue;
+      if ((cs.overflowX === 'hidden' || cs.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 3) {
+        clipped.push({
+          sel,
+          kind: 'horizontal-clip',
+          text: (el.textContent || '').trim().slice(0, 60),
+          sw: Math.round(el.scrollWidth),
+          cw: Math.round(el.clientWidth),
+        });
+      }
+      if (rect.right > vw + 2 && !el.closest('[style*="overflow"], .fi-map, table')) {
+        clipped.push({
+          sel,
+          kind: 'off-right-edge',
+          text: (el.textContent || '').trim().slice(0, 60),
+          right: Math.round(rect.right),
+          vw,
+        });
+      }
+    }
+  }
+
+  return { vw, docSw, mainSw, mainCw, overflow, clipped: clipped.slice(0, 8) };
+})()`;
+
+// ---------------------------------------------------------------------------
+// Suites
+// ---------------------------------------------------------------------------
+
+/** Pages that must stay where the reader left them. Between them they use every kind of page and every late detail. */
+const STILL_PARTS = [
+  "transformer", "layer-13", "layer-13/attention", "layer-13/attention/scores", "layer-13/mlp/neurons",
+  "layers", "text/embedding", "next/stopping", "a-z",
+];
+
+/** Where one page stands: how far it is scrolled, what has the focus, and how high every block is. */
+const STILL_SCRIPT = `((doc) => {
+  // Frames share one focus, so a page is also asked whether it called for the focus, or lost the control that had it.
+  const win = doc.defaultView, main = doc.querySelector('.main'), a = win.__control ?? doc.activeElement;
+  const blocks = [...doc.querySelectorAll('.fi-head, .fi-way, .fi-foot, .fi-picture, .fi-picture > *, .fi-sections > *, .fi-map > *')];
+  return {
+    at: Math.round((main ? main.scrollTop : 0) + doc.scrollingElement.scrollTop),
+    focus: win.__asked ? 'taken by ' + win.__asked : a ? (a.isConnected ? '' : 'gone: ') + a.tagName + ':' + (a.textContent || a.value || '').trim().slice(0, 40) : 'none',
+    heights: blocks.map((e) => (e.className || e.tagName).toString().split(' ')[0] + ' ' + Math.round(e.getBoundingClientRect().height)).join(', '),
+  };
+})`;
+
+/**
+ * While the reader is still, nothing moves: not the page, not the focus, not the height of a block.
+ * Every page is a frame of its own inside one browser, so all of them wait at the same time. The wait
+ * covers one whole round of the app's regular requests, because those used to send the page to its top.
+ */
+async function suiteStill(ctx) {
+  const failures = [];
+  let watched = 0, rounds = 0, back = "";
+  await runPool([{ w: 390, h: 844 }, { w: 1440, h: 900 }], 2, async (vp) => {
+    const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/transformer`, vp);
+    try {
+      await b.until(`document.querySelector('[data-part-view="transformer"]')`, 25000);
+      // Going back with the browser returns to where the reader was on that page.
+      await b.ev(`location.hash = '#flow/layer-13/attention'`);
+      await b.until(`document.querySelector('[data-part-view="attention"] .fi-sections')`);
+      await wait(700);
+      await b.ev(`document.querySelector('.main').scrollTop = 500`);
+      await wait(200);
+      const left = await b.ev(`document.querySelector('.main').scrollTop`);
+      await b.ev(`document.querySelector('[data-action="next-part"]').click()`);
+      await b.until(`document.querySelector('[data-part-view="qkv"]')`);
+      await wait(300);
+      const opened = await b.ev(`(${STILL_SCRIPT})(document)`);
+      if (opened.at !== 0 || !opened.focus.startsWith("H1")) failures.push(`${vp.w}px: opening a part must start at its top, on its headline: ${opened.at} ${opened.focus}`);
+      await b.ev(`history.back()`);
+      await b.until(`document.querySelector('[data-part-view="attention"]')`);
+      await wait(700);
+      const returned = await b.ev(`document.querySelector('.main').scrollTop`);
+      back += `${vp.w}px ${left}->${returned} `;
+      if (left < 300 || Math.abs(returned - left) > 2) failures.push(`${vp.w}px: Back went to ${returned}, but the reader had left the page at ${left}`);
+
+      const tInfo = () => b.requests.filter((u) => /\/api\/info$/.test(u)).length;
+      await b.ev(`(() => {
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;inset:0;overflow:hidden;z-index:9999;background:#fff';
+        for (const part of ${JSON.stringify(STILL_PARTS)}) {
+          const f = document.createElement('iframe');
+          f.dataset.part = part;
+          f.style.cssText = 'position:absolute;left:0;top:0;border:0;width:${vp.w}px;height:${vp.h}px';
+          f.src = '/#flow/' + part;
+          box.append(f);
+        }
+        document.body.append(box);
+      })()`);
+      const each = (body) => b.ev(`[...document.querySelectorAll('iframe')].map((f) => { const doc = f.contentDocument, part = f.dataset.part; ${body} })`);
+      await b.until(`[...document.querySelectorAll('iframe')].every((f) => f.contentDocument?.querySelector('.fi-sections, .fi-map, .fi-az-row'))`, 30000);
+      await wait(2500);
+      await each(`doc.querySelector('.main').scrollTop = 600; return 0`);
+      await wait(300);
+      // A control in view gets the focus, as it has after a reader used it.
+      await each(`
+        const from = (e) => Math.abs(e.getBoundingClientRect().top - ${vp.h} / 2);
+        const can = [...doc.querySelectorAll('.fi-root summary, .fi-root button, .fi-root a')].filter((e) => !e.disabled && e.offsetParent);
+        const win = doc.defaultView, focus = win.HTMLElement.prototype.focus;
+        win.__control = can.sort((a, z) => from(a) - from(z))[0];
+        win.__control?.focus({ preventScroll: true });
+        win.HTMLElement.prototype.focus = function (o) { win.__asked = this.tagName + ' ' + (this.textContent || '').trim().slice(0, 30); return focus.call(this, o); };
+        return 0;`);
+      await wait(200);
+      const first = await each(`return (${STILL_SCRIPT})(doc)`);
+      first.forEach((s, i) => { if (/^(BODY|H1|none)/.test(s.focus)) failures.push(`${vp.w}px #flow/${STILL_PARTS[i]}: no control could take the focus, so nothing was proven`); });
+      const t0 = Date.now(), info0 = tInfo();
+      const moved = new Set();
+      const watch = async () => {
+        const now = await each(`return (${STILL_SCRIPT})(doc)`);
+        now.forEach((s, i) => {
+          const part = STILL_PARTS[i], was = first[i], sec = ((Date.now() - t0) / 1000).toFixed(1);
+          const say = (what, a, z) => { const key = `${part} ${what}`; if (!moved.has(key)) { moved.add(key); failures.push(`${vp.w}px #flow/${part}: ${what} changed after ${sec}s without the reader: ${a} -> ${z}`); } };
+          if (s.at !== was.at) say("position", was.at, s.at);
+          if (s.focus !== was.focus) say("focus", was.focus, s.focus);
+          if (s.heights !== was.heights) {
+            const a = was.heights.split(", "), z = s.heights.split(", "), n = z.findIndex((x, k) => x !== a[k]);
+            say("height", a[n], z[n]);
+          }
+        });
+      };
+      // At least 12 seconds, and until every page has made its regular request once more.
+      while (Date.now() - t0 < 12000 || (tInfo() - info0 < STILL_PARTS.length + 1 && Date.now() - t0 < 24000)) {
+        await watch();
+        await wait(250);
+      }
+      await wait(800);
+      await watch();
+      if (tInfo() - info0 < STILL_PARTS.length + 1) failures.push(`${vp.w}px: the regular request did not come round, so nothing was proven`);
+      first.forEach((s, i) => { if (s.at < 100 && STILL_PARTS[i] !== "transformer") failures.push(`${vp.w}px #flow/${STILL_PARTS[i]}: could not be scrolled, so nothing was proven`); });
+      watched += first.length;
+      rounds += tInfo() - info0;
+      if (b.errs.length) failures.push(`${vp.w}px: errors: ${b.errs.slice(0, 3).join(" | ")}`);
+    } finally {
+      await b.close();
+    }
+  });
+  return { suite: "still", pass: failures.length === 0, summary: `pages=${watched}, regular requests seen=${rounds}, back=${back.trim()}`, failures };
+}
+
+/** Small tools inside the page: press a button by its words, type, and hold an answer back as a slow server would. */
+const PAGE_TOOLS = `(() => {
+  const real = window.fetch.bind(window), holds = [];
+  window.fetch = async (u, o) => {
+    const h = holds.find((x) => x.left > 0 && x.re.test(String(u)));
+    if (h) h.left--;
+    if (h?.lose) { h.hit++; return new Response('{"detail":"lost on the way"}', { status: 503, headers: { 'Content-Type': 'application/json' } }); }
+    if (h?.before) { h.hit++; await h.gate; return real(u, o); }
+    const r = await real(u, o);
+    if (h) { h.hit++; await h.gate; }
+    return r;
+  };
+  const shown = (e) => e.offsetParent !== null;
+  window.__t = {
+    /** Keep an answer back until free(). \`before\` keeps the question back instead, \`lose\` answers with an error. */
+    hold(re, n = 1, how = {}) { const h = { re: new RegExp(re), left: n, hit: 0, ...how }; h.gate = new Promise((ok) => { h.free = ok; }); holds.push(h); return holds.length - 1; },
+    hit: (i) => holds[i].hit,
+    free(i) { holds[i].left = 0; holds[i].free(); },
+    btn(re, root = document) { const b = [...root.querySelectorAll('button, a')].find((e) => shown(e) && !e.disabled && new RegExp(re, 'i').test((e.textContent || '').trim())); if (!b) throw new Error('no button ' + re); return b; },
+    press(re, root) { this.btn(re, root).click(); },
+    type(sel, v) {
+      const e = [...document.querySelectorAll(sel)].find(shown); if (!e) throw new Error('no field ' + sel);
+      const proto = e.tagName === 'SELECT' ? HTMLSelectElement : e.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement;
+      Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(e, v);
+      e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    },
+    async api(path, body, method) {
+      const headers = { 'X-Lab-Workspace': sessionStorage.getItem('glassbox.workspace') };
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      const r = await real('/api' + path, { method: method || (body === undefined ? 'GET' : 'POST'), headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      const answer = (await r.text()).trim();
+      let d; try { d = JSON.parse(answer); } catch { d = JSON.parse(answer.split('\\n').pop()); } // a stream: its last line tells how it ended
+      if (!r.ok) throw new Error(path + ' ' + r.status + ' ' + JSON.stringify(d).slice(0, 200)); return d;
+    },
+    root: () => document.querySelector('.fi-root'),
+    said: () => (document.querySelector('.fi-root, .flow-col') || document.body).innerText,
+    top: () => document.querySelector('.main').scrollTop,
+  };
+})()`;
+
+/** A very small untrained model of one family. */
+const tiny = (family, change = {}) => ({
+  ...MODEL_CASES.find((m) => (family === "gpt2" ? m.id === "gpt2-plain" : m.id === "mha-untied")).spec,
+  name: `chk-edge-${family}-${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`, ...change,
+});
+/** Make a model and use it in this page’s workspace. It is deleted when the page is closed. */
+async function makeModel(b, spec) {
+  b.modelNames.push(spec.name);
+  const made = await b.ev(`(async () => {
+    const tok = sessionStorage.getItem('glassbox.workspace');
+    const r = await fetch('/api/builder/create', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lab-Workspace': tok }, body: ${JSON.stringify(JSON.stringify({ spec, activate: true }))} });
+    const d = await r.json();
+    return { status: r.status, id: d.model_id, text: JSON.stringify(d).slice(0, 300) };
+  })()`);
+  if (made.id) b.models.push(made.id);
+  if (made.status >= 400) throw new Error(`could not make ${spec.name}: ${made.status} ${made.text}`);
+  return spec.name;
+}
+
+/** A browser with a text and settings of its own, on the page asked for. */
+async function startCase(ctx, { hash, wait: sel, setup = [], model = null, w = 1440, h = 900 }) {
+  const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/transformer`, { w, h });
+  try {
+    await b.until(`document.querySelector('[data-part-view="transformer"]')`, 25000);
+    await b.send("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_TOOLS });
+    await b.ev(PAGE_TOOLS);
+    if (model) await makeModel(b, model);
+    for (const [path, body] of setup) await b.ev(`__t.api(${JSON.stringify(path)}, ${JSON.stringify(body)}).then(() => 0)`);
+    await b.ev(`location.hash = ${JSON.stringify(hash)}`);
+    await b.send("Page.reload", {});
+    await wait(300);
+    await b.until(`window.__t && document.querySelector(${JSON.stringify(sel)})`, 25000);
+    await wait(300);
+    b.errs.length = 0;
+    return b;
+  } catch (e) {
+    await b.close();
+    throw e;
+  }
+}
+const view = (part) => `[data-part-view="${part}"]`;
+const raw = (text) => ["/compose", { mode: "raw", raw: text }];
+/** Change the text on the Prompt page, without running it yet. */
+async function retype(b, text) {
+  await b.ev(`location.hash = '#flow/prompt'`);
+  await b.until(`document.querySelector('${view("prompt")}')`);
+  await wait(150);
+  await b.ev(`document.querySelector('textarea[aria-label="Prompt text"]') ? 0 : __t.press('^Change', document.querySelector('[data-station="1"]'))`);
+  await b.until(`document.querySelector('textarea[aria-label="Prompt text"]')`);
+  await b.ev(`__t.type('textarea[aria-label="Prompt text"]', ${JSON.stringify(text)})`);
+  await wait(80);
+  await b.ev(`__t.press('^Apply$', document.querySelector('[data-station="1"]'))`);
+  await b.until(`/hasn.t been run yet/.test(document.body.innerText)`);
+}
+
+/** Rare moments: late answers, repeated layers, other settings. Each one was a fault once. */
+const EDGE_CASES = {
+  /** A shorter text while a page still holds details of the longer one. */
+  async "shorter-text"(ctx, fail) {
+    for (const [part, sel] of [["heads", ".fa-heads"], ["scores", ".fa-rows"]]) {
+      const b = await startCase(ctx, { hash: `#flow/layer-0/attention/${part}`, wait: sel, setup: [raw("The capital of France is Paris")] });
+      try {
+        await retype(b, "Hi");
+        await b.ev(`location.hash = '#flow/layer-0/attention/${part}'`);
+        await b.until(`document.querySelector('${view(part)}')`);
+        const h = await b.ev(`__t.hold('/api/flow/(inside|match)', 9)`);
+        await b.ev(`__t.press('^Rerun now')`);
+        await b.until(`__t.hit(${h}) > 0`);
+        await wait(300);
+        const during = await b.ev(`__t.root() ? __t.root().innerText : 'BLANK PAGE'`);
+        if (during === "BLANK PAGE") { fail(`${part}: the page went blank: ${b.errs[0]?.slice(0, 160)}`); continue; }
+        const old = during.match(/France|Paris|capital/);
+        if (old) fail(`${part}: “${old[0]}” from the old text is still shown beside the new text`);
+        await b.ev(`__t.free(${h})`);
+        await b.until(`document.querySelector(${JSON.stringify(sel)}) && /Hi/.test(__t.root().innerText)`, 8000).catch(() => fail(`${part}: the new text never appeared`));
+        if (b.errs.length) fail(`${part}: ${b.errs[0].slice(0, 200)}`);
+      } finally { await b.close(); }
+    }
+  },
+
+  /** Leave Flow while it is asking, change the text elsewhere, come back: the old answer must not win. */
+  async "left-and-back"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/transformer", wait: view("transformer"), setup: [raw("The capital of France is")] });
+    try {
+      await retype(b, "The capital of Italy is");
+      const h = await b.ev(`__t.hold('/api/flow$')`);
+      await b.ev(`__t.press('^Rerun now')`);
+      await b.until(`__t.hit(${h}) > 0`);
+      await b.ev(`(async () => { __t.press('^Debug', document.querySelector('header')); })()`);
+      await b.until(`!__t.root()`);
+      await b.until(`[...document.querySelectorAll('textarea[aria-label="Raw prompt"]')].length`);
+      await b.ev(`__t.type('textarea[aria-label="Raw prompt"]', 'Roses are')`);
+      await wait(80);
+      await b.ev(`__t.press('^Apply prompt')`);
+      await wait(400);
+      await b.ev(`__t.press('^Flow', document.querySelector('header'))`);
+      await wait(1200);
+      await b.ev(`location.hash = '#flow/ids'`);
+      await b.until(`document.querySelector('${view("ids")}')`);
+      await wait(300);
+      await b.ev(`__t.free(${h})`);
+      await wait(900);
+      const said = await b.ev(`__t.root().innerText`);
+      if (/Italy|capital/.test(said)) fail("the answer for the old text replaced the newer one");
+      if (!/oses \(place 1\)/.test(said)) fail(`the newer text is not shown: ${said.slice(0, 160).replace(/\s+/g, " ")}`);
+    } finally { await b.close(); }
+  },
+
+  /** The same layer run twice: each time keeps its own place in the pickers, the labels, the link, Next and Back. */
+  async "layer-twice"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/layers", wait: ".fi-lens-grid", setup: [raw("The capital of France is"), ["/knobs", { layer_order: [0, 2, 0, 3] }]] });
+    const slot = `Number([...document.querySelectorAll('.fi-layer-select')].find((s) => /layer/i.test(s.getAttribute('aria-label')))?.value ?? -1)`;
+    const state = async () => ({ slot: await b.ev(slot), hash: await b.ev("location.hash"), crumb: await b.ev(`document.querySelector('.fi-crumb').innerText.replace(/\\s+/g, ' ')`) });
+    try {
+      await b.ev(`document.querySelectorAll('.fi-lens-cell')[3].click()`);
+      await wait(250);
+      const on = await b.ev(`[...document.querySelectorAll('.fi-lens-cell')].map((c, i) => c.getAttribute('aria-pressed') === 'true' ? i : -1).filter((i) => i >= 0).join()`);
+      if (on !== "3") fail(`picking the second layer 0 marks box ${on}, not box 3`);
+      await b.ev(`__t.press('^Open layer')`);
+      await b.until(`document.querySelector('${view("layer")}')`);
+      await wait(300);
+      let s = await state();
+      if (s.slot !== 2) fail(`the second layer 0 opened place ${s.slot} in the run, not 2`);
+      if (!/Layer 0, second time/.test(s.crumb)) fail(`the path says “${s.crumb}”`);
+      await b.ev(`document.querySelector('[data-action="next-part"]').click()`);
+      await b.until(`document.querySelector('${view("norm1")}')`);
+      await b.ev(`document.querySelector('[data-action="next-part"]').click()`);
+      await b.until(`document.querySelector('${view("attention")} .fi-layer-select')`);
+      await wait(200);
+      s = await state();
+      if (s.slot !== 2) fail(`after Next, attention shows place ${s.slot}, not 2`);
+      await b.ev(`history.back()`); await wait(300); await b.ev(`history.back()`);
+      await b.until(`document.querySelector('${view("layer")}')`); await wait(300);
+      s = await state();
+      if (s.slot !== 2) fail(`after Back, the layer page shows place ${s.slot}, not 2`);
+      await b.send("Page.reload", {}); await wait(400);
+      await b.until(`window.__t && document.querySelector('${view("layer")} .fi-layer-select')`, 20000); await wait(400);
+      s = await state();
+      if (s.slot !== 2) fail(`the link ${s.hash} opened place ${s.slot}, not 2`);
+      if (b.errs.length) fail(b.errs[0].slice(0, 200));
+    } finally { await b.close(); }
+  },
+
+  /** Undo after "Skip this layer" brings back the exact order there was. */
+  async "undo-skip"(ctx, fail) {
+    const order = [2, 0, 2, 1];
+    const b = await startCase(ctx, { hash: "#flow/layers", wait: ".fi-lens-grid", setup: [raw("The capital of France is"), ["/knobs", { layer_order: order }]] });
+    const now = () => b.ev(`__t.api('/state').then((s) => JSON.stringify(s.knobs.layer_order))`);
+    try {
+      await b.ev(`document.querySelectorAll('.fi-lens-cell')[2].click()`); await wait(200);
+      await b.ev(`document.querySelectorAll('.fi-lens-cell')[1].click()`); await wait(300);
+      await b.ev(`__t.press('^Skip this layer')`); await wait(500);
+      const skipped = await now();
+      if (skipped !== "[0,1]") fail(`skipping layer 2 gave ${skipped}`);
+      await b.ev(`__t.press('^Rerun now')`); await b.until(`!/hasn.t been run yet/.test(document.body.innerText)`); await wait(300);
+      await b.ev(`__t.press('^Undo$')`); await wait(500);
+      const back = await now();
+      if (back !== JSON.stringify(order)) fail(`undo gave ${back}, the order was ${JSON.stringify(order)}`);
+    } finally { await b.close(); }
+  },
+
+  /** A setting changed on a page moves neither the page nor the focus, also when its answer comes late. */
+  async "settings-stay"(ctx, fail) {
+    await runPool([390, 1440], 2, async (w) => {
+      const b = await startCase(ctx, { hash: "#flow/layer-13/attention", wait: `${view("attention")} [data-testid="attn-head"]`, w, h: 844 });
+      const check = async (name, sel, act, done, hold) => {
+        await b.ev(`(() => { const e = ${sel}; const m = document.querySelector('.main'); m.scrollTop = 0; m.scrollTop = Math.max(0, e.getBoundingClientRect().top - 260); e.focus({ preventScroll: true }); window.__e = e; })()`);
+        await wait(120);
+        const from = await b.ev(`__t.top()`), h = hold ? await b.ev(`__t.hold(${JSON.stringify(hold)}, 4)`) : null;
+        await b.ev(act);
+        const look = async (when) => {
+          const s = await b.ev(`({ at: __t.top(), here: document.activeElement === (${sel}), who: document.activeElement?.tagName + ' ' + (document.activeElement?.textContent || '').trim().slice(0, 40) })`);
+          if (Math.abs(s.at - from) > 1) fail(`${w}px ${name}: the page moved from ${Math.round(from)} to ${Math.round(s.at)} ${when}`);
+          if (!s.here) fail(`${w}px ${name}: the focus went to “${s.who}” ${when}`);
+        };
+        await wait(400);
+        if (h !== null) { await look("while waiting"); if (/another head|press a head/.test(name) && !/Still showing head/.test(await b.ev(`document.querySelector('.fi-late')?.textContent || ''`))) fail(`${w}px ${name}: does not say that the numbers are of the head before`); await b.ev(`__t.free(${h})`); }
+        await b.until(done, 8000);
+        await wait(300);
+        await look("afterwards");
+      };
+      const pick = (label) => `document.querySelector('.fi-layer-select[aria-label="${label}"]')`;
+      const set = (label, v) => `(() => { const e = ${pick(label)}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, '${v}'); e.dispatchEvent(new Event('change', { bubbles: true })); })()`;
+      const inside = "/api/flow/inside";
+      try {
+        await check("attention, another head", pick("Head"), set("Head", 2), `${pick("Head")}?.value === '2' && !document.querySelector('[data-waiting]')`, inside);
+        await check("attention, another layer", pick("Layer"), set("Layer", 5), `${pick("Layer")}?.value === '5' && document.querySelector('.fi-sections')`, inside);
+        const open = async (part, sel) => { await b.ev(`location.hash = '#flow/layer-13/${part}'`); await b.until(`document.querySelector('${sel}')`); await wait(500); };
+        await open("attention/heads", ".fa-heads button");
+        const third = `document.querySelectorAll('.fa-heads button')[7]`;
+        await check("heads, press a head", third, `${third}.click()`, `${third}?.getAttribute('aria-pressed') === 'true'`, inside);
+        await open("attention/scores", ".fa-rows button");
+        const row = `document.querySelectorAll('.fa-rows button')[1]`;
+        await check("scores, press a word", row, `${row}.click()`, `${row}?.getAttribute('aria-pressed') === 'true'`, "/api/flow/match");
+        await open("mlp/neurons", ".fi-layer-select");
+        await check("neurons, another layer", pick("Layer"), set("Layer", 6), `${pick("Layer")}?.value === '6'`, "/api/flow/(inside|mlp)");
+        if (b.errs.length) fail(`${w}px: ${b.errs[0].slice(0, 200)}`);
+      } finally { await b.close(); }
+    });
+  },
+
+  /** A page opened with a button starts at its top, also the second time. Only the browser's Back goes to the old place. */
+  async "opens-at-top"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/transformer", wait: view("transformer"), w: 390, h: 844 });
+    try {
+      await b.ev(`document.querySelector('.main').scrollTop = 900`); await wait(200);
+      const left = await b.ev(`__t.top()`);
+      await b.ev(`document.querySelector('[data-part="stopping"]').click()`); await b.until(`document.querySelector('${view("stopping")}')`); await wait(300);
+      await b.ev(`history.back()`); await b.until(`document.querySelector('${view("transformer")}')`); await wait(700);
+      if (Math.abs(await b.ev(`__t.top()`) - left) > 2) fail(`Back went to ${await b.ev(`__t.top()`)}, not to ${left}`);
+      await b.ev(`document.querySelector('[data-action="flow-home"]').click()`); await b.until(`document.querySelector('[data-action="open-transformer"]')`); await wait(300);
+      await b.ev(`document.querySelector('[data-action="open-transformer"]').click()`); await b.until(`document.querySelector('${view("transformer")}')`); await wait(700);
+      const top = await b.ev(`__t.top()`);
+      if (top > 2) fail(`the map opened ${top} pixels down`);
+    } finally { await b.close(); }
+  },
+
+  /** The text changed behind the page’s back and the first tries to fetch it fail. The page must still get there. */
+  async "late-details"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/layer-3/attention", wait: `${view("attention")} .fi-tile`, setup: [raw("The capital of France is")] });
+    try {
+      await b.ev(`__t.hold('/api/state$', 2, { lose: true })`);
+      await b.ev(`__t.api('/context', { op: 'replace', index: 3, id: 7042 }).then(() => 0)`);
+      const word = await b.ev(`__t.api('/flow').then((f) => f.tokens[3].text.trim())`);
+      await b.ev(`location.hash = '#flow/layer-4/attention'`);
+      await b.until(`__t.root()?.innerText.includes(${JSON.stringify(word)}) && document.querySelector('${view("attention")} .fi-tile')`, 9000).catch(() => fail(`“${word}” never appeared: the page keeps waiting`));
+      if (await b.ev(`__t.hit(0)`) < 2) fail("the lost answers were never asked for");
+      // The new answer itself gets lost: the page says so and offers to run again.
+      await b.ev(`__t.hold('/api/flow$', 1, { lose: true })`);
+      await b.ev(`__t.api('/context', { op: 'replace', index: 3, id: 260 }).then(() => 0)`);
+      const next = await b.ev(`__t.api('/flow').then((f) => f.tokens[3].text.trim())`);
+      await b.ev(`location.hash = '#flow/layer-5/attention'`);
+      await b.until(`__t.hit(1) === 1`, 9000);
+      await b.until(`[...document.querySelectorAll('button')].some((e) => /^Rerun/.test(e.textContent.trim()) && !e.disabled)`, 5000).catch(() => fail("a lost answer leaves no way to run again"));
+      await b.ev(`__t.press('^Rerun')`);
+      await b.until(`__t.root()?.innerText.includes(${JSON.stringify(next)}) && document.querySelector('${view("attention")} .fi-tile')`, 9000).catch(() => fail(`“${next}” never appeared after running again`));
+    } finally { await b.close(); }
+  },
+
+  /** The totals of the model were asked for with the old text. The next text must ask for its own. */
+  async "late-weights"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow", wait: '[data-action="open-transformer"]', setup: [raw("The capital of France is")] });
+    try {
+      const h = await b.ev(`__t.hold('/api/weights$', 1, { before: true })`);
+      await b.ev(`location.hash = '#flow/model'`);
+      await b.until(`__t.hit(${h}) === 1`, 8000);
+      await retype(b, "Roses are red");
+      await b.ev(`__t.press('^Rerun now')`).catch(() => {});
+      await b.until(`/Roses/.test(__t.said()) && !/hasn.t been run yet/.test(document.body.innerText)`, 9000);
+      await b.ev(`location.hash = '#flow/model'`);
+      await b.until(`document.querySelector('${view("model")}')`);
+      await b.ev(`__t.free(${h})`);
+      await b.until(`/106,202,880/.test(__t.root().textContent)`, 8000).catch(() => fail("the learned numbers per part never appeared"));
+    } finally { await b.close(); }
+  },
+
+  /** The text changed while old saved work was kept: the answer and the layers are two runs, and the page says so. */
+  async "kept-cache"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/unembedding?word=7042", wait: view("unembedding"), setup: [
+      raw("The capital of France is"), ["/flow"], ["/policy", { policy: "keep" }], ["/context", { op: "replace", index: 3, id: 7042 }],
+    ] });
+    const open = async (part) => { await b.ev(`location.hash = '#flow/${part}'`); await b.until(`document.querySelector('${view(part.split("/").pop().replace("layer-3", "layer").split("?")[0])}')`); await wait(600); };
+    try {
+      const f = await b.ev(`__t.api('/flow').then((f) => ({ fresh: f.fresh, top: f.top[0], n: f.logits.ids.indexOf(7042), v: f.logits.values[f.logits.ids.indexOf(7042)] }))`);
+      if (!f.fresh) return fail("this set-up no longer gives two runs");
+      const said = () => b.ev(`document.querySelector('[data-testid="fresh-note"]')?.innerText ?? ''`);
+      for (const part of ["layers", "layer-3", "layer-3/attention", "stream", "unembedding"]) {
+        await open(part);
+        const s = await said();
+        if (!/saved work/.test(s)) fail(`${part}: nothing says that the answer comes from another run`);
+      }
+      await open("unembedding?word=7042");
+      await b.until(`document.querySelector('[data-testid="score-table"]')`, 8000);
+      const sum = await b.ev(`document.querySelector('[data-testid="score-table"]').querySelector('tbody tr:last-child').textContent`);
+      const out = await b.ev(`document.querySelector('.fa-rows .hot em').innerText`);
+      if (!sum.includes(out)) fail(`the list says ${out}, the sum below it ends at ${sum.replace(/\s+/g, " ")}`);
+      await open("cache");
+      if (/The result is the same either way/.test(await b.ev(`document.querySelector('.fi-root').textContent`))) fail("the KV cache page still promises the same result");
+      await b.ev(`location.hash = '#flow/ids'`); await b.until(`document.querySelector('${view("ids")}')`);
+      if (await said()) fail("the note is also on a page it has nothing to do with");
+    } finally { await b.close(); }
+  },
+
+  /** A model with a fixed number of places, all taken: Flow says so and offers nothing it cannot do. */
+  async "full-text"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/next", wait: view("next"), model: tiny("gpt2", { max_position_embeddings: 32 }), setup: [raw("a".repeat(31))] });
+    const count = () => b.ev(`__t.api('/state').then((s) => s.tokens.length)`);
+    try {
+      await b.until(`!document.querySelector('[data-action="play-words"]').disabled`, 8000);
+      await b.ev(`document.querySelector('[data-action="play-words"]').click()`);
+      await b.until(`document.querySelector('[data-testid="text-full"]')`, 9000).catch(() => fail("nothing says that the text is full"));
+      if (await count() !== 32) fail(`the text has ${await count()} tokens, the model has 32 places`);
+      const s = await b.ev(`document.querySelector('[data-testid="text-full"]')?.innerText ?? ''`);
+      if (s && !/32/.test(s)) fail(`the message does not name the limit: ${s}`);
+      if (!await b.ev(`document.querySelector('[data-action="add-word"]').disabled`)) fail("Add can still be pressed");
+      const again = await b.ev(`__t.api('/generate', { n: 1 }).then(() => 0, () => 0).then(() => __t.api('/flow')).then((f) => f.tokens.length, (e) => String(e))`).catch((e) => e.message);
+      if (again !== 32) fail(`after one more try the text cannot be read any more: ${again}`);
+      if (b.errs.length) fail(b.errs[0].slice(0, 200));
+    } finally { await b.close(); }
+  },
+
+  /** The causal rule switched off: the mask and the map draw what the model really did. */
+  async "mask-off"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/layer-5/attention/mask", wait: ".fa-tri", setup: [raw("The capital of France is Paris"), ["/knobs", { causal: false }]] });
+    try {
+      const mask = await b.ev(`({ no: document.querySelectorAll('.fa-tri .no').length, text: __t.root().textContent })`);
+      if (mask.no) fail(`mask: ${mask.no} squares are drawn as blocked`);
+      if (/No word may look ahead|is replaced before shares|held back in the same way/i.test(mask.text)) fail("mask: the text still says that nobody looks ahead");
+      await b.ev(`location.hash = '#flow/layer-5/attention/map'`);
+      await b.until(`document.querySelector('.fa-map canvas')`); await wait(500);
+      await b.ev(`document.querySelector('.fa-map canvas').focus()`);
+      const key = (k) => b.ev(`document.querySelector('.fa-map canvas').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true }))`);
+      for (let i = 0; i < 8; i++) { await key("ArrowUp"); await key("ArrowRight"); }
+      await wait(150);
+      const read = await b.ev(`document.querySelector('#fa-map-read').innerText`);
+      const w = await b.ev(`__t.api('/attention?slot=5&head=0&start=0&size=6').then((a) => { const d = Uint8Array.from(atob(a.pattern.b64), (c) => c.charCodeAt(0)); return a.pattern.dtype === 'u8' ? a.pattern.lo + d[5] / 255 * (a.pattern.hi - a.pattern.lo) : new Float32Array(d.buffer)[5]; })`);
+      if (!/The.*(gives).*Paris/s.test(read)) fail(`map: the first word looking at the last one reads “${read}” (share ${w.toFixed(3)})`);
+      const map = await b.ev(`__t.root().textContent`);
+      if (/empty corner is the future|Why is the upper right corner empty/.test(map)) fail("map: the text still calls the corner empty");
+      await b.ev(`location.hash = '#flow/layer-5/attention'`); await b.until(`document.querySelector('${view("attention")} [data-part="map"] rect')`); await wait(400);
+      const hollow = await b.ev(`document.querySelectorAll('[data-part="map"] rect[fill="none"]').length`);
+      if (hollow) fail(`attention: the small map leaves out ${hollow} squares`);
+    } finally { await b.close(); }
+  },
+
+  /** An edit on one head: the page says where it acts, and shows what the head really gave. */
+  async "edited-head"(ctx, fail) {
+    for (const [name, iv, where, sum] of [
+      ["off", { type: "head", mode: "zero", heads: [2] }, /result/i, /nothing/i],
+      ["shares", { type: "attn_force", key: 0, heads: [2] }, /shares/i, null],
+    ]) {
+      const b = await startCase(ctx, { hash: "#flow/layer-5/attention/sum?head=2", wait: ".fa-add", setup: [raw("The capital of France is"), ["/interventions", { layers: [5], ...iv }]] });
+      try {
+        const s = await b.ev(`({ note: document.querySelector('[data-testid="edited-note"]')?.innerText ?? '', gave: document.querySelector('[data-testid="head-gave"]')?.innerText ?? '' })`);
+        if (!where.test(s.note)) fail(`${name}: the note does not say where the edit acts: “${s.note}”`);
+        if (sum && !/edit changes what/.test(await b.ev(`document.querySelector('.fi-head').textContent`))) fail(`${name}: the headline still says what the head takes home`);
+        if (sum && !sum.test(s.gave)) fail(`${name}: the page does not show that the head gave nothing: “${s.gave}”`);
+      } finally { await b.close(); }
+    }
+  },
+
+  /** The chance to stop is named, is given again after the settings, and nothing is called finished too early. */
+  async "stop-chance"(ctx, fail) {
+    const end = 2, ask = ["/compose", { mode: "chat", messages: [{ role: "user", content: "Say yes." }] }];
+    const boost = ["/interventions", { type: "logit_bias", token: end, bias: 40 }];
+    const see = async (setup, on, run) => {
+      const b = await startCase(ctx, { hash: "#flow/stopping", wait: view("stopping"), setup });
+      try { await run(b, await b.ev(`({ own: document.querySelector('[data-testid="stop-chance"]')?.innerText ?? '', after: document.querySelector('[data-testid="stop-after"]')?.innerText ?? '', text: __t.root().innerText, done: Boolean(document.querySelector('[data-testid="reply-finished"]')) })`)); } catch (e) { fail(`${on}: ${e.message.slice(0, 200)}`); } finally { await b.close(); }
+    };
+    await see([ask, boost], "boosted", async (b, s) => {
+      if (!/100%|99/.test(s.after)) fail(`boosted: the chance after the settings is not shown: “${s.after}”`);
+      if (!/model.s own/i.test(s.text)) fail("boosted: the first chance is not named as the model’s own");
+      if (!/next pick is the end marker/i.test(s.text)) fail("boosted: the next pick is the end marker, and the page does not say so");
+      if (/reply is finished\./i.test(s.text.replace(/Once you add it, the reply is finished\./i, ""))) fail("boosted: the reply is called finished before the marker is added");
+    });
+    await see([ask, boost, ["/sampler", { ignore_eos: true }]], "carry on", async (b, s) => {
+      if (s.done || /reply is finished/i.test(s.text)) fail("carry on: the reply is called finished although the settings go on past the end marker");
+      await b.ev(`location.hash = '#flow/next'`); await b.until(`document.querySelector('${view("next")}')`); await wait(200);
+      if (/reply is finished/i.test(await b.ev(`__t.root().innerText`))) fail("carry on: the next page calls it finished");
+    });
+    await see([ask, ["/interventions", { type: "logit_bias", token: end, ban: true }]], "banned", async (b, s) => {
+      if (!/0%|cannot|never/i.test(s.after)) fail(`banned: the page does not say that it cannot be picked: “${s.after}”`);
+    });
+  },
+
+  /** In a long text a late word’s look at an early one can be seen. */
+  async "far-words"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/layer-5/attention/map", wait: ".fa-map canvas", w: 390, h: 844, setup: [raw("The capital of France is Paris. ".repeat(30))] });
+    try {
+      await b.ev(`__t.press('^Every token$')`); await wait(500);
+      const T = await b.ev(`__t.api('/state').then((s) => s.tokens.length)`);
+      const pick = async (label, v) => { await b.ev(`__t.type('select[aria-label="${label}"]', '${v}')`); await wait(500); };
+      const last = await b.ev(`document.querySelector('select[aria-label="Words that look"]')?.options.length ?? 0`);
+      if (!last) return fail("rows and columns cannot be moved on their own");
+      await pick("Words that look", last - 1); await pick("Words looked at", 0);
+      await b.ev(`document.querySelector('.fa-map canvas').focus()`);
+      const key = (k) => b.ev(`document.querySelector('.fa-map canvas').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true }))`);
+      for (let i = 0; i < 40; i++) { await key("ArrowDown"); await key("ArrowLeft"); }
+      await wait(200);
+      const read = await b.ev(`document.querySelector('#fa-map-read').innerText`);
+      const head = await b.ev(`document.querySelector('[data-testid="attn-head"]').value`);
+      const w = await b.ev(`__t.api('/flow/inside?slot=5&head=${head}').then((d) => d.query.keys[0].w)`);
+      const want = w >= 0.995 ? "99%+" : w > 0 && w < 0.005 ? "under 1%" : `${Math.round(w * 100)}%`;
+      if (!read.includes(want)) fail(`the last of ${T} tokens gives the first one ${want}, the map says “${read.replace(/\s+/g, " ")}”`);
+    } finally { await b.close(); }
+  },
+
+  /** Another kind of model: nothing on any step or part speaks of sharing, a gate or turning that it does not have. */
+  async "other-model"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/model", wait: view("model"), model: tiny("gpt2"), setup: [raw("The capital of France is")] });
+    const no = /share a set|grouped-query|makes the gate|a gate that says|SwiGLU gate|RMSNorm|Rotary position|dials are turned|turned like the hands/;
+    try {
+      await b.until(`/learned numbers|parameters/i.test(__t.root().innerText)`); await wait(500);
+      const w = await b.ev(`__t.api('/weights').then((r) => { const n = (re) => r.tensors.filter((t) => re.test(t.name)).reduce((a, t) => a + t.numel, 0); return { word: n(/wte/), place: n(/wpe/) }; })`);
+      const facts = await b.ev(`__t.root().textContent`);
+      if (facts.includes((w.word + w.place).toLocaleString("en-US"))) fail(`the word table is said to have ${(w.word + w.place).toLocaleString("en-US")} numbers, it has ${w.word.toLocaleString("en-US")}`);
+      if (!facts.includes(w.place.toLocaleString("en-US"))) fail("the table of places is not counted by name");
+      for (const part of ["layer-0/attention/qkv", "layer-0/attention/position", "layer-0/mlp", "layer-0/mlp/widen", "layer-0/mlp/neurons", "unembedding"]) {
+        await b.ev(`location.hash = '#flow/${part}'`); await b.until(`document.querySelector('${view(part.split("/").pop())}')`); await wait(350);
+        const hit = (await b.ev(`document.querySelector('.fi-sheet').textContent`)).match(no);
+        if (hit) fail(`${part}: “${hit[0]}”`);
+      }
+      await b.ev(`__t.press('^Start$', document.querySelector('.fi-crumb'))`); await b.until(`document.querySelector('.glass')`); await wait(300);
+      await b.ev(`__t.press('Look closer')`); await b.until(`document.querySelector('.c-bar')`);
+      await b.ev(`__t.press('^All \\\\d+ steps')`); await wait(200); await b.ev(`__t.press('^Open all')`); await wait(900);
+      for (const id of ["norm", "qkv", "position", "mlp", "neurons", "match"]) {
+        const hit = (await b.ev(`document.querySelector('[data-step-row="${id}"]').textContent`)).match(no);
+        if (hit) fail(`step “${id}”: “${hit[0]}”`);
+      }
+    } finally { await b.close(); }
+  },
+
+  /** Another model while old numbers are still on their way or kept: none of them may be shown for the new one. */
+  async "new-model"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/model", wait: view("model") });
+    try {
+      await b.until(`/134,515,008/.test(__t.root().textContent)`, 10000);
+      const h = await b.ev(`__t.hold('/api/weights', 9)`);
+      const name = await makeModel(b, tiny("llama"));
+      await b.until(`document.querySelector('.fi-model-banner, .fi-root') && __t.root()?.innerText.includes(${JSON.stringify(name)})`, 20000);
+      await wait(400);
+      if (/134,515,008/.test(await b.ev(`__t.root().textContent`))) fail("the totals of the model before are shown for the new one");
+      await b.ev(`__t.free(${h})`);
+      const total = await b.ev(`__t.api('/weights').then((r) => r.tensors.reduce((a, t) => a + t.numel, 0).toLocaleString('en-US'))`);
+      await b.until(`__t.root().textContent.includes(${JSON.stringify(total)})`, 8000).catch(() => fail(`the new total ${total} never appeared`));
+    } finally { await b.close(); }
+  },
+
+  /** The glass, the lists of layers and the attention page give one answer to “where does this layer look?”. */
+  async "one-story"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "", wait: ".glass" });
+    try {
+      const real = await b.ev(`__t.api('/flow').then((f) => {
+        const raw = atob(f.looks.w.b64), bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0)), scale = f.looks.w.dtype === 'f32' ? 1 : 0;
+        const w = scale ? new Float32Array(bytes.buffer) : Array.from(bytes, (x) => x / 255), T = f.tokens.length;
+        return f.looks.head.map((h, s) => { let a = 0; for (let i = 0; i < T; i++) if (w[s * T + i] > w[s * T + a]) a = i; return { i: a, text: f.tokens[a].text.trim(), head: h[a] }; });
+      })`);
+      await b.ev(`__t.press('Look closer')`); await b.until(`document.querySelector('.c-bar')`);
+      for (const slot of [0, 4, 9, 13, 16]) {
+        await b.ev(`(() => { const d = document.querySelector('.glass [role="slider"]'); d.focus(); d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })); })()`);
+        for (let i = 0; i < slot + 3; i++) { await b.ev(`document.querySelector('.glass [role="slider"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`); await wait(20); }
+        await b.until(`document.querySelector('.glass').dataset.k === '${slot + 3}'`, 6000); await wait(700);
+        // The cards follow the glass when it arrives. Without a graphics card one frame can take over a second, so wait for them, not for the clock.
+        await b.until(`document.querySelector('.c-bar h2').textContent === 'Inside layer ${slot}' && /neurons/.test(document.querySelectorAll('.c-facts strong')[1]?.textContent)`, 8000).catch(() => fail(`layer ${slot}: the cards below never followed the glass`));
+        const said = await b.ev(`({ head: document.querySelector('.g-head').textContent, also: document.querySelector('[data-testid="glass-also"]')?.textContent ?? '', facts: [...document.querySelectorAll('.c-facts strong')].map((e) => e.textContent), card: document.querySelector('.c-facts p').textContent })`);
+        const want = real[slot].text || "a line break", all = `${said.head} ${said.also}`;
+        if (!all.includes(want)) fail(`layer ${slot}: the glass never names “${want}”, which head ${real[slot].head} looks at hardest: “${all}”`);
+        if (!/%.* on /.test(said.facts[0]) || !/neurons/.test(said.facts[1]) || !/sure/.test(said.facts[2])) fail(`layer ${slot}: bare numbers: ${said.facts.join(" | ")}`);
+        const h = (said.card.match(/head (\d+)/) || [])[1];
+        await b.until(`/give head/.test(document.querySelector('[data-step-row="blend"]').textContent)`, 6000).catch(() => {});
+        const steps = await b.ev(`document.querySelector('[data-step-row="blend"]').textContent`);
+        if (h && !steps.includes(`head ${h} `)) fail(`layer ${slot}: the glass speaks of head ${h}, the steps below say “${steps.slice(0, 160)}”`);
+        await b.ev(`document.querySelector('[data-step-row="shares"] .c-part-link').click()`);
+        await b.until(`document.querySelector('[data-testid="attn-head"]')`); await wait(400);
+        const got = await b.ev(`document.querySelector('[data-testid="attn-head"]').value`);
+        if (h && got !== h) fail(`layer ${slot}: the attention page opens on head ${got}, the glass spoke of head ${h}`);
+        await b.ev(`history.back()`); await b.until(`document.querySelector('.glass')`); await wait(300);
+      }
+    } finally { await b.close(); }
+  },
+
+  /** “↵” means nothing to someone who has not met it, so each screen says what it is where it first comes up in a sentence. */
+  async "line-break"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/transformer", wait: view("transformer"), w: 390, h: 844 });
+    try {
+      for (const hash of ["layer-0", "layer-0/attention/scores", "layer-0/attention/softmax", "layer-0/attention/sum", "layer-0/attention/heads", "layer-0/attention/map", "layer-0/attention/qkv", "layer-0/mlp", "layers", "stream", "finalnorm", "text"]) {
+        const part = /^layer-\d+$/.test(hash) ? "layer" : hash.split("/").pop();
+        await b.ev(`location.hash = '#flow/${hash}'`); await b.until(`document.querySelector('${view(part)}')`); await wait(500);
+        const t = await b.ev(`(() => { let t = ''; const w = document.createTreeWalker(document.querySelector('.fi-root'), 4); let n; while ((n = w.nextNode())) { const e = n.parentElement; if (e.closest('select, .sr-only, svg') || (e.closest('details:not([open])') && !e.closest('summary'))) continue; const r = e.getBoundingClientRect(); if (r.width && r.height) t += n.data + ' '; } return t.replace(/\\s+/g, ' '); })()`);
+        const at = t.indexOf("“↵”"), told = t.search(/line break/);
+        if ((at >= 0 || t.includes("↵")) && told < 0) fail(`${hash}: “↵” is never explained`);
+        else if (at >= 0 && told > at + 12 && !/^“↵” ?\(a line break/.test(t.slice(at))) fail(`${hash}: “↵” comes before its explanation: …${t.slice(Math.max(0, at - 40), at + 40)}…`);
+      }
+    } finally { await b.close(); }
+  },
+
+  /** The test on random tokens belongs to the model it was made with, also when its answer comes late. */
+  async "old-test"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/layer-0/attention/heads", wait: ".fa-heads", setup: [raw("The capital of France is")] });
+    try {
+      await b.ev(`document.querySelectorAll('.fi-sections details').forEach((d) => { d.open = true; })`);
+      await b.ev(`__t.press('^Test every head')`);
+      await b.until(`/Best in this layer/.test(__t.root().textContent)`, 9000);
+      await makeModel(b, tiny("llama"));
+      await b.until(`document.querySelectorAll('.fa-heads button').length === 4`, 20000);
+      await wait(300);
+      if (/Best in this layer/.test(await b.ev(`__t.root().textContent`))) fail("the result of the model before is shown for the new one");
+      if (b.errs.some((e) => /^EXC/.test(e))) fail(b.errs.find((e) => /^EXC/.test(e)).slice(0, 200));
+    } finally { await b.close(); }
+  },
+};
+
+async function suiteEdges(ctx) {
+  const names = Object.keys(EDGE_CASES).filter((n) => !ctx.only || ctx.only.split(",").includes(n));
+  const failures = [], done = [];
+  await runPool(names, ctx.jobs, async (name) => {
+    const mine = [];
+    try { await EDGE_CASES[name](ctx, (m) => mine.push(m)); } catch (e) { mine.push(e.message.slice(0, 400)); }
+    mine.forEach((m) => failures.push(`${name}: ${m}`));
+    done.push(`${name}:${mine.length ? "FAIL" : "ok"}`);
+  });
+  return { suite: "edges", pass: failures.length === 0, summary: done.join(", "), failures };
+}
+
+async function suiteWalk(ctx) {
+  const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/transformer`, { w: 1440, h: 900 });
+  const failures = [];
+  const quizzes = new Set();
+  const controls = new Set();
+  let directVisited = 0;
+  let nextVisited = 0;
+
+  try {
+    await b.until(`document.querySelector('[data-part-view="transformer"]')`, 25000);
+    await wait(500);
+
+    // 1. Open all 40 parts by direct hash link
+    for (const part of ALL_PARTS) {
+      await b.ev(`location.hash = ${JSON.stringify(`#flow/${part}`)}`);
+      await b.until(`document.querySelector('[data-part-view="${part}"]')`, 12000);
+      await wait(part === "layer" || part === "attention" || part === "mlp" ? 180 : 60);
+
+      const snap = await b.ev(CHECK_PAGE_SCRIPT);
+      directVisited++;
+      if (!snap.ok) {
+        failures.push(`link #flow/${part}: ${snap.reason}`);
+        continue;
+      }
+      if (!snap.head || snap.textLen < 60) failures.push(`link #flow/${part}: sparse page (len=${snap.textLen})`);
+      if (part !== "transformer" && part !== "model" && snap.secCount === 0) {
+        failures.push(`link #flow/${part}: zero sections`);
+      }
+      if (snap.notices.length > 0) {
+        failures.push(`link #flow/${part}: unexpected notice on default model: ${snap.notices.join("; ")}`);
+      }
+      if (snap.hasNaN) failures.push(`link #flow/${part}: contains NaN`);
+      if (snap.hasUndefined) failures.push(`link #flow/${part}: contains undefined`);
+      if (snap.hasBlackBox) failures.push(`link #flow/${part}: contains "black box"`);
+      if (snap.hasDice) failures.push(`link #flow/${part}: contains "dice"`);
+      if (snap.hasQuiz) quizzes.add(part);
+      if (snap.hasChange) controls.add(part);
+    }
+
+    // 2. Walk entire Next chain starting from Transformer
+    await b.ev(`location.hash = '#flow/transformer'`);
+    await b.until(`document.querySelector('[data-part-view="transformer"]')`, 10000);
+    const seenByNext = new Set(["transformer"]);
+    for (let step = 0; step < 50; step++) {
+      const canNext = await b.ev(`(() => {
+        const btn = document.querySelector('[data-action="next-part"]');
+        if (!btn || btn.disabled) return false;
+        btn.click();
+        return true;
+      })()`);
+      if (!canNext) break;
+      await wait(60);
+      const cur = await b.ev(`document.querySelector('.fi-root')?.getAttribute('data-part-view')`);
+      if (cur) seenByNext.add(cur);
+    }
+    nextVisited = seenByNext.size;
+    if (nextVisited < NEXT_CHAIN_MIN) {
+      failures.push(`Next chain visited only ${nextVisited} parts (expected >= ${NEXT_CHAIN_MIN})`);
+    }
+
+    // 3. Test Find a part on the map (real name, question, synonym, unknown -> A to Z)
+    await b.ev(`location.hash = '#flow/transformer'`);
+    await b.until(`document.querySelector('[data-testid="find-part-input"]')`, 10000);
+    const searchChecks = [
+      { q: "softmax", expect: /softmax/i },
+      { q: "RoPE", expect: /position|rope/i },
+      { q: "why does it stop", expect: /stopping|end/i },
+      { q: "weight tying", expect: /weight tying|unembedding/i },
+      { q: "xyzzynotapart", expect: /a to z|nothing found/i },
+    ];
+    for (const sc of searchChecks) {
+      const resText = await b.ev(`(async () => {
+        const inp = document.querySelector('[data-testid="find-part-input"]');
+        inp.focus();
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        set.call(inp, ${JSON.stringify(sc.q)});
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(r => setTimeout(r, 80));
+        return document.querySelector('[data-testid="find-part-results"]')?.innerText || '';
+      })()`);
+      if (!sc.expect.test(resText)) {
+        failures.push(`Find a part "${sc.q}" did not match ${sc.expect}: got "${resText.slice(0, 80)}"`);
+      }
+    }
+
+    // 4. A to Z directory + section deep link
+    await b.ev(`location.hash = '#flow/a-z'`);
+    await b.until(`document.querySelector('[data-testid="az-directory"]')`, 10000);
+    const azCount = await b.ev(`document.querySelectorAll('.fi-az-row').length`);
+    if (azCount < 80) failures.push(`A to Z has only ${azCount} entries (expected >= 80)`);
+    await b.ev(`(() => {
+      const row = [...document.querySelectorAll('.fi-az-row')].find(r => (r.querySelector('.fi-az-name b')?.textContent?.trim() || '') === 'Dot product');
+      if (!row) throw new Error('missing Dot product row in A to Z');
+      row.click();
+    })()`);
+    await b.until(`document.querySelector('[data-part-view="scores"]')`, 10000);
+    const dotOpenedMaths = await b.ev(`[...document.querySelectorAll('.fi-sections details[open] > summary')].some(s => /exact maths/i.test(s.textContent || ''))`);
+    if (!dotOpenedMaths) failures.push("Clicking 'Dot product' in A to Z did not open 'The exact maths' on Scores");
+
+    // 5. Ctrl+K finds parts & terms
+    await b.ev(`(() => {
+      const btn = [...document.querySelectorAll('button')].find(x => /Search/i.test(x.textContent || '') && /Ctrl/i.test(x.textContent || ''));
+      if (btn) btn.click();
+    })()`);
+    await b.until(`document.querySelector('[role="dialog"] input')`, 6000);
+    const cmdHit = await b.ev(`(async () => {
+      const inp = document.querySelector('[role="dialog"] input');
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(inp, 'logits');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 120));
+      return /Logits/i.test(document.querySelector('[role="dialog"]')?.innerText || '');
+    })()`);
+    if (!cmdHit) failures.push("Ctrl+K search did not return 'Logits'");
+
+    if (quizzes.size < 14) failures.push(`Found only ${quizzes.size} quizzes (expected >= 14)`);
+    if (controls.size < 8) failures.push(`Found only ${controls.size} 'Change it' control sections (expected >= 8)`);
+    if (b.errs.length > 0) failures.push(`Console/HTTP errors (${b.errs.length}): ${b.errs.slice(0, 5).join(" | ")}`);
+
+    return {
+      suite: "walk",
+      pass: failures.length === 0,
+      summary: `direct=${directVisited}/${ALL_PARTS.length}, next=${nextVisited}, az=${azCount}, quizzes=${quizzes.size}, controls=${controls.size}, errs=${b.errs.length}`,
+      failures,
+    };
+  } finally {
+    await b.close();
+  }
+}
+
+async function suiteSteps(ctx) {
+  const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/`, { w: 1440, h: 900 });
+  const failures = [];
+
+  try {
+    await b.until(`document.querySelector('.glass')`, 25000);
+    await wait(400);
+
+    // 1. Open Look closer -> All 29 steps
+    await b.ev(`(() => {
+      const btn = [...document.querySelectorAll('.g-foot-links button')].find(e => /look closer/i.test(e.textContent || ''));
+      if (!btn) throw new Error('missing Look closer button');
+      btn.click();
+    })()`);
+    await b.until(`document.querySelector('.closer')`, 10000);
+    await b.ev(`(() => {
+      const btn = [...document.querySelectorAll('.closer button')].find(e => /all \\d+ steps/i.test(e.textContent || ''));
+      if (!btn) throw new Error('missing All steps toggle');
+      btn.click();
+    })()`);
+    await wait(400);
+
+    const stepStats = await b.ev(`(() => {
+      const rows = [...document.querySelectorAll('[data-step-row]')];
+      const links = [...document.querySelectorAll('.c-part-link')];
+      const text = document.querySelector('.closer')?.innerText || '';
+      return {
+        rowCount: rows.length,
+        linkCount: links.length,
+        hasDice: /\\bdice\\b/i.test(text),
+        hasBlackBox: /black\\s*box/i.test(text),
+      };
+    })()`);
+    if (stepStats.rowCount !== 29) failures.push(`Expected 29 step rows, found ${stepStats.rowCount}`);
+    if (stepStats.linkCount !== 29) failures.push(`Expected 29 part links in All 29 steps, found ${stepStats.linkCount}`);
+    if (stepStats.hasDice) failures.push("Closer contains reader-facing 'dice'");
+    if (stepStats.hasBlackBox) failures.push("Closer contains 'black box'");
+
+    // Open all 29 steps and verify zero errors
+    await b.ev(`(() => {
+      const btn = [...document.querySelectorAll('.closer button')].find(e => /open all/i.test(e.textContent || ''));
+      if (btn) btn.click();
+    })()`);
+    await wait(600);
+    const expandedCount = await b.ev(`document.querySelectorAll('.c-row[aria-expanded="true"]').length`);
+    if (expandedCount !== 29) failures.push(`Expected 29 expanded steps, found ${expandedCount}`);
+
+    // 2. Tours: open Flow Tours -> start Short tour ("quick") -> verify stops -> open real part -> Return to tour preserves step
+    await b.ev(`(() => {
+      const btn = [...document.querySelectorAll('.g-foot-links button')].find(e => /^tours$/i.test((e.textContent || '').trim()));
+      if (!btn) throw new Error('missing Tours button in .g-foot-links');
+      btn.click();
+    })()`);
+    await b.until(`document.querySelector('.jr-picker')`, 8000);
+    await wait(150);
+    await b.ev(`(() => {
+      const btn = document.querySelector('button[data-tutorial="quick"]');
+      if (!btn) throw new Error('missing Short tour (quick) button in .jr-picker');
+      btn.click();
+    })()`);
+    await b.until(`document.querySelector('.jr-player')`, 8000);
+    await wait(250);
+
+    const tourCheck = await b.ev(`(async () => {
+      const outlineText = document.querySelector('.jr-outline')?.innerText || '';
+      const hasMap = /whole transformer/i.test(outlineText);
+      const hasLayer = /layer/i.test(outlineText);
+      const hasAttn = /looking back|attention/i.test(outlineText);
+
+      // Jump to the Attention stop in the outline so we also confirm non-zero step restoration
+      const attnStepBtn = [...document.querySelectorAll('.jr-outline button')].find(b => /looking back|attention/i.test(b.textContent || ''));
+      if (attnStepBtn) {
+        attnStepBtn.click();
+        await new Promise(r => setTimeout(r, 250));
+      }
+      const stepBefore = document.querySelector('.jr-player')?.getAttribute('data-step') || '';
+
+      const openBtn = document.querySelector('button[data-action="tour-open-part"]');
+      if (!openBtn) return { hasMap, hasLayer, hasAttn, openedPart: false, note: 'missing tour-open-part button' };
+      openBtn.click();
+      await new Promise(r => setTimeout(r, 450));
+
+      const partView = document.querySelector('.fi-root')?.getAttribute('data-part-view') || '';
+      const retBtn = document.querySelector('button[data-action="return-to-tour"]');
+      const barText = document.querySelector('.fi-tour-bar')?.innerText?.trim() || '';
+      if (!retBtn) return { hasMap, hasLayer, hasAttn, openedPart: Boolean(partView), partView, returned: false };
+      retBtn.click();
+      await new Promise(r => setTimeout(r, 350));
+
+      const stepAfter = document.querySelector('.jr-player')?.getAttribute('data-step') || '';
+      return {
+        hasMap, hasLayer, hasAttn,
+        openedPart: Boolean(partView),
+        partView,
+        barText,
+        returned: Boolean(stepAfter) && stepBefore === stepAfter,
+        stepBefore, stepAfter,
+      };
+    })()`);
+    if (!tourCheck.hasMap || !tourCheck.hasLayer || !tourCheck.hasAttn) {
+      failures.push(`Short tour missing map/layer/attention stops: ${JSON.stringify(tourCheck)}`);
+    }
+    if (!tourCheck.openedPart || !tourCheck.returned) {
+      failures.push(`Tour open/return failed: ${JSON.stringify(tourCheck)}`);
+    }
+
+    if (b.errs.length > 0) failures.push(`Console/HTTP errors (${b.errs.length}): ${b.errs.slice(0, 5).join(" | ")}`);
+
+    return {
+      suite: "steps",
+      pass: failures.length === 0,
+      summary: `steps=${stepStats.rowCount}/29, expanded=${expandedCount}/29, tour=${tourCheck.partView || "n/a"}->returned=${tourCheck.returned} (${tourCheck.stepAfter || "?"}), errs=${b.errs.length}`,
+      failures,
+    };
+  } finally {
+    await b.close();
+  }
+}
+
+async function suiteLayout(ctx) {
+  const themes = ["light", "dark"];
+  const failures = [];
+  let checked = 0;
+
+  // One browser per theme (max 2 browsers), resizing cleanly across all widths.
+  await runPool(themes, Math.min(ctx.jobs, 2), async (theme) => {
+    const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/transformer`, VIEWPORTS[0]);
+    try {
+      await b.until(`document.querySelector('[data-part-view="transformer"]')`, 25000);
+      await b.ev(`(() => {
+        const want = ${JSON.stringify(theme)};
+        if (document.documentElement.dataset.theme !== want) {
+          const btn = document.querySelector('button[aria-label="Toggle theme"]');
+          if (btn) btn.click();
+          else document.documentElement.dataset.theme = want;
+        }
+      })()`);
+      await wait(200);
+
+      for (const vp of VIEWPORTS) {
+        await b.size(vp.w, vp.h);
+        await wait(120);
+
+        for (const scr of LAYOUT_SCREENS) {
+          await b.ev(`location.hash = ${JSON.stringify(scr.hash)}`);
+          await b.until(`document.querySelector(${JSON.stringify(scr.waitSel)})`, 12000);
+          await wait(180);
+
+          const res = await b.ev(CHECK_LAYOUT_SCRIPT);
+          checked++;
+          if (res.overflow) {
+            failures.push(`${theme} ${vp.w}px ${scr.id}: sideways overflow (doc=${res.docSw}/${res.vw}, main=${res.mainSw}/${res.mainCw})`);
+          }
+          if (res.clipped.length > 0) {
+            failures.push(`${theme} ${vp.w}px ${scr.id}: clipped text: ${JSON.stringify(res.clipped[0])}`);
+          }
+          if (ctx.shotsDir && (vp.w === 390 || vp.w === 1440) && (scr.id === "map" || scr.id === "az" || scr.id === "scores")) {
+            await b.shot(path.join(ctx.shotsDir, `t07-check-${scr.id}-${vp.w}-${theme}.png`));
+          }
+        }
+      }
+
+      if (b.errs.length > 0) {
+        failures.push(`${theme}: console/HTTP errors: ${b.errs.slice(0, 3).join(" | ")}`);
+      }
+    } finally {
+      await b.close();
+    }
+  });
+
+  return {
+    suite: "layout",
+    pass: failures.length === 0,
+    summary: `checked=${checked} (${VIEWPORTS.length} widths × 2 themes × ${LAYOUT_SCREENS.length} screens)`,
+    failures,
+  };
+}
+
+/** What each page must show, worked out from the server's own answers. Empty answers give nothing to show, and that is a failure too. */
+const REAL_VALUES = `(async (part) => {
+  const root = document.querySelector('.fi-root'), text = root.textContent;
+  const flow = await __t.api('/flow'), T = flow.tokens.length, top = flow.top[0];
+  const need = (what, v) => { if (v === undefined || v === null || v === '') throw new Error('the server gave no ' + what); return v; };
+  const share = (p) => (p >= 0.995 ? '99' : p < 0.01 ? '%' : Math.round(p * 100) + '%');
+  const slot = Number((text.match(/Layer (\\d+)/) || [])[1] ?? -1), head = document.querySelector('[data-testid="attn-head"]')?.value;
+  const inside = ['layer', 'attention', 'scores', 'mlp'].includes(part) ? await __t.api('/flow/inside?slot=' + slot + (head ? '&head=' + head : '')) : null;
+  const best = () => need('scores', inside.query?.keys?.length) && inside.query.keys.reduce((a, k) => (k.w > a.w ? k : a));
+  const id = document.querySelector('[data-testid="way-token"]')?.value;
+  const want = {
+    transformer: () => T + ' tokens',
+    tokenizer: () => '(place ' + (T - 1) + ')',
+    embedding: () => need('token', flow.tokens[id]).id.toLocaleString('en-US'),
+    layer: () => need('sizes', inside.stream?.attn?.norm).toFixed(1),
+    attention: () => share(best().w),
+    scores: () => best().score.toFixed(2).replace('-', '\u2212'),
+    mlp: () => need('neurons', inside.mlp?.busy).toLocaleString('en-US') + ' clearly respond',
+    unembedding: () => top.logit.toFixed(2),
+    sampling: () => share(top.p),
+    next: () => need('next word', top.text) && T + 1 + '',
+    stopping: () => T.toLocaleString('en-US') + ' of ',
+  }[part]();
+  const waiting = [...root.querySelectorAll('[role="status"]')].map((e) => e.textContent).find((t) => /^(Loading|Could not load)/.test(t));
+  return { want, shown: text.includes(want), waiting: waiting || null };
+})`;
+
+async function suitePrompts(ctx) {
+  const failures = [];
+  const summaryParts = [];
+  const checkViews = ["transformer", "tokenizer", "embedding", "layer", "attention", "scores", "mlp", "unembedding", "sampling", "next", "stopping"];
+
+  // Each browser has its own workspace cookie; mutations stay isolated and are deleted on close.
+  await runPool(PROMPT_CASES.filter((c) => !ctx.only || ctx.only.split(",").includes(c.id)), Math.min(ctx.jobs, 4), async (pc) => {
+    const mine = [];
+    let b = null;
+    try {
+      const setup = [];
+      if (pc.setup?.compose) setup.push(["/compose", pc.setup.compose]);
+      if (pc.setup?.generate) setup.push(["/generate", { n: pc.setup.generate }]);
+      b = await startCase(ctx, { hash: "#flow/transformer", wait: view("transformer"), setup, w: 1280, h: 860 });
+
+      for (const part of checkViews) {
+        await b.ev(`location.hash = ${JSON.stringify(`#flow/${part}`)}`);
+        await b.until(`document.querySelector('${view(part)}')`, 15000);
+        // The numbers come a moment after the page: give them a few seconds, then they must be there.
+        let real = null, why = "";
+        for (let i = 0; i < 25; i++) {
+          await wait(i ? 160 : 60);
+          real = await b.ev(`${REAL_VALUES}(${JSON.stringify(part)})`).catch((e) => { why = e.message.split("\n")[0]; return null; });
+          if (real ? real.shown && !real.waiting : i > 5) break;
+        }
+        if (!real) mine.push(`#flow/${part}: ${why}`);
+        else if (real.waiting) mine.push(`#flow/${part}: still says “${real.waiting}”`);
+        else if (!real.shown) mine.push(`#flow/${part}: does not show ${real.want}, the server’s own number`);
+
+        const snap = await b.ev(CHECK_PAGE_SCRIPT);
+        if (!snap.ok) mine.push(`#flow/${part}: ${snap.reason}`);
+        if (snap.hasNaN) mine.push(`#flow/${part}: NaN`);
+        if (snap.hasUndefined) mine.push(`#flow/${part}: undefined`);
+        if (snap.notices.length > 0) mine.push(`#flow/${part}: notice=${snap.notices.join("; ")}`);
+        if (await b.ev(`document.documentElement.scrollWidth > window.innerWidth + 1`)) mine.push(`#flow/${part}: sideways overflow`);
+
+        if (pc.id === "ended-reply" && (part === "next" || part === "stopping")) {
+          const end = await b.ev(`__t.api('/flow').then((f) => ({ last: f.tokens.map((t) => t.id).lastIndexOf(f.end?.id), start: f.tokens.map((t) => t.text).lastIndexOf('<|im_start|>'), end: f.end?.text ?? '' }))`);
+          if (!end.end || end.last < end.start) mine.push("the reply never got its end marker, so this case checks nothing");
+          if (!(await b.ev(`document.querySelector('[data-testid="reply-finished"]') !== null`))) mine.push(`#flow/${part}: does not say that the reply is finished`);
+          if (part === "stopping" && (await b.ev(`document.querySelector('[data-testid="stop-chance"]')?.textContent`)) !== "Done") mine.push(`#flow/${part}: does not say that the model is done`);
+        }
+      }
+      if (b.errs.length > 0) mine.push(`errors: ${b.errs.slice(0, 3).join(" | ")}`);
+    } catch (err) {
+      mine.push(err.message.slice(0, 300));
+    } finally {
+      await b?.close();
+    }
+    failures.push(...mine.map((m) => `prompt:${pc.id} ${m}`));
+    summaryParts.push(`${pc.id}:${mine.length ? "FAIL" : "ok"}`);
+  });
+
+  return {
+    suite: "prompts",
+    pass: failures.length === 0,
+    summary: summaryParts.join(", "),
+    failures,
+  };
+}
+
+async function suiteSpeed(ctx) {
+  const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/transformer`, { w: 1440, h: 900 });
+  const failures = [];
+  const timings = [];
+  const layerTimings = [];
+
+  try {
+    await b.until(`document.querySelector('[data-part-view="transformer"]')`, 25000);
+
+    const sampleParts = [
+      "transformer", "text", "tokenizer", "ids", "embedding",
+      "layer", "norm1", "attention", "qkv", "scores", "softmax",
+      "mlp", "gate", "unembedding", "sampling", "a-z",
+    ];
+
+    // Warm all sample parts once so client-side caches hold their payloads.
+    for (const part of sampleParts) {
+      await b.ev(`location.hash = ${JSON.stringify(`#flow/${part}`)}`);
+      await b.until(`document.querySelector('[data-part-view="${part}"]')`, 15000);
+      await wait(120);
+    }
+    await wait(300);
+
+    // Measure warm opens across all 16 parts: DOM commit + next animation frame.
+    for (const part of sampleParts) {
+      await wait(60);
+      const res = await b.ev(`new Promise((resolve, reject) => {
+        const t0 = performance.now();
+        const done = () => {
+          const domMs = Math.round((performance.now() - t0) * 10) / 10;
+          requestAnimationFrame(() => {
+            const paintMs = Math.round((performance.now() - t0) * 10) / 10;
+            resolve({ domMs, paintMs });
+          });
+        };
+        const obs = new MutationObserver(() => {
+          if (document.querySelector('[data-part-view="${part}"]')) {
+            obs.disconnect();
+            done();
+          }
+        });
+        obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-part-view'] });
+        location.hash = ${JSON.stringify(`#flow/${part}`)};
+        if (document.querySelector('[data-part-view="${part}"]')) {
+          obs.disconnect();
+          done();
+        }
+        setTimeout(() => { obs.disconnect(); reject(new Error('timeout opening ${part}')); }, 5000);
+      })`);
+      timings.push({ part, ...res });
+      if (res.domMs >= 200) failures.push(`Warm open ${part} DOM took ${res.domMs} ms (limit < 200 ms)`);
+    }
+
+    // Measure moving between layers on the Layer screen
+    await b.ev(`location.hash = '#flow/layer-13'`);
+    await b.until(`document.querySelector('[data-part-view="layer"]')`, 10000);
+    await wait(250);
+    for (const targetLayer of [14, 15, 14, 13]) {
+      await wait(60);
+      const ms = await b.ev(`new Promise((resolve, reject) => {
+        const t0 = performance.now();
+        const poll = () => {
+          const h = document.querySelector('.fi-head')?.textContent || '';
+          if (h.includes('Layer ${targetLayer}.')) {
+            resolve(Math.round((performance.now() - t0) * 10) / 10);
+            return;
+          }
+          if (performance.now() - t0 > 5000) return reject(new Error('timeout layer ${targetLayer}'));
+          requestAnimationFrame(poll);
+        };
+        location.hash = ${JSON.stringify(`#flow/layer-${targetLayer}`)};
+        requestAnimationFrame(poll);
+      })`);
+      layerTimings.push({ layer: targetLayer, ms });
+    }
+
+    const domSorted = timings.map((t) => t.domMs).sort((a, z) => a - z);
+    const paintSorted = timings.map((t) => t.paintMs).sort((a, z) => a - z);
+    const domMed = domSorted[Math.floor(domSorted.length / 2)];
+    const domMax = domSorted[domSorted.length - 1];
+    const paintMed = paintSorted[Math.floor(paintSorted.length / 2)];
+    const paintMax = paintSorted[paintSorted.length - 1];
+    const maxLayer = Math.max(...layerTimings.map((t) => t.ms));
+
+    if (paintMed >= 200) failures.push(`Warm open median paint took ${paintMed} ms (limit < 200 ms)`);
+
+    return {
+      suite: "speed",
+      pass: failures.length === 0,
+      summary: `warm opens (${timings.length}): dom med=${domMed}ms max=${domMax}ms (<200ms), paint med=${paintMed}ms max=${paintMax}ms; layer switch max=${maxLayer}ms`,
+      failures,
+    };
+  } finally {
+    await b.close();
+  }
+}
+
+async function suiteModels(ctx) {
+  const failures = [];
+  const noticesLog = [];
+  const runTag = Date.now().toString(36).slice(-4);
+
+  // Each browser has its own isolated workspace cookie and deletes it on close.
+  await runPool(MODEL_CASES, Math.min(ctx.jobs, 3), async (mc) => {
+    const spec = { ...mc.spec, name: `${mc.spec.name}-${runTag}` };
+    const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/transformer`, { w: 1280, h: 860 });
+    try {
+      await b.until(`document.querySelector('[data-part-view="transformer"]')`, 25000);
+      await makeModel(b, spec);
+
+      await b.send("Page.reload", { ignoreCache: true });
+      await wait(350);
+      await b.until(`document.querySelector('[data-part-view="transformer"]') && document.querySelector('.fi-model-banner')?.textContent?.includes(${JSON.stringify(spec.name)})`, 20000);
+      await wait(300);
+      b.errs.length = 0;
+
+      const views = [...ALL_PARTS, "a-z"];
+      for (const part of views) {
+        await b.ev(`location.hash = ${JSON.stringify(`#flow/${part}`)}`);
+        await b.until(`document.querySelector('[data-part-view="${part}"]')`, 10000);
+        await wait(part === "layer" || part === "mlp" || part === "attention" ? 180 : 60);
+
+        if (mc.allowMoeNotice && (part === "mlp" || part === "widen" || part === "gate")) {
+          await b.ev(`(() => {
+            const sel = document.querySelector('.fi-picker select, select[aria-label*="Layer"]');
+            if (sel && sel.options.length > 1) {
+              sel.value = sel.options[1].value;
+              sel.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          })()`);
+          await wait(200);
+        }
+
+        const snap = await b.ev(CHECK_PAGE_SCRIPT);
+        if (!snap.ok) failures.push(`model:${mc.id} #flow/${part}: ${snap.reason}`);
+        if (snap.hasNaN) failures.push(`model:${mc.id} #flow/${part}: NaN`);
+        if (snap.hasUndefined) failures.push(`model:${mc.id} #flow/${part}: undefined`);
+        if (snap.hasBlackBox) failures.push(`model:${mc.id} #flow/${part}: "black box"`);
+        if (snap.notices.length > 0) {
+          for (const n of snap.notices) noticesLog.push(`${mc.id}/${part}: ${n}`);
+          if (!mc.allowMoeNotice && snap.notices.some((n) => /cannot open|cannot show/i.test(n))) {
+            failures.push(`model:${mc.id} #flow/${part}: could not open (${snap.notices.join("; ")})`);
+          }
+        }
+        if (!mc.allowMoeNotice && ["mlp", "widen", "gate", "neurons", "narrow"].includes(part) && snap.secCount < 3) {
+          failures.push(`model:${mc.id} #flow/${part}: missing sections (${snap.secCount})`);
+        }
+      }
+
+      if (b.errs.length > 0) failures.push(`model:${mc.id}: errors: ${b.errs.slice(0, 5).join(" | ")}`);
+    } catch (err) {
+      failures.push(`model:${mc.id}: ${err.message}`);
+    } finally {
+      await b.close();
+    }
+  });
+
+  return {
+    suite: "models",
+    pass: failures.length === 0,
+    summary: `models=${MODEL_CASES.map((m) => m.id).join(",")} (41 views each); notices=[${noticesLog.join(" | ") || "none"}]`,
+    failures,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Main runner
+// ---------------------------------------------------------------------------
+
+async function main() {
+  const opts = parseArgs(process.argv);
+  const chrome = findChrome(opts.chrome);
+  const ctx = { ...opts, chrome };
+
+  // Quick reachability check. The page itself, because every question to the API opens a workspace that would stay behind.
+  try {
+    const r = await fetch(`${opts.baseUrl}/`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  } catch (err) {
+    throw new Error(`Cannot reach Glassbox server at ${opts.baseUrl}: ${err.message}`);
+  }
+
+  const registry = {
+    still: suiteStill,
+    edges: suiteEdges,
+    walk: suiteWalk,
+    steps: suiteSteps,
+    layout: suiteLayout,
+    prompts: suitePrompts,
+    speed: suiteSpeed,
+    models: suiteModels,
+  };
+
+  const toRun = opts.suite === "all" ? Object.keys(registry) : [opts.suite];
+  const results = [];
+  const tStart = Date.now();
+
+  for (const name of toRun) {
+    const t0 = Date.now();
+    const res = await registry[name](ctx);
+    const sec = ((Date.now() - t0) / 1000).toFixed(1);
+    results.push(res);
+    console.log(`${res.pass ? "PASS" : "FAIL"}  [${name}] (${sec}s)  ${res.summary}`);
+    for (const f of res.failures) {
+      console.log(`  - ${f}`);
+    }
+  }
+
+  if (leftBehind.length) {
+    results.push({ suite: "cleanup", pass: false });
+    console.log(`FAIL  [cleanup]  test models left on the server: ${leftBehind.join(", ")}`);
+  }
+  const totalSec = ((Date.now() - tStart) / 1000).toFixed(1);
+  const failed = results.filter((r) => !r.pass);
+  console.log(`\n${failed.length === 0 ? "ALL CHECKS PASSED" : `${failed.length} SUITE(S) FAILED`} in ${totalSec}s.`);
+  process.exit(failed.length === 0 ? 0 : 1);
+}
+
+main().catch(async (err) => {
+  console.error(`ERROR: ${err.message}`);
+  await closeEverything();
+  process.exit(1);
+});

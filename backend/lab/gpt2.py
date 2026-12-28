@@ -1351,6 +1351,7 @@ class GPT2Model(Model):
         knobs=None,
         norm_eps_overrides=None,
         input_edit=None,
+        moe_capture=None,
         training: bool = False,
         dropout_prob: float | None = None,
         dropout_seed: int | None = None,
@@ -1363,6 +1364,7 @@ class GPT2Model(Model):
         kn = dict(self.knobs)
         if knobs:
             kn.update(knobs)
+        _drop_state = make_dropout_state(bool(training), effective_dropout_prob(self.cfg, dropout_prob), dropout_seed, dropout_capture) if training else None
         B, T = ids.shape
         if ids.numel():
             lo_id = int(ids.min().item())

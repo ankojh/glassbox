@@ -1,4 +1,5 @@
 import React from "react";
+import { layerName } from "../layerOrder";
 import { css, vis } from "../../lib/color";
 import { tokenCaption } from "../narratorScript";
 import { KeyRow, useJourney } from "./data";
@@ -15,7 +16,13 @@ export function visible(text: string) {
 export const Tok = ({ text, on }: { text: string; on?: boolean }) => (
   <span className={`chip-tok${on ? " jr-on" : ""}`}>{visible(text)}</span>
 );
-export const quote = (text: string) => `“${tokenCaption(text)}”`;
+/** Quoted token for prose sentences: omit the leading/trailing · space marker, keep it on chips. */
+export const quote = (text: string) => {
+  if (/^ +$/.test(text)) return text.length === 1 ? "a space" : `${text.length} spaces`;
+  const bare = text.replace(/^ +| +$/g, "");
+  if (bare.length > 0) return `“${vis(bare)}”`;
+  return `“${tokenCaption(text)}”`;
+};
 /** The same token can occur many times in a text, so say which one is meant. */
 export const quoteAt = (t: { text: string; i: number }) => `${quote(t.text)} at place ${t.i}`;
 
@@ -65,15 +72,15 @@ export function LayerPicker({ withHead = false }: { withHead?: boolean }) {
       <label>
         Layer{" "}
         <select className="input" value={j.slot} disabled={j.locked} title={why} onChange={(e) => j.setSlot(Number(e.target.value))}>
-          {j.flow.layers.slice(1).map((l, i) => (
-            <option key={i} value={i}>{l.layer}{i === 0 ? " (first)" : i === j.nLayers - 1 ? " (last)" : ""}</option>
+          {j.flow.layers.slice(1).map((_, i) => (
+            <option key={i} value={i}>{layerName(j.flow.layers, i)}{i === 0 ? " (first)" : i === j.nLayers - 1 ? " (last)" : ""}</option>
           ))}
         </select>
       </label>
       {withHead && j.inside && (
         <label>
           Head{" "}
-          <select className="input" value={j.inside.head} disabled={j.locked} title={why} onChange={(e) => j.setHead(Number(e.target.value))}>
+          <select className="input" value={j.head !== null && j.inside.heads.some((h) => h.head === j.head) ? j.head : j.inside.head} disabled={j.locked} title={why} onChange={(e) => j.setHead(Number(e.target.value))}>
             {j.inside.heads.map((h) => <option key={h.head} value={h.head}>{h.head}</option>)}
           </select>
         </label>

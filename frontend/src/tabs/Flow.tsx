@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, decode } from "../api";
+import { api, currentWorkspaceToken, onStaleFlow, decode, type FlowVersion } from "../api";
 import { generate } from "../gen";
 import { FlowChange, useLab } from "../store";
 import { Info } from "../components/Info";
 import { Narrator } from "../components/Narrator";
 import { Check, Empty, ErrorBox, Loading, Skeleton, Slider } from "../components/ui";
-import { css, fmt, pct, vis } from "../lib/color";
+import { css, fmt, pct, vis as visRaw } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
 import { TokenPicker } from "../panels/ContextPanel";
 import {
@@ -17,23 +17,59 @@ import {
   SamplerPreview,
   summarizeShift,
 } from "../flow/samplerPreview";
-import { JourneyProvider, parseTurns, useJourneyData } from "../flow/journey/data";
+import { JourneyProvider, parseTurns, matchesFlow, useJourneyData } from "../flow/journey/data";
+import { layerName, timeOf } from "../flow/layerOrder";
 import { STEPS, Step, numberOf, stepById } from "../flow/journey/steps";
 import { StepIntro, StepMaths, StepStation, TutorialPicker, TutorialPlayer, useTutorial } from "../flow/journey/Tutorials";
 import { TurnsVisual } from "../flow/journey/visuals";
 import "../flow/journey/journey.css";
 import { Closer, useCloser } from "../flow/glass/Closer";
+import { FreshNote, showsRun } from "../flow/glass/FreshNote";
 import { Glass, GlassHandle } from "../flow/glass/Glass";
-import { kindOf, momentForStep } from "../flow/glass/moments";
+import { PART, kindOf, momentForStep, piecesOf, strongestLook } from "../flow/glass/moments";
+import { InsideView, rememberPlace, type ReturnTour } from "../flow/glass/PartPage";
+import {
+  headFromHash,
+  FLOW_HOME,
+  isAzHash,
+  isHeadScoped,
+  isLayerScoped,
+  isNeuronScoped,
+  isWordScoped,
+  momentForPart,
+  nearestLayerSlot,
+  neuronFromHash,
+  parentOf,
+  parseFlowHash,
+  partForMoment,
+  partToHash,
+  wordFromHash,
+  type PartId,
+} from "../flow/glass/parts";
+import { OWN_CHANCES, PLAY_LIMIT, hitPhrase, lineOf } from "../flow/glass/out";
+import { ChanceLine } from "../flow/glass/pictures";
+import type { FlowActs } from "../flow/glass/outShared";
+import { useModelWeights } from "../flow/glass/weights";
+import "../flow/glass/inside.css";
 import { StationLayers } from "../flow/StationLayers";
 import { StationResult, StationSampler } from "../flow/StationSampler";
+import { staleWatcher } from "../flow/staleWatch";
 import { StateWorkbench } from "../state/StateWorkbench";
+
+/** Rare characters are cut into pieces that have no letter of their own; show the same dotted ring as the pages do. */
+const vis = (text: string) => visRaw(text).replace(/\uFFFD+/g, PART);
 
 let nextChangeSeq = 1;
 let flowMutedDepth = 0;
+/** Counts every request for an answer, also across visits to this page: only the newest one may be shown. */
+let flowAsked = 0;
+let flowRequest: AbortController | null = null;
+/** The text being fetched for an outdated page. An edit ends it, or the text from before the edit could come in late. */
+let watchRequest: AbortController | null = null;
 
 async function runMutedFlow<T>(fn: () => Promise<T>): Promise<T> {
   flowMutedDepth += 1;
+  watchRequest?.abort();
   try {
     const res = await fn();
     useLab.getState().setFlowState({ knownRev: useLab.getState().rev });
@@ -147,10 +183,31 @@ export function Flow() {
   const [at, setAt] = useState(0);
   const closer = useCloser();
   const [toursShown, setToursShown] = useState(false);
+  const initialAz = useMemo(() => isAzHash(window.location.hash), []);
+  const initialHash = useMemo(() => parseFlowHash(window.location.hash), []);
+  const [azOpen, setAzOpen] = useState<boolean>(initialAz);
+  const [insidePart, setInsidePart] = useState<PartId | null>(initialHash?.partId ?? (initialAz ? "transformer" : null));
+  const [targetSection, setTargetSection] = useState<string | null>(null);
+  const [returnTour, setReturnTour] = useState<ReturnTour | null>(null);
+  /** True when the browser's Back or Forward button led to the open page. */
+  const [returning, setReturning] = useState(false);
+  // The browser reports a new address at once, while a press is still being handled. That is not a way back.
+  const pressing = useRef(false);
+  const setHash = (hash: string) => {
+    pressing.current = true;
+    window.location.hash = hash;
+    pressing.current = false;
+  };
+  const pendingHashLayerRef = useRef<{ layerNum: number; time?: number } | null>(initialHash && initialHash.layerNum !== null ? { layerNum: initialHash.layerNum, time: initialHash.time } : null);
+  const pendingHashHeadRef = useRef<number | null>(headFromHash(window.location.hash));
+  const pendingHashNeuronRef = useRef<number | null>(neuronFromHash(window.location.hash));
+  const pendingHashWordRef = useRef<number | null>(wordFromHash(window.location.hash));
+  const lastInsidePartRef = useRef<PartId | null>(initialHash?.partId ?? null);
+  const { weights: modelWeights, loading: weightsLoading } = useModelWeights(insidePart !== null && staleFrom === null, flow);
   const [samplerOpenSignal, setSamplerOpenSignal] = useState(0);
   // Edit lock to prevent overlapping intervention/context writes
   const editBusyRef = useRef(false);
-  const seqRef = useRef(0);
+  const mounted = useRef(true);
 
   const busy = editBusy || playing || generating || rerunning;
   const generationBlocked = !isSamplerInitialized(state?.sampler) ||
@@ -183,16 +240,34 @@ export function Flow() {
         setRerunning(false);
         return null;
       }
-      const my = ++seqRef.current;
+      // Nobody is looking any more: ask again when the reader comes back.
+      if (!mounted.current) {
+        setFlowState({ knownRev: -1 });
+        return null;
+      }
+      const my = ++flowAsked;
+      flowRequest?.abort();
+      const request = new AbortController();
+      flowRequest = request;
       const requested = useLab.getState();
+      const requestedFor = { model: requested.modelRevision, workspace: currentWorkspaceToken(), edits: requested.flowState.editCounter };
       const requestedSampler = requested.state?.sampler ? { ...requested.state.sampler } : null;
       const requestedInterventions = (requested.state?.interventions ?? []).map(iv => ({ ...iv }));
       const requestedRev = requested.rev;
       if (opts?.isRerun) setRerunning(true);
       else setLoading(true);
       try {
-        const d = await api.get<FlowData>("/flow");
-        if (my !== seqRef.current) return null;
+        const d = await api.get<FlowData>("/flow", undefined, { signal: request.signal });
+        if (my !== flowAsked) return null;
+        const live = useLab.getState();
+        if (live.rev !== requestedRev || live.modelRevision !== requestedFor.model ||
+            live.flowState.editCounter !== requestedFor.edits) return null;
+        if (requestedFor.workspace !== currentWorkspaceToken() ||
+            !matchesFlow(d, live.state, currentWorkspaceToken(), live.modelRevision)) {
+          // Refresh once. The revision effect below owns the next Flow request.
+          await live.refresh({ signal: request.signal });
+          return null;
+        }
         const snapIvs = requestedInterventions;
         const snapSampler = requestedSampler;
         setFlowState((prev) => ({
@@ -205,10 +280,11 @@ export function Flow() {
         setError(null);
         return d;
       } catch (e: any) {
-        if (my === seqRef.current) setError(String(e.message || e));
+        if (my === flowAsked) setError(String(e.message || e));
         return null;
       } finally {
-        if (my === seqRef.current) {
+        if (flowRequest === request) flowRequest = null;
+        if (my === flowAsked) {
           setLoading(false);
           setRerunning(false);
         }
@@ -259,6 +335,26 @@ export function Flow() {
     });
   }, [state?.interventions, setFlowState]);
 
+  useEffect(() => {
+    const watch = staleWatcher<FlowVersion>({
+      current: () => useLab.getState().flowState.flow?.version,
+      busy: () => {
+        const live = useLab.getState();
+        return !!flowRequest || !!playRunRef.current || live.flowState.staleFrom !== null || live.rev !== live.flowState.knownRev || live.generating || flowMutedDepth > 0;
+      },
+      refresh: () => {
+        const request = new AbortController();
+        flowRequest = watchRequest = request;
+        return useLab.getState().refresh({ signal: request.signal }).finally(() => {
+          if (flowRequest === request) flowRequest = null;
+          if (watchRequest === request) watchRequest = null;
+        });
+      },
+    });
+    const off = onStaleFlow(watch.stale);
+    return () => { off(); watch.stop(); };
+  }, []);
+
   // Initial load + refetch on external rev changes
   useEffect(() => {
     if (generating || playRunRef.current || flowMutedDepth > 0) return;
@@ -288,11 +384,19 @@ export function Flow() {
 
   // Cancel Keep going cleanly on unmount / tab switch
   useEffect(() => {
+    mounted.current = true;
     return () => {
       const run = playRunRef.current;
       playRunRef.current = null;
       if (run) run.abort.abort();
-
+      // An answer on its way belongs to the text as it was. Let it go, and ask afresh on the next visit.
+      mounted.current = false;
+      if (flowRequest) {
+        flowAsked++;
+        flowRequest.abort();
+        flowRequest = null;
+        useLab.getState().setFlowState({ knownRev: -1 });
+      }
     };
   }, []);
 
@@ -354,34 +458,333 @@ export function Flow() {
   const vocabSize = info?.arch?.vocab ?? 49152;
 
   const journey = useJourneyData(flow, preview, localSampler, staleFrom !== null);
+  /** Every place this model has is taken. */
+  const full = journey ? journey.full !== null : false;
 
   // ---------------------------------------------------------------- the glass and what is behind it
   const layerCount = flow && !flow.empty ? flow.layers.length - 1 : 0;
-  const { selLayerNum } = flowState;
+  const { selLayerNum, selLayerTime } = flowState;
+  /** The link to a part, for a place in the run: a layer that runs twice has two of them. */
+  const hashAt = useCallback((id: PartId, slot: number, head: number | null = null, neuron: number | null = null, word: number | null = null) => {
+    const rows = flow && !flow.empty ? flow.layers : [];
+    return partToHash(id, rows[slot + 1]?.layer ?? 0, head, neuron, word, timeOf(rows, slot));
+  }, [flow]);
+  /** The head the glass speaks of in one layer: the one that looks hardest at a word on it. */
+  const glassHead = useCallback((slot: number) => {
+    const looks = flow && !flow.empty ? flow.looks : null, w = decode(looks?.w)?.data, T = flow?.tokens.length ?? 0;
+    if (!flow || flow.empty || !w || !looks) return null;
+    const { pieces } = piecesOf(flow, journey?.turns ?? null, false, (s) => s);
+    return strongestLook(slot, T, pieces, { at: (s, i) => w[s * T + i] ?? 0, head: (s, i) => looks.head[s]?.[i] ?? null }).shown.head;
+  }, [flow, journey?.turns]);
+  /** The head that was taken over from the glass, not picked by the reader. */
+  const fromGlass = useRef<number | null>(null);
   /** The glass came to rest: the details below follow it. */
   const handleSettle = (k: number) => {
     setAt(k);
     if (kindOf(k, layerCount) !== "layer" || !journey) return;
     journey.setSlot(k - 3);
-    setFlowState({ selLayerNum: flow!.layers[k - 2].layer });
+    // The steps below, and the attention pages opened from here, speak of the same head as the glass.
+    fromGlass.current = glassHead(k - 3);
+    journey.setHead(fromGlass.current);
+    setFlowState({ selLayerNum: flow!.layers[k - 2].layer, selLayerTime: timeOf(flow!.layers, k - 3) });
   };
-  /** A layer picked inside a step moves the glass as well, so both always show the same layer. */
-  const showLayer = (slot: number) => {
-    if (kindOf(at, layerCount) === "layer") glass.current?.go(slot + 3);
+  const pickedHead = journey?.head ?? null;
+  // Back on the glass, or with a new text on it: its layer has a head of its own again.
+  const onLayerGlass = insidePart === null && kindOf(at, layerCount) === "layer" && journey !== null;
+  useEffect(() => {
+    if (!onLayerGlass) return;
+    fromGlass.current = glassHead(at - 3);
+    journey?.setHead(fromGlass.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onLayerGlass, at, flow]);
+  /** A head picked on an attention page goes into the link, so the link opens the same view. */
+  const showHead = useCallback((head: number | null) => {
+    fromGlass.current = null;
+    journey?.setHead(head);
+    if (!insidePart || !isHeadScoped(insidePart) || !flow || flow.empty || !journey) return;
+    const nextHash = hashAt(insidePart, journey.slot, head);
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+    }
+  }, [journey, flow, insidePart, hashAt]);
+  const pickedNeuron = journey?.neuron ?? null;
+  /** The same for a neuron on the MLP pages. */
+  const showNeuron = useCallback((n: number) => {
+    journey?.setNeuron(n);
+    if (!insidePart || !isNeuronScoped(insidePart) || !flow || flow.empty || !journey) return;
+    const nextHash = hashAt(insidePart, journey.slot, null, n);
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+    }
+  }, [journey, flow, insidePart, hashAt]);
+  const pickedWord = journey?.word ?? null;
+  /** The same for a candidate on the way out. */
+  const showWord = useCallback((id: number) => {
+    journey?.setWord(id);
+    if (!insidePart || !isWordScoped(insidePart)) return;
+    const nextHash = partToHash(insidePart, 0, null, null, id);
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+    }
+  }, [journey, insidePart]);
+  /** A layer picked inside a step moves the glass and keeps layer-scoped hash URLs in sync. */
+  const showLayer = useCallback((slot: number) => {
+    if (insidePart === null) {
+      if (kindOf(at, layerCount) === "layer") glass.current?.go(slot + 3);
+    } else if (layerCount > 0) {
+      setAt(slot + 3);
+    }
     journey?.setSlot(slot);
+    const layerNum = flow && !flow.empty ? flow.layers[slot + 1]?.layer : undefined;
+    if (layerNum !== undefined) {
+      setFlowState({ selLayerNum: layerNum, selLayerTime: timeOf(flow!.empty ? [] : flow!.layers, slot) });
+      if (insidePart && isLayerScoped(insidePart)) {
+        const nextHash = hashAt(insidePart, slot, pickedHead);
+        if (window.location.hash !== nextHash) {
+          window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+        }
+      }
+    }
+  }, [at, layerCount, journey, flow, insidePart, pickedHead, setFlowState, hashAt]);
+
+  // Resolve any requested layer number from the initial/updated URL hash once flow data is ready.
+  useEffect(() => {
+    if (!flow || flow.empty || !journey) return;
+    if (pendingHashHeadRef.current !== null) {
+      journey.setHead(pendingHashHeadRef.current);
+      pendingHashHeadRef.current = null;
+    }
+    if (pendingHashWordRef.current !== null) {
+      journey.setWord(pendingHashWordRef.current);
+      pendingHashWordRef.current = null;
+    }
+    const reqLayer = pendingHashLayerRef.current;
+    const reqNeuron = pendingHashNeuronRef.current;
+    pendingHashNeuronRef.current = null;
+    if (reqLayer === null) return;
+    pendingHashLayerRef.current = null;
+    const { slot, layer } = nearestLayerSlot(flow.layers, reqLayer.layerNum, reqLayer.time);
+    journey.setSlot(slot);
+    // A neuron belongs to its layer: when the link asked for a layer that is not there, it means nothing.
+    if (reqNeuron !== null && layer === reqLayer.layerNum) journey.setNeuron(reqNeuron, slot);
+    setFlowState({ selLayerNum: layer, selLayerTime: timeOf(flow.layers, slot) });
+    if (insidePart && isLayerScoped(insidePart) && layer !== reqLayer.layerNum) {
+      const clampedHash = hashAt(insidePart, slot, pickedHead);
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${clampedHash}`);
+    }
+  }, [flow, journey, insidePart, setFlowState, hashAt]);
+
+  // Sync with browser Back/Forward and direct `#flow/...` hash changes.
+  // Keep a single stable listener pair via ref so re-renders never detach listeners mid-dispatch.
+  const syncFromHashRef = useRef<() => void>(() => {});
+  syncFromHashRef.current = () => {
+    if (isAzHash(window.location.hash)) {
+      if (!azOpen) { rememberPlace(); setReturning(!pressing.current); }
+      tutorial.close();
+      setToursShown(false);
+      setAzOpen(true);
+      setInsidePart("transformer");
+      return;
+    }
+    const parsed = parseFlowHash(window.location.hash);
+    if (!parsed) {
+      setAzOpen(false);
+      if (insidePart !== null) {
+        if (returnTour) {
+          const rt = returnTour;
+          setReturnTour(null);
+          setInsidePart(null);
+          tutorial.resume(rt.id, rt.at);
+          return;
+        }
+        const returnPart = lastInsidePartRef.current;
+        if (returnPart && returnPart !== "transformer" && returnPart !== "model" && journey) {
+          setAt(momentForPart(returnPart, journey.slot, layerCount));
+        }
+        setInsidePart(null);
+      }
+      return;
+    }
+    // Opening a part sets the page first and the address after it, so a page that differs here came from Back or Forward.
+    if (azOpen || parsed.partId !== insidePart) { rememberPlace(); setReturning(!pressing.current); }
+    setAzOpen(false);
+    tutorial.close();
+    setToursShown(false);
+    setInsidePart(parsed.partId);
+    if (parsed.partId !== "transformer" && parsed.partId !== "model") {
+      lastInsidePartRef.current = parsed.partId;
+    }
+    const linkedHead = headFromHash(window.location.hash);
+    if (linkedHead !== null) {
+      if (journey) journey.setHead(linkedHead);
+      else pendingHashHeadRef.current = linkedHead;
+    }
+    const linkedWord = wordFromHash(window.location.hash);
+    if (linkedWord !== null) {
+      if (journey) journey.setWord(linkedWord);
+      else pendingHashWordRef.current = linkedWord;
+    }
+    const linkedNeuron = neuronFromHash(window.location.hash);
+    if (parsed.layerNum !== null) {
+      if (flow && !flow.empty && journey) {
+        const { slot, layer } = nearestLayerSlot(flow.layers, parsed.layerNum, parsed.time);
+        journey.setSlot(slot);
+        if (linkedNeuron !== null && layer === parsed.layerNum) journey.setNeuron(linkedNeuron, slot);
+        const time = timeOf(flow.layers, slot), was = useLab.getState().flowState;
+        if (was.selLayerNum !== layer || was.selLayerTime !== time) setFlowState({ selLayerNum: layer, selLayerTime: time });
+        if (isLayerScoped(parsed.partId) && layer !== parsed.layerNum) {
+          const clampedHash = hashAt(parsed.partId, slot, pickedHead);
+          window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${clampedHash}`);
+        }
+      } else {
+        pendingHashLayerRef.current = { layerNum: parsed.layerNum, time: parsed.time };
+        pendingHashNeuronRef.current = linkedNeuron;
+      }
+    }
   };
   useEffect(() => {
-    if (selLayerNum === null || kindOf(at, layerCount) !== "layer") return;
-    const k = (flow?.layers.findIndex((l) => l.layer === selLayerNum) ?? -1) + 2;
-    if (k > 2 && k !== at) glass.current?.go(k);
+    const onNav = () => syncFromHashRef.current();
+    window.addEventListener("hashchange", onNav);
+    window.addEventListener("popstate", onNav);
+    return () => {
+      window.removeEventListener("hashchange", onNav);
+      window.removeEventListener("popstate", onNav);
+    };
+  }, []);
+
+  const openPart = useCallback((id: PartId, section?: string) => {
+    rememberPlace();
+    setReturning(false);
+    setAzOpen(false);
+    setTargetSection(section ?? null);
+    tutorial.close();
+    setToursShown(false);
+    if (id !== "transformer" && id !== "model") {
+      lastInsidePartRef.current = id;
+    } else if (insidePart === null) {
+      lastInsidePartRef.current = null;
+    }
+    // The map and the layer pages start on the strongest head of all again.
+    const drop = pickedHead !== null && pickedHead === fromGlass.current && !isHeadScoped(id);
+    if (drop) { journey?.setHead(null); fromGlass.current = null; }
+    const nextHash = hashAt(id, journey?.slot ?? 0, drop ? null : pickedHead, pickedNeuron, pickedWord);
+    setInsidePart(id);
+    if (window.location.hash !== nextHash) {
+      setHash(nextHash);
+    }
+  }, [journey, insidePart, pickedHead, pickedNeuron, pickedWord, tutorial, hashAt]);
+
+  const openAz = useCallback(() => {
+    rememberPlace();
+    setReturning(false);
+    tutorial.close();
+    setToursShown(false);
+    setAzOpen(true);
+    setInsidePart("transformer");
+    if (window.location.hash !== "#flow/a-z") {
+      setHash("#flow/a-z");
+    }
+  }, [tutorial]);
+
+  /** The start of the page: the reader's words on the glass. Nothing they wrote or set is touched. */
+  const goHome = useCallback(() => {
+    rememberPlace();
+    tutorial.close();
+    setToursShown(false);
+    setReturnTour(null);
+    setAzOpen(false);
+    setAt(0);
+    lastInsidePartRef.current = null;
+    if (insidePart === null) glass.current?.go(0);
+    setInsidePart(null);
+    if (window.location.hash) {
+      window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
+    }
+    document.querySelector(".main")?.scrollTo(0, 0);
+  }, [insidePart, tutorial]);
+  // Pressing the Flow tab while already here means "take me to the start".
+  useEffect(() => {
+    window.addEventListener(FLOW_HOME, goHome);
+    return () => window.removeEventListener(FLOW_HOME, goHome);
+  }, [goHome]);
+
+  const openPartFromTour = useCallback((id: PartId) => {
+    if (tutorial.open) {
+      setReturnTour({
+        id: tutorial.open.id,
+        title: tutorial.open.title,
+        at: tutorial.at,
+        total: tutorial.open.steps.length,
+      });
+    }
+    openPart(id);
+  }, [tutorial.open, tutorial.at, openPart]);
+
+  const returnToTour = useCallback(() => {
+    if (!returnTour) return;
+    const rt = returnTour;
+    setReturnTour(null);
+    setAzOpen(false);
+    setInsidePart(null);
+    if (window.location.hash) {
+      window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
+    }
+    tutorial.resume(rt.id, rt.at);
+  }, [returnTour, tutorial]);
+
+  const backOut = useCallback(() => {
+    if (azOpen) {
+      openPart("transformer");
+      return;
+    }
+    if (!insidePart) return;
+    const parent = parentOf(insidePart);
+    if (parent) {
+      openPart(parent);
+      return;
+    }
+    if (returnTour) {
+      returnToTour();
+      return;
+    }
+    const returnPart = lastInsidePartRef.current;
+    if (returnPart && journey) {
+      setAt(momentForPart(returnPart, journey.slot, layerCount));
+    }
+    setInsidePart(null);
+    if (window.location.hash) {
+      window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
+    }
+  }, [azOpen, insidePart, openPart, returnTour, returnToTour, journey, layerCount]);
+  useEffect(() => {
+    if (selLayerNum === null || selLayerNum < 0 || !flow || flow.empty || !journey || !layerCount) return;
+    const slot = journey.slot;
+    journey.setSlot(slot);
+    const layer = flow.layers[slot + 1].layer, time = timeOf(flow.layers, slot);
+    if (layer !== selLayerNum || time !== selLayerTime) {
+      setFlowState({ selLayerNum: layer, selLayerTime: time });
+    }
+    const k = slot + 3;
+    if (insidePart === null) {
+      if (kindOf(at, layerCount) === "layer" && k !== at) glass.current?.go(k);
+    } else if (k !== at) {
+      setAt(k);
+    }
+    if (insidePart && isLayerScoped(insidePart)) {
+      const nextHash = hashAt(insidePart, slot, pickedHead, journey?.slot === slot ? pickedNeuron : null);
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+      }
+    }
     // Only a new choice of layer moves the glass; the glass moving is handled above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selLayerNum]);
+  }, [selLayerNum, selLayerTime, flow]);
 
   /** Leave the tutorial and open the controls that go with one of its steps. */
   const showControls = (step: Step) => {
     const station = step.station ?? ({ map: 5, heads: 5, filter: 7 } as Record<string, number>)[step.id];
     const id = STEPS.find((s) => s.station === station)?.id ?? step.id;
+    setReturnTour(null);
     tutorial.close();
     setToursShown(false);
     setAt(momentForStep(id, at, layerCount));
@@ -436,16 +839,20 @@ export function Flow() {
     setPlaying(true);
     setFlowState({ before: null, staleFrom: null });
     try {
-      for (let step = 0; step < 40; step++) {
+      let written = "";
+      for (let step = 0; step < PLAY_LIMIT; step++) {
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
         const r = await runMuted(() => generate(1, false));
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
         await fetchFlow({ keepChanges: true });
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
         setFlowState({ before: null, staleFrom: null });
-        const lastId = useLab.getState().lastStep?.chosen?.id;
-        const eos = useLab.getState().info?.eos;
-        if (r.count === 0 || lastId === eos || lastId === 0) break;
+        const { lastStep, info: liveInfo, state: liveState } = useLab.getState();
+        const lastId = lastStep?.chosen?.id;
+        written += lastStep?.chosen?.text ?? "";
+        const ended = !liveState?.sampler?.ignore_eos && (lastId === liveInfo?.eos || lastId === 0);
+        // Each round asks for one token, so a stop phrase spread over several can only be seen here.
+        if (r.count === 0 || r.reason === "context_limit" || ended || hitPhrase(written, liveState?.sampler?.stop_strings)) break;
         await sleepAbortable(400, ac.signal);
       }
     } finally {
@@ -497,7 +904,13 @@ export function Flow() {
         curState.compose.mode === "raw"
           ? { ...curState.compose, raw: draftRaw }
           : { ...curState.compose, messages: draftMsgs };
-      await runMuted(() => useLab.getState().act("/compose", nextCompose));
+      try {
+        await runMuted(() => useLab.getState().act("/compose", nextCompose));
+      } catch (e: any) {
+        setError(`Your text could not be used: ${String(e.message || e)}`);
+        return;
+      }
+      setError(null);
       setOpenEdit((p) => ({ ...p, 1: false }));
       markEdited(1, {
         label: "Prompt edited",
@@ -785,6 +1198,29 @@ export function Flow() {
     }
   };
 
+  /** Saves settings chosen by a button, the same way as the sliders do. */
+  const saveSampler = (patch: Partial<LocalSamplerCfg> & { seed?: number }) => {
+    const { seed: _seed, ...local } = patch;
+    if (Object.keys(local).length) handleSamplerDraft(local);
+    return handleSamplerCommit(patch);
+  };
+  /** The reader's own settings while the loosened ones are in use, as the server had them. */
+  const [keptSampler, setKeptSampler] = useState<Partial<LocalSamplerCfg> | null>(null);
+  const flowActs: FlowActs = {
+    busy: busy || samplerPending > 0 || loading || staleFrom !== null,
+    loosen: () => {
+      const s = useLab.getState().state?.sampler;
+      if (!isSamplerInitialized(s)) return;
+      setKeptSampler({ mode: s.mode, temperature: s.temperature, top_k: s.top_k, top_p: s.top_p, min_p: s.min_p });
+      saveSampler(OWN_CHANCES);
+    },
+    restore: keptSampler ? () => { saveSampler(keptSampler); setKeptSampler(null); } : null,
+    drawAgain: () => { saveSampler({ seed: 1 + Math.floor(Math.random() * 99999) }); },
+    canAdd: !(generating || playing || editBusy || generationBlocked || full),
+    playing,
+    add: handleNextToken, play: handlePlay, stop: handleStop,
+  };
+
   // Active logit bias map for badges in station 6
   const biasBadges = useMemo(() => {
     const m = new Map<number, string>();
@@ -916,14 +1352,15 @@ export function Flow() {
             t={{ ...tutorial, open: tutorial.open }}
             detailed={flowDetailed}
             onTry={showControls}
+            onOpenPart={openPartFromTour}
             actions={(step) => (step.id === "append" || step.id === "loop") && (
               <>
-                <button type="button" className="btn primary" disabled={generating || playing || editBusy || generationBlocked} onClick={handleNextToken}>
+                <button type="button" className="btn primary" disabled={!flowActs.canAdd} onClick={handleNextToken}>
                   Add the word
                 </button>
                 {step.id === "loop" && (playing
                   ? <button type="button" className="btn" onClick={handleStop}>Stop</button>
-                  : <button type="button" className="btn" disabled={generating || editBusy || generationBlocked} onClick={handlePlay}>Keep going ▶</button>)}
+                  : <button type="button" className="btn" disabled={!flowActs.canAdd} onClick={handlePlay}>Keep going ▶</button>)}
               </>
             )}
           />
@@ -1423,6 +1860,14 @@ export function Flow() {
                 <Skeleton kind="bars" rows={5} />
               ) : (
                 <>
+                  {preview.stages[0] && (
+                    <ChanceLine
+                      slices={lineOf(preview.stages[0])}
+                      hot={flow.top[0]?.id}
+                      tall
+                      label="Each candidate's share of 100% before sampling settings"
+                    />
+                  )}
                   <div className="col" style={{ gap: 4 }}>
                     {station6Top.map((r) => {
                       const prevP = beforeTopMap.get(r.id);
@@ -1548,49 +1993,92 @@ export function Flow() {
             rerunning={rerunning}
             playing={playing}
             generating={generating}
-            controlsDisabled={generationBlocked}
+            controlsDisabled={generationBlocked || full}
             onNext={handleNextToken}
             onPlay={handlePlay}
             onStop={handleStop}
           />
           ),
         };
+        const momentKind = kindOf(at, layerCount);
+        const momentPart = partForMoment(momentKind);
+        const activeLayerNum = layerName(flow.layers, journey.slot);
+        const openMomentLabel =
+          momentKind === "layer" ? `Open layer ${activeLayerNum}`
+          : momentKind === "words" ? "Open tokenizer"
+          : momentKind === "numbers" ? "Open token IDs"
+          : momentKind === "meaning" ? "Open embedding"
+          : "Open sampling";
+
         return (
-          <JourneyProvider value={{ ...journey, setSlot: showLayer }}>
-            <Glass
-              ref={glass}
-              j={journey}
-              at={at}
-              onSettle={handleSettle}
-              prompt={promptText}
-              onWrite={writePrompt}
-              busy={busy || loading}
-              playing={playing}
-              canAdd={!(generating || playing || editBusy || generationBlocked)}
-              onAdd={handleNextToken}
-              onPlay={handlePlay}
-              onStop={handleStop}
-              foot={
-                <>
-                  <button type="button" className="g-btn more" aria-expanded={closer.shown} aria-controls="flow-closer" onClick={() => closer.setShown(!closer.shown)}>
-                    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 8v12M8 14h12" /></svg>
-                    Look closer
-                  </button>
-                  <button type="button" className="g-btn" aria-expanded={toursShown} onClick={() => setToursShown(!toursShown)}>Tours</button>
-                </>
-              }
-            />
-            {toursShown && <div className="closer c-tours"><TutorialPicker t={tutorial} disabled={!journey} /></div>}
-            {closer.shown && (
-              <Closer
-                at={at}
-                open={closer.open}
-                setOpen={closer.setOpen}
-                whole={closer.whole}
-                setWhole={closer.setWhole}
-                isStale={stepIsStale}
-                render={(id) => stations[id]?.() ?? stepStation(id)}
+          <JourneyProvider value={{ ...journey, setSlot: showLayer, setHead: showHead, setNeuron: showNeuron, setWord: showWord }}>
+            {flow.fresh && staleFrom === null && (insidePart === null ? momentKind === "layer" || momentKind === "answer" : !azOpen && showsRun(insidePart)) && <FreshNote flow={flow} />}
+            {insidePart !== null ? (
+              <InsideView
+                partId={insidePart}
+                azOpen={azOpen}
+                targetSection={targetSection}
+                returning={returning}
+                onClearSection={() => setTargetSection(null)}
+                onOpen={openPart}
+                onOpenAz={openAz}
+                onBackOut={backOut}
+                onHome={goHome}
+                returnTour={returnTour}
+                onReturnToTour={returnToTour}
+                weights={modelWeights}
+                weightsLoading={weightsLoading}
+                promptText={promptText}
+                stations={stations}
+                acts={flowActs}
               />
+            ) : (
+              <>
+                <Glass
+                  ref={glass}
+                  j={journey}
+                  at={at}
+                  onSettle={handleSettle}
+                  prompt={promptText}
+                  onWrite={writePrompt}
+                  busy={busy || loading}
+                  playing={playing}
+                  canAdd={flowActs.canAdd}
+                  onAdd={handleNextToken}
+                  onPlay={handlePlay}
+                  onStop={handleStop}
+                  foot={
+                    <>
+                      <button type="button" className="g-btn g-btn-map" data-action="open-transformer" onClick={() => openPart("transformer")}>
+                        See the transformer: attention, MLP and more
+                      </button>
+                      <span className="g-foot-links">
+                        <button type="button" className="g-btn g-foot-link" data-action="open-moment" onClick={() => openPart(momentPart)}>
+                          {openMomentLabel}
+                        </button>
+                        <button type="button" className="g-btn g-foot-link more" aria-expanded={closer.shown} aria-controls="flow-closer" onClick={() => closer.setShown(!closer.shown)}>
+                          <svg width="18" height="18" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 8v12M8 14h12" /></svg>
+                          Look closer
+                        </button>
+                        <button type="button" className="g-btn g-foot-link" aria-expanded={toursShown} onClick={() => setToursShown(!toursShown)}>Tours</button>
+                      </span>
+                    </>
+                  }
+                />
+                {toursShown && <div className="closer c-tours"><TutorialPicker t={tutorial} disabled={!journey} /></div>}
+                {closer.shown && (
+                  <Closer
+                    at={at}
+                    open={closer.open}
+                    setOpen={closer.setOpen}
+                    whole={closer.whole}
+                    setWhole={closer.setWhole}
+                    isStale={stepIsStale}
+                    onOpenPart={openPart}
+                    render={(id) => stations[id]?.() ?? stepStation(id)}
+                  />
+                )}
+              </>
             )}
           </JourneyProvider>
         );

@@ -5,15 +5,28 @@ import { useLayout } from "../layout/store";
 import { GLOSSARY } from "../glossary";
 import { LESSONS } from "../tour/lessons";
 import { openLesson, restoreLessonBaseline } from "../tour/actions";
+import {
+  PARTS_TREE,
+  TERMS,
+  defaultLayerSlot,
+  isFeatureUsed,
+  partById,
+  partToHash,
+  type Part,
+  type Term,
+} from "../flow/glass/parts";
+import { scorePart, scoreTerm, whereLabel } from "../flow/glass/search";
 import { useUi } from "./store";
 import { DialogShell, useDialogFocus } from "./Resizer";
 
 type Item = {
   id: string;
-  group: "Tabs" | "Lessons" | "Operations" | "Glossary" | "Layout" | "Actions";
+  group: "Parts" | "Tabs" | "Lessons" | "Operations" | "Glossary" | "Layout" | "Actions";
   title: string;
   desc: string;
   keywords?: string;
+  part?: Part;
+  term?: Term;
   run: () => void | Promise<void>;
 };
 
@@ -47,6 +60,14 @@ const FALLBACK_OPS: { id: string; title: string; desc: string }[] = [
 
 function rank(item: Item, q: string): number {
   if (!q) return 1;
+  if (item.part) {
+    const s = scorePart(item.part, q);
+    if (s > 0) return s / 10;
+  }
+  if (item.term) {
+    const s = scoreTerm(item.term, q);
+    if (s > 0) return (s + 1) / 10;
+  }
   const hay = `${item.title} ${item.desc} ${item.keywords || ""} ${item.group}`.toLowerCase();
   const parts = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!parts.every((p) => hay.includes(p))) return 0;
@@ -58,6 +79,16 @@ function rank(item: Item, q: string): number {
   return score;
 }
 
+function openFlowHash(hash: string) {
+  const st = useLab.getState();
+  if (st.tab !== "flow") st.setTab("flow");
+  if (window.location.hash === hash) {
+    window.dispatchEvent(new Event("hashchange"));
+  } else {
+    window.location.hash = hash;
+  }
+}
+
 export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen);
   const setOpen = useUi((s) => s.setPaletteOpen);
@@ -66,6 +97,7 @@ export function CommandPalette() {
   const setNotice = useUi((s) => s.setNotice);
   const setLearnFocus = useUi((s) => s.setLearnFocus);
   const lessons = useLessons((s) => s.data);
+  const arch = useLab((s) => s.info?.arch);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
@@ -82,6 +114,48 @@ export function CommandPalette() {
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [];
+    const currentTime = () => useLab.getState().flowState.selLayerTime;
+    const currentLayerNum = () => {
+      const st = useLab.getState();
+      const flowLayers = st.flowState.flow && !st.flowState.flow.empty ? st.flowState.flow.layers : null;
+      const nLayers = flowLayers ? Math.max(0, flowLayers.length - 1) : Number(st.info?.arch?.n_layers ?? 0);
+      return st.flowState.selLayerNum
+        ?? (flowLayers ? flowLayers[defaultLayerSlot(nLayers) + 1]?.layer : undefined)
+        ?? defaultLayerSlot(nLayers);
+    };
+    for (const p of PARTS_TREE) {
+      const where = whereLabel(p.id);
+      out.push({
+        id: `part:${p.id}`,
+        group: "Parts",
+        title: p.name,
+        desc: `${where} · ${p.line}`,
+        keywords: `${p.id} ${where} ${(p.synonyms ?? []).join(" ")}`,
+        part: p,
+        run: () => openFlowHash(partToHash(p.id, currentLayerNum(), null, null, null, currentTime())),
+      });
+    }
+    for (const t of TERMS) {
+      const target = partById[t.partId];
+      const unused = !isFeatureUsed("feature" in t ? t.feature : undefined, arch);
+      out.push({
+        id: `part:${t.id}`,
+        group: "Parts",
+        title: t.name,
+        desc: `In ${target.name}${unused ? " (not used by this model)" : ""} · ${t.line}`,
+        keywords: `${t.id} ${target.name} ${(t.aliases ?? []).join(" ")}`,
+        term: t,
+        run: () => openFlowHash(partToHash(t.partId, currentLayerNum())),
+      });
+    }
+    out.push({
+      id: "part:a-z",
+      group: "Parts",
+      title: "A to Z of transformer parts and terms",
+      desc: "Every part and term in alphabetical order, with one plain line and a link.",
+      keywords: "a to z glossary index directory list parts terms",
+      run: () => openFlowHash("#flow/a-z"),
+    });
     for (const t of TAB_ITEMS) {
       out.push({
         id: `tab:${t.id}`, group: "Tabs", title: `Open ${t.title}`, desc: t.desc,
@@ -91,7 +165,7 @@ export function CommandPalette() {
     LESSONS.forEach((l, i) => {
       out.push({
         id: `lesson:${l.id}`, group: "Lessons", title: l.title,
-        desc: `Lesson ${i + 1}/${LESSONS.length} · ${l.tab} · ${l.steps.length} steps — ${l.goal}`,
+        desc: `Lesson ${i + 1}/${LESSONS.length} · ${l.tab} · ${l.steps.length} steps · ${l.goal}`,
         keywords: `${l.id} ${l.takeaway}`,
         run: () => { void openLesson(i); },
       });
@@ -167,7 +241,7 @@ export function CommandPalette() {
       },
     );
     return out;
-  }, [lessons, setNotice, setLayoutOpen, setShortcutsOpen, setLearnFocus]);
+  }, [arch, lessons, setNotice, setLayoutOpen, setShortcutsOpen, setLearnFocus]);
 
   const scoreItems = (list: Item[], q: string): Item[] => {
     const scored = list
@@ -225,14 +299,14 @@ export function CommandPalette() {
   return (
     <DialogShell
       title="Command search"
-      subtitle="Search tabs, lessons, operations, glossary terms and layout actions. Arrow keys move, Enter runs, Escape closes."
+      subtitle="Search transformer parts, tabs, lessons, operations, glossary terms and layout actions. Arrow keys move, Enter runs, Escape closes."
       onClose={close}
       dialogRef={ref}
       wide
       testId="command-palette"
     >
       <div className="cmd-wrap">
-        <label className="sr-only" htmlFor="cmd-input">Search commands, lessons, operations and glossary</label>
+        <label className="sr-only" htmlFor="cmd-input">Search transformer parts, commands, lessons, operations and glossary</label>
         <input
           id="cmd-input"
           ref={inputRef}
@@ -242,7 +316,7 @@ export function CommandPalette() {
           aria-controls="cmd-results"
           aria-activedescendant={results[active] ? `cmd-item-${active}` : undefined}
           aria-autocomplete="list"
-          placeholder="Search lessons, operations, terms, tabs, layouts…"
+          placeholder="Search parts, terms, lessons, tabs… (e.g. logits, RoPE, why does it stop)"
           value={query}
           autoFocus
           data-autofocus
@@ -252,12 +326,12 @@ export function CommandPalette() {
         />
         <div className="cmd-meta small faint" role="status" aria-live="polite">
           {results.length} result{results.length === 1 ? "" : "s"}
-          {query.trim() ? ` for “${query.trim()}”` : " — grouped catalog"}
+          {query.trim() ? ` for “${query.trim()}”` : " · grouped catalog"}
           <span className="cmd-hint"><kbd className="kbd">↑</kbd><kbd className="kbd">↓</kbd> move · <kbd className="kbd">Enter</kbd> open · <kbd className="kbd">Esc</kbd> close</span>
         </div>
         <div id="cmd-results" className="cmd-results" role="listbox" aria-label="Command results">
           {results.length === 0 && (
-            <p className="empty">No matching commands. Try “softmax”, “ghost”, “AdamW”, “layout” or a lesson title.</p>
+            <p className="empty">No matching commands. Try “softmax”, “RoPE”, “why does it stop”, “ghost”, or a lesson title.</p>
           )}
           {groups.map((g) => (
             <div key={g.group} className="cmd-group" role="group" aria-label={g.group}>

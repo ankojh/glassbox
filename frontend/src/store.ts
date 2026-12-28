@@ -667,6 +667,8 @@ export type FlowStoreState = {
   changes: Record<number, FlowChange[]>;
   editCounter: number;
   selLayerNum: number | null;
+  /** For a layer that runs more than once: how often it already ran before the chosen place. */
+  selLayerTime: number;
 };
 
 const INITIAL_FLOW_STATE: FlowStoreState = {
@@ -679,6 +681,7 @@ const INITIAL_FLOW_STATE: FlowStoreState = {
   changes: {},
   editCounter: 0,
   selLayerNum: null,
+  selLayerTime: 0,
 };
 
 type Store = {
@@ -721,7 +724,7 @@ type Store = {
   setTab: (t: TabId) => void;
   select: (p: Partial<Pick<Store, "selPos" | "selLayer" | "selHead">>) => void;
   setState: (s: LabState) => void;
-  refresh: () => Promise<void>;
+  refresh: (options?: { signal: AbortSignal }) => Promise<void>;
   act: (path: string, body?: any) => Promise<any>;
   setError: (e: string | null) => void;
   set: (p: Partial<Store>) => void;
@@ -859,12 +862,17 @@ export const useLab = create<Store>((set, get) => ({
     const sp = get().selPos;
     set({ state: s, rev: get().rev + 1, selPos: sp === null || sp >= n ? (n ? n - 1 : null) : sp });
   },
-  refresh: async () => {
+  refresh: async (options) => {
+    const { rev, modelRevision, flowState } = get();
+    const stale = () => options && (options.signal.aborted || rev !== get().rev || modelRevision !== get().modelRevision ||
+      flowState.editCounter !== get().flowState.editCounter);
     try {
-      const s = await api.get<LabState>("/state");
+      const s = await api.get<LabState>("/state", undefined, options);
+      if (stale()) return;
       get().setState(s);
       set({ online: true });
     } catch (e: any) {
+      if (stale()) return;
       set({ online: false, error: String(e.message || e) });
     }
   },

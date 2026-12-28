@@ -48,7 +48,7 @@ def test_flow_empty_context(client):
     r = client.get("/api/flow")
     assert r.status_code == 200
     body = r.json()
-    assert body == {"empty": True}
+    assert body["empty"] and "revision" in body["version"]
 
 
 def test_flow_empty_context_after_clearing_nonempty(client):
@@ -58,7 +58,7 @@ def test_flow_empty_context_after_clearing_nonempty(client):
     client.post("/api/context", json={"op": "clear"})
     r = client.get("/api/flow")
     assert r.status_code == 200
-    assert r.json() == {"empty": True}
+    assert r.json()["empty"] and "revision" in r.json()["version"]
 
 
 # --------------------------------------------------------------- response shape

@@ -34,3 +34,10 @@ def test_refuses_everything_outside_the_build(dist):
     for path in ("../secret.txt", "assets/../../secret.txt", str(secret), "../dist-old/x.txt",
                  "link.txt", "/etc/passwd", "", ".", "assets", "missing.js", "bad\0name", "a" * 5000):
         assert server._dist_file(path) is None, path
+
+
+def test_the_page_is_always_checked_for_a_newer_build():
+    """A cached page would keep loading the scripts of an older build after an update."""
+    spa = next(r.endpoint for r in server.app.routes if getattr(r, "path", "") == "/{path:path}")
+    for path in ("", "anything"):
+        assert spa(path).headers["cache-control"] == "no-cache"

@@ -39,7 +39,8 @@ export const isPart = (text: string) => text === PART || /^[\s·]*\uFFFD+$/.test
 /** The most pieces drawn on the glass at once. The full list is always in "Cut into pieces". */
 export const MAX_PIECES = 120;
 
-const contentStart = (flow: FlowData, t: Turn) => {
+/** The first token of what a turn says, after its marker, name and line break. */
+export const contentStart = (flow: FlowData, t: Turn) => {
   for (let i = t.from + 1; i <= t.to; i++) if (flow.tokens[i].text.includes("\n")) return i + 1;
   return t.to + 1;
 };
@@ -69,6 +70,20 @@ export function piecesOf(flow: FlowData, turns: Turn[] | null, all: boolean, lab
 
 /** Attention any one head of a layer gives a token, 0 when the trace has no attention. */
 export type Looks = { at: (slot: number, i: number) => number; head: (slot: number, i: number) => number | null };
+
+/** What one layer looks at hardest: the winner among the words on the glass, and the one that beats it from outside, if any. */
+export function strongestLook(slot: number, total: number, pieces: Piece[], looks: Looks) {
+  const best = (is: number[]) => is.reduce((a, b) => (looks.at(slot, b) > looks.at(slot, a) ? b : a), is[0]);
+  const shown = pieces.length ? best(pieces.map((p) => p.i)) : -1, all = total ? best(Array.from({ length: total }, (_, i) => i)) : -1;
+  const look = (i: number) => ({ i, w: looks.at(slot, i), head: looks.head(slot, i) });
+  return { shown: look(shown), beyond: all >= 0 && looks.at(slot, all) > looks.at(slot, shown) ? look(all) : null };
+}
+/** What a piece that is not on the glass is, in a few words. */
+export function hiddenAs(flow: FlowData, turns: Turn[] | null, i: number): string {
+  if (flow.tokens[i].special) return "a hidden chat marker";
+  const t = turns?.find((x) => i >= x.from && i <= x.to);
+  return turns && (!t || i < contentStart(flow, t)) ? "a hidden piece of the chat markers" : "a hidden word from earlier in the chat";
+}
 
 /** Where "Next" stops inside the layers: the layers that look hardest, each at a different piece. */
 export function notableLayers(layers: number, pieces: Piece[], looks: Looks): number[] {
@@ -101,11 +116,18 @@ export function answerOf(j: Journey): Answer {
   const { flow, preview } = j, c = preview.chosen, best = flow.top[0];
   if (!c) return null;
   const n = flow.logits.ids.indexOf(c.id);
-  const p = flow.top.find((t) => t.id === c.id)?.p ?? (c.id === flow.end?.id ? flow.end.p : null)
+  const stop = (flow.stops ?? (flow.end ? [flow.end] : [])).find(e => e.id === c.id);
+  const p = flow.top.find((t) => t.id === c.id)?.p ?? stop?.p
     ?? (n >= 0 && best ? best.p * Math.exp(flow.logits.values[n] - best.logit) : null);
   const favourite = c.id === best?.id;
   return {
-    text: c.text, id: c.id, p, ends: c.id === flow.end?.id, favourite,
+    text: c.text, id: c.id, p, ends: !!stop && !j.ignoreEnd, favourite,
     steered: !favourite && (preview.greedy || (preview.rows.length > 0 && preview.rows[0].id !== best?.id)),
   };
+}
+
+/** Default layer slot for a fresh visit with no layer in the URL or picked yet: just before the middle (13 of 30). */
+export function defaultLayerSlot(nLayers: number): number {
+  if (nLayers <= 1) return 0;
+  return Math.max(0, Math.min(nLayers - 1, Math.round((nLayers - 1) * 0.45)));
 }

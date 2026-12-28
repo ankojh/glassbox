@@ -151,9 +151,11 @@ export async function workspaceFetch(path: string, init: RequestInit = {}): Prom
       const body = await clone.json();
       recover = body?.error?.code === "not_found" && body?.error?.details?.reason === "workspace_not_found";
     } catch {}
-    if (recover) {
+    if (recover && !init.signal?.aborted) {
+      if (token !== currentWorkspaceToken()) return r;
       clearTabWorkspace();
       token = await ensureWorkspace(true);
+      if (new Headers(init.headers).has("X-Flow-Version")) return r;
       r = await fetch(url, {
         ...init,
         headers: withWorkspaceHeaders(token, init.headers),
@@ -190,22 +192,42 @@ async function handle(r: Response) {
   return data;
 }
 
+export type FlowVersion = { workspace_id: string; model_revision: number; revision: number };
+type RequestOptions = { signal?: AbortSignal; version?: FlowVersion };
+
+const staleReaders = new Set<(version: FlowVersion) => void>();
+export function onStaleFlow(listener: (version: FlowVersion) => void) {
+  staleReaders.add(listener);
+  return () => { staleReaders.delete(listener); };
+}
+export const staleDetail = (e: unknown) => e instanceof ApiError && e.status === 409;
+
+async function request(path: string, init: RequestInit, opts?: RequestOptions) {
+  const version = opts?.version;
+  const headers = new Headers(init.headers);
+  if (version) headers.set("X-Flow-Version", JSON.stringify(version));
+  const r = await workspaceFetch(path, { ...init, headers, signal: opts?.signal });
+  opts?.signal?.throwIfAborted();
+  if (version && (r.status === 409 || version.workspace_id !== currentWorkspaceToken())) {
+    staleReaders.forEach((reader) => reader(version));
+    throw new ApiError("Waiting for the new answer…", 409);
+  }
+  return handle(r);
+}
+
 export const api = {
-  async get<T = any>(path: string, params?: Record<string, any>): Promise<T> {
+  async get<T = any>(path: string, params?: Record<string, any>, opts?: RequestOptions): Promise<T> {
     const q = params
       ? "?" + Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&")
       : "";
-    return handle(await workspaceFetch(`/api${path}${q}`));
+    return request(`/api${path}${q}`, {}, opts);
   },
-  async post<T = any>(path: string, body?: any, opts?: { signal?: AbortSignal }): Promise<T> {
-    return handle(
-      await workspaceFetch(`/api${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body ?? {}),
-        signal: opts?.signal,
-      }),
-    );
+  async post<T = any>(path: string, body?: any, opts?: RequestOptions): Promise<T> {
+    return request(`/api${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    }, opts);
   },
   async del<T = any>(path: string): Promise<T> {
     return handle(await workspaceFetch(`/api${path}`, { method: "DELETE" }));

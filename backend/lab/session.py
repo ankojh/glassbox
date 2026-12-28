@@ -1148,6 +1148,9 @@ class Session:
         """Run the not-yet-cached context tokens through the model, attending to the cache."""
         pending_pass = self.start_pending(event_sink=event_sink, step_addresses=False)
         out = pending_pass.run()
+        # The last token as this very run left it. With an old cache it is not what a fresh run would give.
+        self.last_pass = {"revision": self.revision, "uid": self.ctx[-1]["uid"], "logits": out.logits[0].detach().clone(),
+                          "h": out.h[0, -1].detach().clone(), "hf": out.hf[0, -1].detach().clone()}
         return out.logits[0], pending_pass.n_pending
 
     def peek(self):
@@ -1166,6 +1169,36 @@ class Session:
         with self.lock:
             self.commit(self.ctx + [self.new_tok(tid, src)])
 
+    def _generate_one(self):
+        # A streaming worker can change between yields. Finish the locked step on this thread.
+        with self.lock:
+            validate_positions = getattr(self.m, "validate_positions_for_context", None)
+            if callable(validate_positions):
+                try:
+                    # The new word needs a place too, so there must be one before it is made.
+                    validate_positions([*self.ctx, {"pos": None}], int(getattr(self, "pos_offset", 0) or 0))
+                except ValueError as exc:
+                    return {"type": "done", "reason": "context_limit", "error": str(exc)}
+            t0 = time.perf_counter()
+            logits, processed = self.process_pending()
+            t1 = time.perf_counter()
+            hist = [t["id"] for t in self.ctx]
+            tid, rec = self.sampler.process(logits, hist, self.logit_bias())
+            t2 = time.perf_counter()
+            tok = self.new_tok(tid, "gen")
+            self.ctx.append(tok)  # pending token: not cached yet, so no cache reconciliation
+            self.revision += 1
+            self.trace_dirty = True
+            self._sync_branch()
+            rec.update(
+                type="token", index=len(self.ctx) - 1, uid=tok["uid"], processed=processed,
+                revision=self.revision,
+                ms_forward=(t1 - t0) * 1000, ms_sample=(t2 - t1) * 1000, cache_slots=len(self.cache),
+            )
+            self.last_step = rec
+            self.gen_log = (self.gen_log + [rec])[-200:]
+            return rec
+
     def generate(self, n: int):
         """Yields one record per generated token."""
         if getattr(self.m, "arch_mode", "decoder") in ("encoder", "encoder_decoder"):
@@ -1182,33 +1215,11 @@ class Session:
             if self.stop_flag:
                 yield {"type": "done", "reason": "stopped"}
                 return
-            with self.lock:
-                validate_positions = getattr(self.m, "validate_positions_for_context", None)
-                if callable(validate_positions):
-                    try:
-                        validate_positions(self.ctx, int(getattr(self, "pos_offset", 0) or 0))
-                    except ValueError as exc:
-                        yield {"type": "done", "reason": "context_limit", "error": str(exc)}
-                        return
-                t0 = time.perf_counter()
-                logits, processed = self.process_pending()
-                t1 = time.perf_counter()
-                hist = [t["id"] for t in self.ctx]
-                tid, rec = self.sampler.process(logits, hist, self.logit_bias())
-                t2 = time.perf_counter()
-                tok = self.new_tok(tid, "gen")
-                self.ctx.append(tok)  # pending token: not cached yet, so no cache reconciliation
-                self.revision += 1
-                self.trace_dirty = True
-                self._sync_branch()
-                rec.update(
-                    type="token", index=len(self.ctx) - 1, uid=tok["uid"], processed=processed,
-                    revision=self.revision,
-                    ms_forward=(t1 - t0) * 1000, ms_sample=(t2 - t1) * 1000, cache_slots=len(self.cache),
-                )
-                self.last_step = rec
-                self.gen_log = (self.gen_log + [rec])[-200:]
+            rec = self._generate_one()
             yield rec
+            if rec["type"] == "done":
+                return
+            tid = rec["chosen_id"]
             gen_text += self.tok.text(tid)
             if tid in stop_ids:
                 yield {"type": "done", "reason": "eos"}
@@ -1255,6 +1266,12 @@ class Session:
             def stack(name):
                 if not order:
                     return torch.empty(0)
+                if name == "act" and len(cap[name]) != len(order):
+                    if not cap[name]:
+                        return torch.empty(0)
+                    sample = next(iter(cap[name].values()))
+                    zero = torch.zeros_like(sample)
+                    return torch.stack([cap[name].get(s, zero) for s in range(len(order))])
                 return torch.stack([cap[name][s] for s in range(len(order))])
 
             self.trace = Trace(

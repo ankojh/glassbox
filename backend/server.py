@@ -882,6 +882,7 @@ _PREBUILT_RUNTIME: Runtime | None = _build_prebuilt_runtime()
 _DEFAULT_RUNTIME: Runtime | None = _PREBUILT_RUNTIME
 _WORKSPACES: dict[str, WorkspaceState] = {}
 _WORKSPACES_LOCK = threading.RLock()
+_MODEL_DELETE_LOCK = threading.Lock()
 _CURRENT_RT: contextvars.ContextVar[Runtime | None] = contextvars.ContextVar("lab_workspace_runtime", default=None)
 _CURRENT_WS: contextvars.ContextVar["WorkspaceState | None"] = contextvars.ContextVar("lab_workspace_state", default=None)
 
@@ -3175,7 +3176,8 @@ def _swap_workspace_model(ws: WorkspaceState, model_id: str, *, expected: int | 
             "cancelled": False,
             "base_revision": int(cur.model_revision),
         }
-        ws.model_swap = swap_rec
+        with _MODEL_DELETE_LOCK:
+            ws.model_swap = swap_rec
 
     def _clear(rec: dict[str, Any]) -> None:
         with ws.model_lock:
@@ -3363,6 +3365,25 @@ def builder_model_detail(model_id: str):
         "active": _runtime_model_public(ws.runtime),
         "model_revision": int(ws.runtime.model_revision),
     }
+
+
+@app.delete("/api/builder/models/{model_id}")
+def builder_model_delete(model_id: str):
+    """Remove one built model of this owner. A model that is open in any of the owner's tabs stays."""
+    ws = current_workspace()
+    store = _workspace_builder_store(ws.workspace_dir)
+    store.path_for(model_id)
+    # A load publishes its target before opening the files. It installs the runtime before clearing the target.
+    with _MODEL_DELETE_LOCK:
+        # Listed inside the lock, or a tab opened a moment ago could be missed.
+        with _WORKSPACES_LOCK:
+            mine = [w for w in _WORKSPACES.values() if str(w.workspace_dir) == str(ws.workspace_dir)]
+        if any((w.model_swap or {}).get("target_model_id") == model_id or
+               (w.runtime.model_id == model_id and w.runtime.model_state != "unloaded") for w in mine):
+            raise BUILDERMOD.BuilderError("busy", "this model is open or loading", status=409,
+                                          details={"reason": "model_in_use", "model_id": model_id})
+        store.delete(model_id)
+    return {"ok": True, "deleted": True, "model_id": model_id}
 
 
 @app.get("/api/builder/models/{model_id}/export")
@@ -7206,8 +7227,18 @@ def trace():
 @app.post("/api/compose")
 def compose(body: dict = Body(...)):
     def go():
+        before = dict(S.compose)
         S.compose.update({k: v for k, v in body.items() if k in ("mode", "messages", "raw", "template")})
-        S.apply_compose()
+        try:
+            S.apply_compose()
+        except ValueError as exc:
+            # Too long for this model, for example. Say so, and keep the text that is still in use.
+            limit, n = getattr(model, "effective_position_limit", None), len(tok.encode(S.render_compose()))
+            S.compose.clear()
+            S.compose.update(before)
+            if limit is not None and n > int(limit):
+                raise HTTPException(400, f"This text is {n:,} tokens long, and this model can read {int(limit):,} at most.") from exc
+            raise HTTPException(400, str(exc)) from exc
         return S.state()
     return v1_mutation(go)
 
@@ -7412,8 +7443,8 @@ def text_workspace_reset_to_session(body: dict = Body(default={})):
 
 
 @app.post("/api/bpe")
-def bpe(body: dict = Body(...)):
-    return tok.bpe_trace(body.get("text", ""))
+def bpe(request: Request, body: dict = Body(...)):
+    return _versioned_read(request, lambda: tok.bpe_trace(body.get("text", "")))
 
 
 @app.get("/api/vocab")
@@ -7728,8 +7759,10 @@ def knobs(body: dict = Body(...)):
             )
 
     def go():
+        altered = False
         for k, v in body.items():
             if k in model.knobs and k != "graph":
+                altered = altered or model.knobs[k] != v
                 model.knobs[k] = v
         if context_layer_windows is not ...:
             if context_layer_windows is None:
@@ -7743,7 +7776,8 @@ def knobs(body: dict = Body(...)):
         if "layer_order" in body and model.knobs.get("graph") is not None:
             model.knobs["graph"] = None
             SURGERYMOD.clear_graph_branch_state(S)
-        if context_layer_windows is not ... or "layer_order" in body or context_prompt_policy is not None:
+        # Any changed setting makes the captured numbers out of date, just as a reset does.
+        if altered or context_layer_windows is not ... or "layer_order" in body or context_prompt_policy is not None:
             S.weights_changed()
         return S.state()
     return v1_mutation(go)
@@ -7795,10 +7829,34 @@ def flow():
                                  "valid_endpoints": ["/api/state/inspect", "/api/state/step", "/api/state/replay",
                                                      "/api/state/gradients", "/api/state/parity"]},
         )
-    return ctl.read_route(lambda has_live_control: A.flow(read_only=has_live_control))
+    return ctl.read_route(lambda live: {**A.flow(read_only=live), "version": _flow_version()})
 
 
-def _flow_detail(fn):
+def _flow_version():
+    return {"revision": S.revision, "workspace_id": current_workspace().id,
+            "model_revision": current_runtime().model_revision}
+
+
+def _check_flow_version(request: Request):
+    # Compare under the same session lock that protects the read.
+    raw = request.headers.get("X-Flow-Version")
+    if raw is None:
+        return
+    try:
+        expected = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid Flow version") from exc
+    if current_runtime().superseded or expected != _flow_version():
+        raise HTTPException(409, "The text or model changed.")
+
+
+def _versioned_read(request: Request, fn):
+    with S.lock:
+        _check_flow_version(request)
+        return fn()
+
+
+def _flow_detail(request: Request, fn, wants_live: bool = False):
     """Read-only Flow detail route: same state-model guard as /api/flow, bad indices are a 400."""
     if isinstance(current_runtime().model, STATEMOD.StateModel):
         raise STATEMOD.StateError(
@@ -7806,26 +7864,53 @@ def _flow_detail(fn):
             status=409, details={"reason": "state_model_use_state_workbench"},
         )
     try:
-        return ctl.read_route(lambda _live: fn())
+        def read(live):
+            _check_flow_version(request)
+            return fn(live) if wants_live else fn()
+        return ctl.read_route(read)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/flow/inside")
-def flow_inside(slot: int | None = None, head: int | None = None):
+def flow_inside(request: Request, slot: int | None = None, head: int | None = None):
     """One layer opened up for the Flow page: norm, q/k/v, position, scores, heads, MLP and both additions."""
-    return _flow_detail(lambda: A.flow_inside(slot, head))
+    return _flow_detail(request, lambda: A.flow_inside(slot, head))
+
+
+@app.get("/api/flow/match")
+def flow_match(request: Request, slot: int, head: int, i: int):
+    """One token's query, key and value in one head, and how its score for the last token adds up."""
+    return _flow_detail(request, lambda: A.flow_match(slot, head, i))
+
+
+@app.get("/api/flow/mlp")
+def flow_mlp(request: Request, slot: int, n: int | None = None):
+    """Every neuron of one layer for the last token, and one neuron from its gate to what it writes."""
+    return _flow_detail(request, lambda: A.flow_mlp(slot, n))
 
 
 @app.get("/api/flow/token")
-def flow_token(i: int):
-    """One context token: bytes, embedding row and nearest rows in the embedding table."""
-    return _flow_detail(lambda: A.flow_token(i))
+def flow_token(request: Request, i: int | None = None, id: int | None = None):
+    """One context token, or any row by its token id: bytes, embedding row and nearest rows in the table."""
+    return _flow_detail(request, lambda: A.flow_token(i, id))
+
+
+@app.get("/api/flow/out")
+def flow_out(request: Request, id: int | None = None):
+    """The way out: the final norm, and how one word's score adds up from the finished list."""
+    return _flow_detail(request, lambda live: A.flow_out(id, read_only=live), wants_live=True)
+
+
+@app.get("/api/flow/word")
+def flow_word(request: Request, i: int):
+    """The word a context token was cut from, replayed merge by merge."""
+    return _flow_detail(request, lambda: A.flow_word(i))
 
 
 @app.get("/api/norms")
-def norms():
-    return locked(A.norms)
+def norms(request: Request):
+    return _versioned_read(request, A.norms)
 
 
 @app.get("/api/lens")
@@ -7834,18 +7919,19 @@ def lens(start: int | None = None, end: int | None = None, k: int = 3):
 
 
 @app.get("/api/attention")
-def attention(slot: int, head: int | None = None):
-    return locked(lambda: A.attention(slot, head))
+def attention(request: Request, slot: int, head: int | None = None, start: int | None = None, size: int | None = None,
+              row: int | None = None, rows: int | None = None, col: int | None = None, cols: int | None = None):
+    return _flow_detail(request, lambda: A.attention(slot, head, start, size, row, rows, col, cols))
 
 
 @app.get("/api/heads")
-def heads():
-    return locked(A.head_stats)
+def heads(request: Request):
+    return _versioned_read(request, A.head_stats)
 
 
 @app.post("/api/induction")
-def induction(body: dict = Body(default={})):
-    return locked(lambda: A.induction_test(int(body.get("n", 24)), int(body.get("seed", 0))))
+def induction(request: Request, body: dict = Body(default={})):
+    return _versioned_read(request, lambda: A.induction_test(int(body.get("n", 24)), int(body.get("seed", 0))))
 
 
 @app.get("/api/qk")
@@ -8241,8 +8327,8 @@ def cache_workspace_command(body: dict = Body(...)):
 
 
 @app.get("/api/cache")
-def cache():
-    return locked(A.cache_view)
+def cache(request: Request):
+    return _versioned_read(request, A.cache_view)
 
 
 @app.get("/api/cache/cell")
@@ -8303,8 +8389,8 @@ def surgery_command(body: dict = Body(...)):
 
 # ----------------------------------------------------------------- weights
 @app.get("/api/weights")
-def weights_list():
-    return {"tensors": Wt.list()}
+def weights_list(request: Request):
+    return _versioned_read(request, lambda: {"tensors": Wt.list()})
 
 
 @app.get("/api/weights/workspace")
@@ -10220,7 +10306,9 @@ if DIST.exists():
 
     @app.get("/{path:path}")
     def spa(path: str):
-        return FileResponse(_dist_file(path) or DIST / "index.html")
+        # Asset names change with every build, but these names do not. Without this, a browser
+        # may keep showing the page from before an update.
+        return FileResponse(_dist_file(path) or DIST / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -10247,4 +10335,6 @@ if __name__ == "__main__":
             "Same-origin authorization still applies; do not expose beyond a trusted network.",
             file=sys.stderr,
         )
-    uvicorn.run(app, host=host, port=port)
+    # Browsers keep an idle connection for up to five minutes. If the server hangs up first, a click sent
+    # at that moment is lost ("Failed to fetch"), and browsers do not send a POST a second time.
+    uvicorn.run(app, host=host, port=port, timeout_keep_alive=330)

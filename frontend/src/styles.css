@@ -532,10 +532,21 @@ table.t tr.click:hover td { background: var(--surface-2); }
 .flow-lc em { font-style: normal; font-size: 9.5px; opacity: 0.8; }
 .flow-lc.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+.beams-wrap { width: 100%; min-width: 0; }
 .beams { width: 100%; height: auto; display: block; }
 .beams path { fill: none; stroke: var(--accent); stroke-linecap: round; }
-.beams text { font: 12.5px var(--mono); fill: var(--text); }
-.beams text.w { font-size: 11px; fill: var(--text-3); }
+.beams text { font: 13.5px var(--mono); fill: var(--text); }
+.beams text.w { font-size: 12px; fill: var(--text-3); }
+.beams-list { display: none; gap: 7px; }
+.beams-list-row { display: grid; grid-template-columns: minmax(76px, 118px) minmax(0, 1fr) 42px; gap: 8px; align-items: center; font-size: 13px; }
+.beams-list-tok { font-family: var(--mono); font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; line-height: 1.25; }
+.beams-list-track { height: 10px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
+.beams-list-track i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.beams-list-pct { text-align: right; color: var(--text-2); font-size: 12.5px; }
+@media (max-width: 560px) {
+  .beams { display: none; }
+  .beams-list { display: grid; }
+}
 
 .flow-detail {
   border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius-sm);

@@ -9,7 +9,7 @@ import time
 import torch
 import torch.nn.functional as F
 
-from .sampler import Sampler
+from .sampler import Sampler, SamplerContinuation
 from . import search as SearchMod
 
 
@@ -26,6 +26,14 @@ def topk_tokens(tok, logits: torch.Tensor, k=10, probs=True):
     p = torch.softmax(logits.float(), -1) if probs else logits
     v, i = torch.topk(p, k)
     return [{"id": int(a), "text": tok.text(int(a)), "p": float(b)} for b, a in zip(v.tolist(), i.tolist())]
+
+
+
+def _layer_w(m, li: int, part: str):
+    try:
+        return m.lw(li, part)
+    except KeyError:
+        return None
 
 
 class Analysis:
@@ -119,9 +127,11 @@ class Analysis:
             acts = getattr(tr, "act", None)
             busy = [None] * len(tr.order)
             width = None
+            moe_layers = getattr(self.m, "moe_layers", set())
             if acts is not None and acts.numel():
                 a = acts[:len(tr.order), pos].float().abs()
-                busy = (a >= 0.05 * a.max(-1, keepdim=True).values).sum(-1).tolist()
+                counts = (a >= 0.05 * a.max(-1, keepdim=True).values).sum(-1).tolist()
+                busy = [None if li in moe_layers else c for li, c in zip(tr.order, counts)]
                 width = int(a.shape[-1])
             looks = {"w": enc(strongest, "f32"), "head": by_head.tolist(), "heads": int(tr.pattern.shape[1]),
                      "busy": busy, "width": width}
@@ -143,12 +153,13 @@ class Analysis:
                 logits, n = seeded
             else:
                 logits, n = s.process_pending()
+        fresh = self._fresh_run(tr, logits)
         hist = [t["id"] for t in s.ctx]
-        rng_state = s.sampler.gen.get_state()
-        mu = s.sampler.mu
-        _, rec = s.sampler.process(logits, hist, s.logit_bias(), draw=True)
-        s.sampler.gen.set_state(rng_state)
-        s.sampler.mu = mu
+        # Run on the sampler's private copy so even tiny chances outside the top list are exact.
+        preview = SamplerContinuation(s.sampler, logits, hist, s.logit_bias())
+        while not preview.done:
+            preview.step_stage()
+        rec = preview.draw()["record"]
         rec["processed"] = n
 
         lf = logits.detach().float()
@@ -158,6 +169,28 @@ class Analysis:
         p_all = torch.softmax(lf, -1)
         tail_mass = max(0.0, float(1.0 - p_all[li_idx].sum()))
         tail_count = int(lf.numel() - k200)
+        tail_bins: list[list[float | int]] = []
+        if tail_count > 0:
+            tail_mask = torch.ones(lf.numel(), dtype=torch.bool, device=lf.device)
+            tail_mask[li_idx] = False
+            tv_tail = lf[tail_mask]
+            tv_tail = tv_tail[torch.isfinite(tv_tail)]
+            if tv_tail.numel() > 0:
+                t_lo = float(tv_tail.min())
+                t_hi = float(tv_tail.max())
+                if t_hi - t_lo <= 1e-6:
+                    tail_bins = [[round(t_hi, 4), int(tv_tail.numel())]]
+                else:
+                    n_bins = 64
+                    scaled = ((tv_tail - t_lo) / (t_hi - t_lo) * (n_bins - 1)).clamp(0, n_bins - 1).to(torch.long)
+                    counts = torch.bincount(scaled, minlength=n_bins)
+                    sums = torch.zeros(n_bins, dtype=torch.float64, device=lf.device)
+                    sums.scatter_add_(0, scaled, tv_tail.double())
+                    # Highest-logit bins first so top-k / top-p / min-p walk the tail in score order.
+                    for b in range(n_bins - 1, -1, -1):
+                        c = int(counts[b].item())
+                        if c > 0:
+                            tail_bins.append([round(float(sums[b].item() / c), 4), c])
         tv, ti = torch.topk(p_all, min(20, p_all.numel()))
         top20 = [
             {"id": int(idx), "text": self.tok.text(int(idx)), "p": float(prob), "logit": float(lf[int(idx)])}
@@ -170,20 +203,28 @@ class Analysis:
                 "uid": t["uid"],
                 "id": t["id"],
                 "text": self.tok.text(t["id"]),
+                # Byte by byte, so a character cut into several tokens can be put together again.
+                "piece": self.tok.piece(t["id"]),
                 "special": self.tok.piece(t["id"]) in self.tok.special,
                 "hidden": bool(t["hidden"]),
             }
             for i, t in enumerate(s.ctx)
         ]
         eos = int(self.tok.eos_id)
-        end = None
-        if 0 <= eos < lf.numel():
-            end = {"id": eos, "text": self.tok.text(eos), "p": float(p_all[eos]),
-                   "logit": float(lf[eos]), "rank": int((lf > lf[eos]).sum()) + 1}
-
+        stop_ids = [i for i in dict.fromkeys([eos, 0]) if 0 <= i < lf.numel()]
+        stops = [{"id": i, "text": self.tok.text(i), "p": float(p_all[i]),
+                  "logit": float(lf[i]), "rank": int((lf > lf[i]).sum()) + 1} for i in stop_ids]
+        stop_after = (float(rec["chosen_id"] in stop_ids) if preview.mode == "greedy"
+                      else float(preview.final_distribution()[stop_ids].sum()))
+        last = s.ctx[-1]
+        ignored = s.sampler.cfg.get("ignore_eos")
         return {
             "pos": pos,
-            "end": end,
+            "end": next((e for e in stops if e["id"] == eos), None),
+            "stops": stops,
+            "stop_after": 0.0 if ignored else stop_after,
+            "finished": not ignored and last["src"] == "gen" and last["id"] in stop_ids,
+            "cache_warning": self._cache_warning(),
             "final": {
                 "before": float(tr.h_final[pos].norm()),
                 "after": float(tr.hf[pos].norm()),
@@ -198,17 +239,111 @@ class Analysis:
             "embeddings": {"strips": enc(strips, "f32"), "norms": emb_norms},
             "layers": layers,
             "looks": looks,
+            "fresh": fresh,
             "logits": {
                 "ids": logit_ids,
                 "values": lv.tolist(),
                 "texts": [self.tok.text(i) for i in logit_ids],
                 "tail_mass": tail_mass,
                 "tail_count": tail_count,
+                "tail_bins": tail_bins,
             },
             "top": top20,
             "sampler": rec,
             "ms": (time.perf_counter() - t0) * 1000,
         }
+
+    def _cache_warning(self):
+        s = self.s
+        for slot in self.m.graph_plan():
+            mask = slot.get("mask", "inherit")
+            if not (self.m.knobs["causal"] if mask == "inherit" else mask == "causal"):
+                return "ahead"
+        if any(t["hidden"] for t in s.ctx):
+            return "hidden"
+        if s.evicted_tokens:
+            return "evicted"
+        if any(mt.get(k) for mt in s.cache.meta for k in ("stale", "ghost", "edited", "disabled")):
+            return "edited"
+        return None
+
+    def _fresh_run(self, tr, logits):
+        """None when the layers shown lead to the answer shown.
+
+        The layers always come from a fresh run over the whole text. An answer that used old or changed
+        cache entries is another run. This says how many of them there are, and what the fresh run answers.
+        """
+        s, own = self.s, getattr(tr, "last_logits", None)
+        if own is None or not s.ctx:
+            return None
+        a, b = logits.detach().float().reshape(-1), own.detach().float().reshape(-1)
+        ok = torch.isfinite(a) & torch.isfinite(b)
+        if not bool(ok.any()) or float((a - b)[ok].abs().max()) <= 0.02:
+            return None
+        meta = s.cache.meta
+        p, shown = torch.softmax(b, -1), int(a.argmax())
+        best = int(p.argmax())
+        return {
+            **{k: sum(1 for mt in meta if mt.get(k)) for k in ("stale", "ghost", "edited", "disabled")},
+            "evicted": len(getattr(s, "evicted_tokens", {}) or {}),
+            "p": float(p[shown]), "word": {"id": best, "text": self.tok.text(best), "p": float(p[best])},
+        }
+
+    def _last_pass(self, tr, live: bool):
+        """The last token at the end of the run that made the answer on screen: its list, the list after the norm, its scores."""
+        s, own = self.s, getattr(tr, "last_logits", None)
+        q = getattr(s, "last_pass", None)
+        if not live and q is not None and q["revision"] == s.revision and q["uid"] == s.ctx[-1]["uid"]:
+            return q["h"].float(), q["hf"].float(), q["logits"].float().reshape(-1), False
+        # Never commit pending cache work for a detail. A clean trace already is the original run.
+        changed = bool(getattr(s, "evicted_tokens", None)) or any(
+            mt.get(k) for mt in s.cache.meta for k in ("stale", "ghost", "edited", "disabled"))
+        pos = len(tr.ids) - 1
+        logits = None if own is None else own.detach().float().reshape(-1)
+        return tr.h_final[pos].float(), tr.hf[pos].float(), logits, changed and not live
+
+    def _norm_eps(self, phase: str, slot: int, layer: int) -> float:
+        """The tiny number in one norm, found the way the forward pass finds it: this place, then this layer, then this kind."""
+        ov = getattr(self.m, "norm_eps_overrides", None) or {}
+        for key in (f"{phase}:{slot}", f"{phase}:{layer}", phase):
+            if ov.get(key) is not None:
+                return float(ov[key])
+        return float(self.m.knobs["rms_eps"])
+
+    #: Where each kind of edit changes a head: its scores, its shares, or what it gives in the end.
+    _HEAD_EDITS = {"attn_temp": "scores", "attn_block": "scores", "score_temp": "scores", "score_edit": "scores",
+                   "attn_force": "shares", "pattern_edit": "shares", "head": "result"}
+
+    def _head_edits(self, layer: int, slot: int, head: int, pos: int) -> list[dict]:
+        """The edits that change this head for the token at ``pos``, by the same rules as the session's hooks."""
+        s, found = self.s, []
+        for iv in s.interventions:
+            where = self._HEAD_EDITS.get(iv.get("type"))
+            if where is None or not iv.get("enabled", True) or not s._layers_match(iv, layer):
+                continue
+            if iv.get("slot") is not None and int(iv["slot"]) != slot:
+                continue
+            if iv.get("slot") is None and iv.get("slots") is not None and slot not in {int(x) for x in iv["slots"]}:
+                continue
+            heads = iv.get("heads")
+            if heads not in (None, "all") and head not in [int(h) for h in (heads if isinstance(heads, list) else [heads])]:
+                continue
+            at = iv.get("positions", "all")
+            # A head temperature applies to all rows, but only when the hook matched at least one.
+            whole = iv["type"] == "attn_temp"
+            if iv.get("uids") is not None:
+                uids = {int(u) for u in iv["uids"]}
+                if not (any(t["uid"] in uids for t in s.ctx) if whole else s.ctx[pos]["uid"] in uids):
+                    continue
+            elif at == "last":
+                if not whole and pos != len(s.ctx) - 1:
+                    continue
+            elif at not in (None, "all"):
+                places = {int(x) for x in at}
+                if not (any(0 <= x < len(s.ctx) for x in places) if whole else pos in places):
+                    continue
+            found.append({"where": where, "type": iv["type"], "mode": iv.get("mode"), "id": iv.get("id")})
+        return found
 
     # -------------------------------------------------- flow: one layer, opened up
     def flow_inside(self, slot: int | None = None, head: int | None = None):
@@ -239,10 +374,6 @@ class Analysis:
             v = sc.get(key, "inherit")
             return bool(default) if v == "inherit" else bool(v)
 
-        def eps_for(phase):
-            ov = getattr(m, "norm_eps_overrides", None) or {}
-            return float(ov.get(phase, kn["rms_eps"]))
-
         def strip(x, n=48):
             return F.adaptive_avg_pool1d(x.float().reshape(1, 1, -1), n).reshape(-1)
 
@@ -250,14 +381,30 @@ class Analysis:
             return topk_tokens(self.tok, m.final_logits(h[None])[0], 3)
 
         def norm_info(x, part, enabled, phase):
-            y = m.norm_forward(x[None], m.lw(li, part), m.norm_bias(li, part), kind=m.norm_kind(),
-                               eps=eps_for(phase), enabled=enabled)[0]
+            eps = self._norm_eps(phase, slot, li)
+            w = m.lw(li, part)
+            b = m.norm_bias(li, part)
+            y = m.norm_forward(x[None], w, b, kind=m.norm_kind(),
+                               eps=eps, enabled=enabled)[0]
+            xf = x.float()
+            mean = float(xf.mean())
+            var = float((xf - mean).pow(2).mean())
             return y, {
-                "enabled": enabled, "kind": m.norm_kind(), "rms": float(x.pow(2).mean().sqrt()),
-                "before": float(x.norm()), "after": float(y.norm()),
+                "enabled": enabled, "kind": m.norm_kind(), "rms": float(xf.pow(2).mean().sqrt()),
+                "eps": eps, "mean": mean, "var": var,
+                "before": float(xf.norm()), "after": float(y.float().norm()),
                 "strip_before": strip(x).tolist(), "strip_after": strip(y).tolist(),
                 "sample_before": x[:4].tolist(), "sample_after": y[:4].tolist(),
+                "sample_gain": w[:4].float().tolist() if w is not None else None,
+                "sample_bias": b[:4].float().tolist() if b is not None else None,
             }
+
+        def align(a, b):
+            na, nb = float(a.float().norm()), float(b.float().norm())
+            if na <= 1e-12 or nb <= 1e-12:
+                return None, None
+            c = max(-1.0, min(1.0, float((a.float() @ b.float()) / (na * nb))))
+            return c, math.degrees(math.acos(c))
 
         with torch.no_grad():
             pre, mid, post = tr.resid_pre[slot, pos], tr.resid_mid[slot, pos], tr.resid_post[slot, pos]
@@ -269,12 +416,27 @@ class Analysis:
             z = tr.z[slot, pos]  # [H, dh]
             out_norms = [None] * H
             heads_sum_ok = None
-            Wo = m.W.get(m.layer_weight_key(li, "self_attn.o_proj") or "")
+            attn_out = tr.attn_out[slot, pos]
+            # The heads' results as they sit side by side before the output table reads them.
+            output = {"joined": F.adaptive_avg_pool1d(z.float()[None], min(16, dh))[0].tolist(),
+                      "joined_norms": z.norm(dim=-1).tolist(), "norm": float(attn_out.norm()),
+                      "strip": strip(attn_out).tolist(), "parts": None, "bias_norm": None}
+            Wo = _layer_w(m, li, "self_attn.o_proj")
             if Wo is not None and tuple(Wo.shape) == (m.d, H * dh):
                 parts = torch.stack([z[h] @ Wo[:, h * dh:(h + 1) * dh].T for h in range(H)])
                 out_norms = parts.norm(dim=-1).tolist()
-                heads_sum_ok = bool((parts.sum(0) - tr.attn_out[slot, pos]).abs().max()
-                                    <= 1e-3 * max(1.0, float(tr.attn_out[slot, pos].abs().max())))
+                total = parts.sum(0)
+                b_o = m.W.get(m.layer_bias_key(li, "self_attn.o_proj") or "")
+                if b_o is not None:
+                    total = total + b_o
+                    output["bias_norm"] = float(b_o.norm())
+                heads_sum_ok = bool((total - attn_out).abs().max()
+                                    <= 1e-3 * max(1.0, float(attn_out.abs().max())))
+                # `toward` is how far a head pushes along the finished update. Unlike the plain
+                # sizes, these do add up (with the bias, if there is one) to the update's size.
+                unit = attn_out / attn_out.norm().clamp_min(1e-12)
+                output["parts"] = [{"head": h, "strip": strip(parts[h]).tolist(), "norm": out_norms[h],
+                                    "toward": float(parts[h] @ unit)} for h in range(H)]
             back = rows.clone()
             back[:, pos] = -1.0
             if head is None:
@@ -303,10 +465,20 @@ class Analysis:
             again = torch.softmax(scores.masked_fill(~allowed, float("-inf")), -1)
             v_norm = V.norm(dim=-1)
             mixed = weights @ V
+            # The tokens that give most, one by one, and everything else as one last part: they add up to `mixed`.
+            given = weights[:, None] * V
+            most = torch.topk(weights * v_norm, min(5, T)).indices.tolist()
+            rest = torch.ones(T, dtype=torch.bool)
+            rest[most] = False
+            blend = {"rows": [{"i": i, "part": given[i].tolist()} for i in most],
+                     "rest": given[rest].sum(0).tolist(), "rest_n": int(rest.sum()), "rest_w": float(weights[rest].sum())}
+            mask_policy = str(sc.get("mask", "inherit"))
+            causal = bool(kn["causal"]) if mask_policy == "inherit" else mask_policy == "causal"
 
             # ---- position: undo the rotation the captured query already carries
+            supports_rope = bool(getattr(m, "supports_rope", True))
             rope_policy = str(sc.get("rope", "inherit"))
-            use_rope = bool(kn["use_rope"]) if rope_policy == "inherit" else rope_policy == "on"
+            use_rope = supports_rope and (bool(kn.get("use_rope", True)) if rope_policy == "inherit" else rope_policy == "on")
             rope = {"enabled": use_rope, "position": float(tr.pos[pos])}
             if use_rope:
                 rk = dict(kn)
@@ -323,18 +495,25 @@ class Analysis:
                     pairs.append({"pair": j, "angle": a, "per_token": float(inv[j] / rk["rope_scale"]),
                                   "before": [x1 * c + y1 * sn, -x1 * sn + y1 * c], "after": [x1, y1]})
                 rope["pairs"], rope["n_pairs"] = pairs, half
+                rope["speeds"] = [float(x) / float(rk["rope_scale"]) for x in inv]
+                rope["theta"], rope["scale"] = float(rk["rope_theta"]), float(rk["rope_scale"])
 
             # ---- MLP
             act = tr.act[slot, pos] if getattr(tr, "act", None) is not None and tr.act.numel() else None
             mlp = {"kind": "other", "norm": norm2}
+            if li in getattr(m, "moe_layers", set()) and getattr(m, "moe_cfg", None):
+                # A mixture of experts has no single bank of neurons to open up.
+                mlp["experts"], mlp["top_k"] = int(m.moe_cfg["num_experts"]), int(m.moe_cfg["num_experts_per_tok"])
+                act = None
             if act is not None:
-                Wg = m.W.get(m.layer_weight_key(li, "mlp.gate_proj") or "")
-                Wu = m.W.get(m.layer_weight_key(li, "mlp.up_proj") or "")
-                Wd = m.W.get(m.layer_weight_key(li, "mlp.down_proj") or "")
+                Wg = _layer_w(m, li, "mlp.gate_proj")
+                Wu = _layer_w(m, li, "mlp.up_proj")
+                Wd = _layer_w(m, li, "mlp.down_proj")
                 gate = up = opened = None
                 ff, fn_name = act.numel(), str(sc.get("activation", "inherit"))
                 fn_name = str(kn["act_fn"]) if fn_name == "inherit" else fn_name
-                if Wg is not None and Wu is not None and tuple(Wg.shape) == (ff, m.d) == tuple(Wu.shape):
+                gated = str(kn.get("mlp_formula", "auto") or "auto").lower() != "plain"
+                if gated and Wg is not None and Wu is not None and tuple(Wg.shape) == (ff, m.d) == tuple(Wu.shape):
                     from .model import ACTIVATIONS
                     gate, up = Wg @ x2, Wu @ x2
                     opened = ACTIVATIONS[fn_name](gate)
@@ -364,9 +543,13 @@ class Analysis:
                 })
 
             d_attn, d_mlp = mid - pre, post - mid
+            attn_cos, attn_deg = align(pre, d_attn)
+            mlp_cos, mlp_deg = align(mid, d_mlp)
             return {
                 "slot": slot, "layer": li, "n_slots": n_slots, "pos": pos, "head": head,
                 "dims": {"d_model": m.d, "heads": H, "kv_heads": Hkv, "head_dim": dh},
+                "biases": [name for name in ("q", "k", "v", "up", "down", "gate")
+                           if m.layer_bias_key(li, ("self_attn." if name in ("q", "k", "v") else "mlp.") + name + "_proj") in m.W],
                 "norm1": norm1,
                 "query": {
                     "q": q.tolist(), "q_norm": float(q.norm()), "scale": scale, "window": window,
@@ -377,16 +560,22 @@ class Analysis:
                     } for i in range(T)],
                     "best_key": K[int(weights.argmax())].tolist(), "best_value": V[int(weights.argmax())].tolist(),
                     "own_key": K[pos].tolist(), "own_value": V[pos].tolist(),
-                    "mixed": mixed.tolist(), "mixed_norm": float(mixed.norm()),
+                    "mixed": mixed.tolist(), "mixed_norm": float(mixed.norm()), "blend": blend,
+                    # What this head really handed on, and the edits that made it differ from the blend.
+                    "used": z[head].tolist(), "used_norm": float(z[head].norm()),
+                    "edits": self._head_edits(li, slot, head, pos),
                 },
+                "mask": {"causal": causal, "window": window, "hidden": [i for i, t in enumerate(tr.ctx) if t["hidden"]]},
                 "rope": rope,
                 "heads": heads,
+                "heads_rows": enc(rows, "u8"),
+                "output": output,
                 "mlp": mlp,
                 "stream": {
                     "pre": {"norm": float(pre.norm()), "strip": strip(pre).tolist(), "top": guesses(pre)},
-                    "attn": {"norm": float(d_attn.norm()), "strip": strip(d_attn).tolist()},
+                    "attn": {"norm": float(d_attn.norm()), "strip": strip(d_attn).tolist(), "cos": attn_cos, "angle_deg": attn_deg},
                     "mid": {"norm": float(mid.norm()), "strip": strip(mid).tolist(), "top": guesses(mid)},
-                    "mlp": {"norm": float(d_mlp.norm()), "strip": strip(d_mlp).tolist()},
+                    "mlp": {"norm": float(d_mlp.norm()), "strip": strip(d_mlp).tolist(), "cos": mlp_cos, "angle_deg": mlp_deg},
                     "post": {"norm": float(post.norm()), "strip": strip(post).tolist(), "top": guesses(post)},
                     "sample": [[float(t[j]) for t in (pre, d_attn, mid, d_mlp, post)] for j in range(4)],
                 },
@@ -397,29 +586,242 @@ class Analysis:
                 },
             }
 
-    def flow_token(self, i: int):
-        """One context token up close: its bytes, its embedding row and that row's nearest neighbours."""
+    def flow_match(self, slot: int, head: int, i: int):
+        """One token's three lists in one head, and the products that make its score for the last token."""
+        tr = self.s.ensure_trace()
+        if tr is None or not tr.order:
+            return {"empty": True}
+        m, T = self.m, len(tr.ids)
+        slot, head, i = int(slot), int(head), int(i)
+        for name, value, size in (("slot", slot, len(tr.order)), ("head", head, m.H), ("token index", i, T)):
+            if not 0 <= value < size:
+                raise ValueError(f"{name} must be between 0 and {size - 1}")
+        kvh = head // (m.H // m.Hkv)
+        with torch.no_grad():
+            q, k, v = tr.q[slot, T - 1, head], tr.k[slot, i, kvh], tr.v[slot, i, kvh]
+            return {
+                "slot": slot, "layer": int(tr.order[slot]), "head": head, "i": i, "text": self.tok.text(tr.ids[i]),
+                "query": q.tolist(), "key": k.tolist(), "value": v.tolist(), "own_query": tr.q[slot, i, head].tolist(),
+                "products": (q * k).tolist(), "dot": float(q @ k),
+                "score": float(q @ k) * float(m.knobs["attn_scale"]) / math.sqrt(m.dh),
+                "w": float(tr.pattern[slot, head, T - 1, i]),
+            }
+
+    def flow_mlp(self, slot: int, n: int | None = None):
+        """The MLP of one layer for the last token: every neuron, and one of them followed all the way through.
+
+        The neurons' results come from the trace. The gate, the content and the products are worked out
+        again from the weights; ``checks`` says whether they still lead to what the model really used.
+        """
+        tr = self.s.ensure_trace()
+        if tr is None or not tr.order:
+            return {"empty": True}
+        m, kn = self.m, self.m.knobs
+        slot = int(slot)
+        if not 0 <= slot < len(tr.order):
+            raise ValueError(f"slot must be between 0 and {len(tr.order) - 1}")
+        li, pos, sc = int(tr.order[slot]), len(tr.ids) - 1, m.graph_plan()[slot]
+        head = {"slot": slot, "layer": li, "pos": pos, "kind": "other"}
+        captured = getattr(tr, "act", None)
+        if li in getattr(m, "moe_layers", set()) or captured is None or not captured.numel():
+            return head
+        W = {k: _layer_w(m, li, f"mlp.{k}_proj") for k in ("gate", "up", "down")}
+        b = {k: m.W.get(m.layer_bias_key(li, f"mlp.{k}_proj") or "") for k in ("gate", "up", "down")}
+        act = captured[slot, pos].float()
+        ff = act.numel()
+        if W["up"] is None or W["down"] is None or tuple(W["up"].shape) != (ff, m.d) or tuple(W["down"].shape) != (m.d, ff):
+            return head
+        if n is not None and not 0 <= int(n) < ff:
+            raise ValueError(f"neuron must be between 0 and {ff - 1}")
+        gated = W["gate"] is not None and str(kn.get("mlp_formula", "auto") or "auto").lower() != "plain"
+        fn_name = str(sc.get("activation", "inherit"))
+        fn_name = str(kn["act_fn"]) if fn_name == "inherit" else fn_name
+
+        def strip(x, k=48):
+            return F.adaptive_avg_pool1d(x.float().reshape(1, 1, -1), min(k, x.numel())).reshape(-1).tolist()
+
+        with torch.no_grad():
+            from .model import ACTIVATIONS
+            on = sc.get("post_norm", "inherit")
+            eps = self._norm_eps("mid", slot, li)
+            x = m.norm_forward(tr.resid_mid[slot, pos][None], m.lw(li, "post_attention_layernorm"),
+                               m.norm_bias(li, "post_attention_layernorm"), kind=m.norm_kind(), eps=eps,
+                               enabled=bool(kn["layer_norms"]) if on == "inherit" else bool(on))[0].float()
+            table = {k: W[k] @ x + (b[k] if b[k] is not None else 0) for k in (("gate", "up") if gated else ("up",))}
+            # What goes into the curve: the gate, or in a plain MLP the one widened list.
+            into = table["gate"] if gated else table["up"]
+            opened = ACTIVATIONS[fn_name](into)
+            made = opened * table["up"] if gated else opened
+
+            down, out = W["down"].float(), tr.mlp_out[slot, pos].float()
+            sizes = act.abs() * down.norm(dim=0)
+            unit = out / out.norm().clamp_min(1e-12)
+            # How far each neuron pushes along the finished answer. With the bias these add up to its size.
+            toward = act * (unit @ down)
+            peak = float(act.abs().max())
+            # The k largest, but never the zeros of a curve that shuts completely.
+            most = lambda v, k: [int(i) for i in torch.topk(v, min(k, ff)).indices if float(v[i]) > 0]  # noqa: E731
+            top, writers = most(act.abs(), 8), most(sizes, 5)
+            n = int(n) if n is not None else (top[0] if top else 0)
+
+            def words(i):
+                push = down[:, i] * (1.0 if float(act[i]) >= 0 else -1.0)
+                push = push * m.norm_w if kn["final_norm"] else push
+                eff = m.U @ push
+                return ([w["text"] for w in topk_tokens(self.tok, eff, min(6, m.V), probs=False)],
+                        [w["text"] for w in topk_tokens(self.tok, -eff, min(6, m.V), probs=False)])
+
+            def row(i):
+                return {"n": i, "act": float(act[i]), "gate": float(into[i]), "opened": float(opened[i]),
+                        "up": float(table["up"][i]) if gated else None, "size": float(sizes[i]), "toward": float(toward[i])}
+
+            shown = writers if n in writers else writers[:4] + [n]
+            rest = torch.ones(ff, dtype=torch.bool)
+            rest[shown] = False
+            others = down[:, rest] @ act[rest]
+            biased = b["down"] is not None
+            total = down @ act + (b["down"] if biased else 0)
+            across = captured[slot].float().abs()  # [T, ff]
+            per_token = across.max(-1, keepdim=True).values
+            towards, away = words(n)
+            return {
+                **head, "kind": "gated" if gated else "plain", "width": ff, "activation": fn_name, "d_model": m.d, "peak": peak,
+                "busy": int((act.abs() >= 0.05 * peak).sum()) if peak > 0 else 0, "open": int((into > 0).sum()),
+                "acts": enc(act), "into": enc(into), "content": enc(table["up"]) if gated else None,
+                "input": {"list": enc(x), "strip": strip(x), "norm": float(x.norm())},
+                "top": [{**row(i), "words": words(i)[0]} for i in top],
+                "neuron": {
+                    **row(n), "rank": int((act.abs() > act[n].abs()).sum()) + 1,
+                    "size_rank": int((sizes > sizes[n]).sum()) + 1, "column": float(down[:, n].norm()),
+                    # This neuron's row of each table: multiplied with the token's list and added up, it gives the two numbers above.
+                    "into_row": enc((W["gate"] if gated else W["up"])[n]),
+                    "into_bias": float(b["gate" if gated else "up"][n]) if b["gate" if gated else "up"] is not None else 0.0,
+                    "content_row": enc(W["up"][n]) if gated else None,
+                    "content_bias": float(b["up"][n]) if gated and b["up"] is not None else 0.0,
+                    "towards": towards, "away": away,
+                    "over_text": captured[slot, :, n].tolist(),
+                },
+                "writers": [{**row(i), "strip": strip(down[:, i] * act[i])} for i in shown],
+                "others": {"n": int(rest.sum()), "size": float(others.norm()), "toward": float(others @ unit), "strip": strip(others)},
+                "bias": {"size": float(b["down"].norm()), "toward": float(b["down"] @ unit), "strip": strip(b["down"])} if biased else None,
+                "answer": {"strip": strip(out), "norm": float(out.norm())},
+                # Each token's own pattern over the same neurons, and how many of them clearly respond to it.
+                "tokens": {"bars": enc(F.adaptive_max_pool1d((across / per_token.clamp_min(1e-12))[:, None], min(16, ff))[:, 0]),
+                           "busy": ((across >= 0.05 * per_token) & (per_token > 0)).sum(-1).tolist()},
+                "checks": {"product": bool((made - act).abs().max() <= 1e-3 * max(1.0, peak)),
+                           "answer": bool((total - out).abs().max() <= 1e-3 * max(1.0, float(out.abs().max()))),
+                           "added": bool(((tr.resid_post[slot, pos] - tr.resid_mid[slot, pos]) - out).abs().max()
+                                         <= 1e-3 * max(1.0, float(tr.resid_mid[slot, pos].abs().max())))},
+            }
+
+    def flow_token(self, i: int | None = None, id: int | None = None):
+        """One token up close: its bytes, its embedding row and that row's nearest neighbours.
+
+        ``i`` is a place in the text. ``id`` asks for any row of the table instead; ``i`` is None in the answer then.
+        With neither, it is the last token of the text.
+        """
+        ctx = self.s.ctx
+        if not ctx and id is None:
+            return {"empty": True}
+        E = self.m.E
+        if id is not None:
+            i, tid = None, int(id)
+            if not 0 <= tid < min(int(E.shape[0]), self.tok.size):
+                raise ValueError(f"token id must be between 0 and {min(int(E.shape[0]), self.tok.size) - 1}")
+        else:
+            i = len(ctx) - 1 if i is None else int(i)
+            if not 0 <= i < len(ctx):
+                raise ValueError(f"token index must be between 0 and {len(ctx) - 1}")
+            tid = int(ctx[i]["id"])
+        with torch.no_grad():
+            row = E[tid].float()
+            dots, sizes = E.float() @ row, E.float().norm(dim=-1)
+            sims = dots / (sizes * row.norm()).clamp_min(1e-12)
+            sims[tid] = -2.0
+            # Rows past the last real token are padding and have no name.
+            sims[self.tok.size:] = -2.0
+            v, idx = torch.topk(sims, min(8, sims.numel() - 1))
+        text = self.tok.text(tid)
+        return {
+            "i": i, "id": tid, "text": text, "bytes": self.tok.bytes_of(tid),
+            "norm": float(row.norm()), "sample": row[:8].tolist(), "dim": int(row.numel()), "vocab": int(E.shape[0]),
+            "strip": F.adaptive_avg_pool1d(row.reshape(1, 1, -1), 48).reshape(-1).tolist(),
+            "neighbors": [{"id": int(b), "text": self.tok.text(int(b)), "sim": float(a), "dot": float(dots[b]), "norm": float(sizes[b])}
+                          for a, b in zip(v.tolist(), idx.tolist())],
+        }
+
+    def flow_out(self, id: int | None = None, *, read_only: bool = False):
+        """From the last layer to one word's score: the final norm, then the finished list against one row of the output table.
+
+        ``id`` is the word being followed; without it, the favourite. ``score.sum`` is added up here from the
+        captured list and the raw table, so ``score.matches`` says whether it still explains the model's own score.
+        List and score come from the run that made the answer on screen, also when that run used old cache entries.
+        """
+        tr = self.s.ensure_trace()
+        if tr is None:
+            return {"empty": True}
+        m, kn, pos = self.m, self.m.knobs, len(tr.ids) - 1
+        with torch.no_grad():
+            x, y, kept, fresh = self._last_pass(tr, read_only)
+            U = m.U.float()
+            bias = m.W.get("lm_head.bias")
+            scale = float(kn["unembed_scale"])
+            made = (U @ y + (bias.float() if bias is not None else 0.0)) * scale
+            logits = kept if kept is not None else made
+            if id is not None and not 0 <= int(id) < logits.numel():
+                raise ValueError(f"token id must be between 0 and {logits.numel() - 1}")
+            tid = int(logits.argmax()) if id is None else int(id)
+            row, products = U[tid], U[tid] * y * scale
+            b = float(bias[tid]) * scale if bias is not None else 0.0
+            total = float(products.double().sum()) + b
+            lo, hi, n_bins = float(logits.min()), float(logits.max()), 64
+
+            # The last few columns as they leave the final layer. Only the last of them goes on.
+            first = max(0, pos - 11)
+            columns = F.adaptive_avg_pool1d(torch.cat([tr.h_final[first:pos].float(), x[None]])[None], 12)[0]
+            mean = float(x.mean())
+            g = m.norm_w.float() if m.norm_w is not None else None
+            nb = m.norm_bias(None, "norm") if m.norm_kind() == "layernorm" else None
+
+            def strip(v, n=48):
+                return F.adaptive_avg_pool1d(v.reshape(1, 1, -1), n).reshape(-1).tolist()
+
+        return {
+            "pos": pos,
+            "fresh": fresh,
+            "columns": {"first": first, "values": columns.tolist()},
+            "norm": {
+                "enabled": bool(kn["final_norm"]), "kind": m.norm_kind(), "rms": float(x.pow(2).mean().sqrt()),
+                "eps": self._norm_eps("final", -1, -1), "mean": mean, "var": float((x - mean).pow(2).mean()),
+                "before": float(x.norm()), "after": float(y.norm()),
+                "strip_before": strip(x), "strip_after": strip(y),
+                "sample_before": x[:4].tolist(), "sample_after": y[:4].tolist(),
+                "sample_gain": g[:4].tolist() if g is not None else None,
+                "sample_bias": nb[:4].float().tolist() if nb is not None else None,
+            },
+            "score": {
+                "id": tid, "text": self.tok.text(tid), "logit": float(logits[tid]), "p": float(torch.softmax(logits, -1)[tid]),
+                "rank": int((logits > logits[tid]).sum()) + 1,
+                "list": enc(y), "row": enc(row), "products": enc(products),
+                "scale": scale, "bias": b if bias is not None else None, "row_norm": float(row.norm()),
+                "sum": total, "matches": abs(total - float(logits[tid])) <= 1e-3 * max(1.0, abs(float(logits[tid]))),
+            },
+            "spread": {
+                "bins": torch.histc(logits, bins=n_bins, min=lo, max=hi).int().tolist() if hi > lo else [int(logits.numel())],
+                "lo": lo, "hi": hi, "mean": float(logits.mean()), "count": int(logits.numel()),
+            },
+            "tied": "lm_head.weight" not in m.W,
+        }
+
+    def flow_word(self, i: int):
+        """The word one context token was cut from, with its merges replayed."""
         ctx = self.s.ctx
         if not ctx:
             return {"empty": True}
         i = int(i)
         if not 0 <= i < len(ctx):
             raise ValueError(f"token index must be between 0 and {len(ctx) - 1}")
-        tid = int(ctx[i]["id"])
-        E = self.m.E
-        with torch.no_grad():
-            row = E[tid].float()
-            sims = (E.float() @ row) / (E.float().norm(dim=-1) * row.norm()).clamp_min(1e-12)
-            sims[tid] = -2.0
-            v, idx = torch.topk(sims, min(8, sims.numel() - 1))
-        text = self.tok.text(tid)
-        return {
-            "i": i, "id": tid, "text": text, "bytes": list(text.encode("utf-8")),
-            "norm": float(row.norm()), "sample": row[:8].tolist(), "dim": int(row.numel()), "vocab": int(E.shape[0]),
-            "strip": F.adaptive_avg_pool1d(row.reshape(1, 1, -1), 48).reshape(-1).tolist(),
-            "neighbors": [{"id": int(b), "text": self.tok.text(int(b)), "sim": float(a)}
-                          for a, b in zip(v.tolist(), idx.tolist())],
-        }
+        return self.tok.word_around([int(t["id"]) for t in ctx], i)
 
     # --------------------------------------------------------------- overview
     def norms(self):
@@ -479,20 +881,49 @@ class Analysis:
         return res
 
     # -------------------------------------------------------------- attention
-    def attention(self, slot: int, head: int | None):
+    def attention(self, slot: int, head: int | None, start: int | None = None, size: int | None = None,
+                  row: int | None = None, rows: int | None = None, col: int | None = None, cols: int | None = None):
+        """One head's (or every head's) shares. `start` and `size` cut out a square of a long text;
+        `row`, `rows`, `col` and `cols` cut out any block, so an early word can be seen from a late one."""
         tr = self.s.ensure_trace()
         if tr is None:
             return None
-        P = tr.pattern[slot].float()  # [H, T, T]
-        res = {"slot": slot, "layer": tr.order[slot], "T": P.shape[-1]}
+        if not 0 <= int(slot) < len(tr.order):
+            raise ValueError(f"slot must be between 0 and {len(tr.order) - 1}")
+        if head is not None and not 0 <= int(head) < self.m.H:
+            raise ValueError(f"head must be between 0 and {self.m.H - 1}")
+        P = tr.pattern[slot]  # [H, T, T], half precision; only the part that is asked for is converted
+        T = P.shape[-1]
+        res = {"slot": slot, "layer": tr.order[slot], "T": T}
+
+        def cut(first, n):
+            a = max(0, min(int(first or 0), T - 1))
+            return a, T if n is None else min(T, a + max(1, int(n)))
+
+        r, c = (0, T), (0, T)
+        if any(v is not None for v in (row, rows, col, cols)):
+            r, c = cut(row, rows), cut(col, cols)
+            res.update({"row": r[0], "rows": r[1] - r[0], "col": c[0], "cols": c[1] - c[0]})
+        elif start is not None or size is not None:
+            r = c = cut(start, size)
+            res.update({"start": r[0], "size": r[1] - r[0]})
+        if head is not None:
+            # A block can omit most columns. Even after a share edit the row total must be exact.
+            res["row_sums"] = P[head, r[0]:r[1]].sum(-1, dtype=torch.float32).tolist()
+            res["edited_rows"] = [
+                i for i in range(*r)
+                if any(e["where"] == "shares" for e in self._head_edits(tr.order[slot], slot, head, i))
+            ]
+        P = P[:, r[0]:r[1], c[0]:c[1]]
         if head is None:
-            res["heads"] = [enc(P[h], "u8") for h in range(P.shape[0])]
+            res["heads"] = [enc(P[h].float(), "u8") for h in range(P.shape[0])]
         else:
-            res["pattern"] = enc(P[head])
+            res["pattern"] = enc(P[head].float())
             # per-head output size at each position (how much this head writes)
             Wo = self.m.lw(tr.order[slot], "self_attn.o_proj")
             dh = self.m.dh
-            zo = tr.z[slot, :, head] @ Wo[:, head * dh:(head + 1) * dh].T
+            z = tr.z[slot, r[0]:r[1], head]
+            zo = z @ Wo[:, head * dh:(head + 1) * dh].T
             res["out_norm"] = zo.norm(dim=-1).tolist()
         return res
 
@@ -1146,6 +1577,7 @@ class Analysis:
         version_before = int(c.version)
         log_before = int(getattr(c, "log_seq", 0) or 0)
         slots = [int(x) for x in op.get("slots", []) if 0 <= int(x) < len(c)]
+        s.revision += 1  # answers read before this edit are out of date
         if kind == "evict":
             c.remove(slots)
         elif kind in ("disable", "enable"):

@@ -1,15 +1,16 @@
 import { api } from "./api";
 import { useLab, Token } from "./store";
 
-/** Stream n tokens from the backend, updating the context live. Returns tokens and seconds. */
-export async function generate(n: number, reseed = n > 1): Promise<{ count: number; seconds: number }> {
+/** Stream n tokens from the backend, updating the context live. Returns tokens, seconds and why it ended. */
+export async function generate(n: number, reseed = n > 1): Promise<{ count: number; seconds: number; reason: string | null }> {
   const { set, refresh } = useLab.getState();
-  if (useLab.getState().generating) return { count: 0, seconds: 0 };
+  if (useLab.getState().generating) return { count: 0, seconds: 0, reason: null };
   set({ generating: true, error: null });
   const t0 = performance.now();
-  let count = 0;
+  let count = 0, reason: string | null = null;
   try {
     await api.stream("/generate", { n, reseed }, (rec) => {
+      if (rec.type === "done") reason = String(rec.reason ?? "") || null;
       if (rec.type !== "token") return;
       count++;
       const st = useLab.getState();
@@ -26,5 +27,6 @@ export async function generate(n: number, reseed = n > 1): Promise<{ count: numb
     set({ generating: false });
     await refresh();
   }
-  return { count, seconds: (performance.now() - t0) / 1000 };
+  if (reason === "context_limit") set({ error: "The text is full: this model has no place left for another token." });
+  return { count, seconds: (performance.now() - t0) / 1000, reason };
 }

@@ -4,6 +4,7 @@ import { useLab, TabId } from "./store";
 import { ContextPanel } from "./panels/ContextPanel";
 import { ModelPicker } from "./model/ModelPicker";
 import { Flow } from "./tabs/Flow";
+import { FLOW_HOME, isAzHash, parseFlowHash } from "./flow/glass/parts";
 import { Debug } from "./tabs/Debug";
 import { refreshStatus as refreshControlStatus } from "./debug/controller";
 import { Overview } from "./tabs/Overview";
@@ -205,6 +206,31 @@ export default function App() {
     try { localStorage.setItem("lab-theme", theme); } catch {}
   }, [theme]);
 
+  // Open the Flow tab whenever a `#flow/...` part link is loaded or navigated to from another tab.
+  useEffect(() => {
+    const syncHashTab = () => {
+      if ((parseFlowHash(window.location.hash) || isAzHash(window.location.hash)) && useLab.getState().tab !== "flow") {
+        useLab.getState().setTab("flow");
+      }
+    };
+    syncHashTab();
+    window.addEventListener("hashchange", syncHashTab);
+    window.addEventListener("popstate", syncHashTab);
+    return () => {
+      window.removeEventListener("hashchange", syncHashTab);
+      window.removeEventListener("popstate", syncHashTab);
+    };
+  }, []);
+
+  // Leaving Flow for another tab clears any `#flow/...` hash via pushState so Back returns to that part.
+  const prevTabRef = useRef<TabId>(tab);
+  useEffect(() => {
+    if (prevTabRef.current === "flow" && tab !== "flow" && (parseFlowHash(window.location.hash) || isAzHash(window.location.hash))) {
+      window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
+    }
+    prevTabRef.current = tab;
+  }, [tab]);
+
   // Global keyboard shortcuts: command search, shortcut list and Escape baseline restore.
   useEffect(() => {
     const isTypingTarget = (t: EventTarget | null) => {
@@ -272,6 +298,7 @@ export default function App() {
   }, [tab, debugActive, debug.leaseSyncedAt, debug.snapshot?.lease?.remaining_ms, debug.snapshot?.cursor]);
 
   const openFlow = async () => {
+    if (tab === "flow") window.dispatchEvent(new Event(FLOW_HOME));
     const st = useLab.getState();
     if (st.debug.snapshot && st.debug.snapshot.session_revision !== st.state?.revision) {
       try { await st.refresh(); } catch {}

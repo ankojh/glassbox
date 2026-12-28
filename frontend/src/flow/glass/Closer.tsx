@@ -1,12 +1,16 @@
 import React, { useState } from "react";
 import { Seg, Switch } from "../../components/ui";
 import { useLab } from "../../store";
+import { layerName, timeOf } from "../layerOrder";
 import { Journey, useJourney } from "../journey/data";
 import { visible } from "../journey/parts";
-import { PARTS, STEPS, stepById } from "../journey/steps";
+import { PARTS, STEPS, stepFor } from "../journey/steps";
 import { QuizBox } from "../journey/Tutorials";
 import { decode } from "../../api";
-import { Kind, STEPS_AT, answerOf, isPart, kindOf, percent, piecesOf } from "./moments";
+import { chance } from "../samplerPreview";
+import { ownStopChance, afterSettings } from "./out";
+import { Kind, STEPS_AT, answerOf, hiddenAs, isPart, kindOf, percent, piecesOf, strongestLook } from "./moments";
+import { partForStep, partLabel, partToHash, type PartId } from "./parts";
 
 const q = (text: string) => (isPart(text) ? "part of a character" : `“${visible(text.replace(/^ (?=\S)/, ""))}”`);
 
@@ -32,22 +36,22 @@ function factsOf(j: Journey, k: number): [string, string][] {
     ];
     case "layer": {
       const slot = k - 3, layer = j.flow.layers[slot + 1], looks = j.flow.looks, w = decode(looks?.w)?.data;
-      const best = w ? pieces.reduce((a, b) => (w[slot * total + b.i] > w[slot * total + a.i] ? b : a), pieces[0]) : null;
+      const best = w && pieces.length ? strongestLook(slot, total, pieces, { at: (s, i) => w[s * total + i] ?? 0, head: (s, i) => looks?.head[s]?.[i] ?? null }) : null;
       const busy = looks?.busy[slot], next = layer.top.slice(1);
       return [
-        best && w ? [percent(w[slot * total + best.i]), `of head ${looks!.head[slot][best.i]}’s attention goes to ${q(best.label)}. No other of the ${looks!.heads} heads here looks harder at a word on the glass.`] : ["–", "There is no attention data for this layer."],
-        busy != null && looks?.width ? [busy.toLocaleString(), `of its ${looks.width.toLocaleString()} neurons clearly respond.`] : ["–", "There is no neuron data for this layer."],
-        [percent(layer.guess.p), `sure the next piece is ${q(layer.guess.text)}, if it had to stop here.${next.length ? ` Next in line: ${next.map((t) => q(t.text)).join(", then ")}.` : ""}`],
+        best ? [`${percent(best.shown.w)} on ${q(j.flow.tokens[best.shown.i].text)}`, `is what head ${best.shown.head} gives it. No other of the ${looks!.heads} heads here looks harder at a word on the glass.${best.beyond ? ` Head ${best.beyond.head} gives even more, ${percent(best.beyond.w)}, to ${q(j.flow.tokens[best.beyond.i].text)}, ${hiddenAs(j.flow, j.turns, best.beyond.i)}.` : ""}`] : ["–", "There is no attention data for this layer."],
+        busy != null && looks?.width ? [`${busy.toLocaleString()} neurons`, `clearly respond, of the ${looks.width.toLocaleString()} in this layer.`] : ["–", "There is no neuron data for this layer."],
+        [`${percent(layer.guess.p)} sure`, `that the next piece is ${q(layer.guess.text)}, if it had to stop here.${next.length ? ` Next in line: ${next.map((t) => q(t.text)).join(", then ")}.` : ""}`],
       ];
     }
     default: {
-      const a = answerOf(j);
+      const a = answerOf(j), after = afterSettings(j);
       return [
         a ? [a.p === null ? "Rare" : percent(a.p), a.p === null
           ? `is all that can be said for ${q(a.text)}. It is not among the model’s ${j.flow.logits.ids.length} likeliest words.`
-          : `is the chance the model gave ${q(a.text)}${a.favourite ? ", its favourite" : a.steered ? ", before your settings" : ""}.`] : ["–", "No word is left to pick."],
-        [j.preview.alive.toLocaleString(), `${j.preview.alive === 1 ? "word is" : "words are"} left in the draw after your settings.`],
-        j.flow.end ? [percent(j.flow.end.p), "is the chance that it stops here."] : ["–", "This model has no end marker."],
+          : `is the chance the model gave ${q(a.text)}${a.favourite ? ", its favourite" : a.steered ? ", before the settings" : ""}.`] : ["–", "No word is left to pick."],
+        [j.preview.alive.toLocaleString(), `${j.preview.alive === 1 ? "word is" : "words are"} left in the draw after the settings.`],
+        j.flow.end ? [chance(ownStopChance(j.flow)), `is the model’s own chance of stopping here.${after ? ` After the settings it is ${after}.` : ""}${j.ignoreEnd ? " The settings carry on past it." : ""}`] : ["–", "This model has no end marker."],
       ];
     }
   }
@@ -56,21 +60,33 @@ function factsOf(j: Journey, k: number): [string, string][] {
 const TITLES: Record<Kind, string> = { words: "Words, in detail", numbers: "Numbers, in detail", meaning: "Meaning, in detail", layer: "", answer: "The answer, in detail" };
 
 export type OpenSteps = Record<string, boolean>;
-export function Closer({ at, open, setOpen, whole, setWhole, render, isStale }: {
+export function Closer({ at, open, setOpen, whole, setWhole, render, isStale, onOpenPart }: {
   at: number;
   open: OpenSteps; setOpen: (o: OpenSteps) => void;
   /** Every step on one page, instead of only those for this moment. */
   whole: boolean; setWhole: (v: boolean) => void;
   render: (id: string) => React.ReactNode;
   isStale: (id: string) => boolean;
+  onOpenPart: (id: PartId) => void;
 }) {
   const j = useJourney();
   const { flowDetailed, setFlowDetailed } = useLab();
   const kind = kindOf(at, j.nLayers);
   const ids = whole ? STEPS.map((s) => s.id) : STEPS_AT[kind];
   const allOpen = ids.every((id) => open[id]);
-  const name = kind === "layer" ? `Inside layer ${j.flow.layers[at - 2]?.layer ?? at - 3}` : TITLES[kind];
-  const item = (id: string) => <Item key={id} id={id} open={!!open[id]} stale={isStale(id)} toggle={() => setOpen({ ...open, [id]: !open[id] })}>{render(id)}</Item>;
+  const name = kind === "layer" ? `Inside layer ${layerName(j.flow.layers, at - 3)}` : TITLES[kind];
+  const item = (id: string) => (
+    <Item
+      key={id}
+      id={id}
+      open={!!open[id]}
+      stale={isStale(id)}
+      onOpenPart={onOpenPart}
+      toggle={() => setOpen({ ...open, [id]: !open[id] })}
+    >
+      {render(id)}
+    </Item>
+  );
 
   return (
     <section className={`closer${flowDetailed ? " detailed" : ""}`} id="flow-closer" aria-label="Look closer">
@@ -91,18 +107,40 @@ export function Closer({ at, open, setOpen, whole, setWhole, render, isStale }: 
   );
 }
 
-function Item({ id, open, stale, toggle, children }: { id: string; open: boolean; stale: boolean; toggle: () => void; children: React.ReactNode }) {
+function Item({
+  id, open, stale, onOpenPart, toggle, children,
+}: {
+  id: string; open: boolean; stale: boolean;
+  onOpenPart: (id: PartId) => void;
+  toggle: () => void; children: React.ReactNode;
+}) {
   const j = useJourney();
-  const step = stepById[id];
+  const step = stepFor(id, j);
+  const partId = partForStep(id);
+  const label = partLabel(partId, layerName(j.flow.layers, j.slot));
+  const hash = partToHash(partId, j.flow.layers[j.slot + 1]?.layer ?? j.slot, null, null, null, timeOf(j.flow.layers, j.slot));
   return (
     <div className="c-item" data-step-row={id}>
-      <h4>
+      <h4 className="c-head">
         <button type="button" className="c-row" aria-expanded={open} aria-controls={`flow-body-${id}`} onClick={toggle}>
           <b>{step.title}</b><small className={stale ? "late" : undefined}>{stale ? "Out of date" : step.term}</small>
           <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 8v12M8 14h12" /></svg>
           <span>{step.now?.(j) ?? (typeof step.plain === "function" ? step.plain(j) : step.plain)}</span>
         </button>
       </h4>
+      <div className="c-row-link">
+        <a
+          href={hash}
+          className="c-part-link"
+          data-open-part={partId}
+          onClick={(e) => {
+            e.preventDefault();
+            onOpenPart(partId);
+          }}
+        >
+          Open {label} ›
+        </a>
+      </div>
       {open && (
         <div className="c-body" id={`flow-body-${id}`}>
           {children}

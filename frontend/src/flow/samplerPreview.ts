@@ -7,6 +7,8 @@ export type FlowToken = {
   uid?: number;
   id: number;
   text: string;
+  /** The token byte by byte, one printable character per byte. */
+  piece?: string;
   special: boolean;
   hidden: boolean;
 };
@@ -37,10 +39,20 @@ export type FlowTopRow = {
 };
 
 export type FlowData = {
+  version: import("../api").FlowVersion;
   empty?: boolean;
   pos: number;
+  stops: NonNullable<FlowData["end"]>[];
+  stop_after: number;
+  finished: boolean;
+  cache_warning: "ahead" | "hidden" | "evicted" | "edited" | null;
   /** The end-of-turn token as a candidate for the next token. */
   end: { id: number; text: string; p: number; logit: number; rank: number } | null;
+  /**
+   * Set when the answer used saved keys and values that a run from scratch would not have. The layers always come
+   * from a run from scratch: `word` is its favourite, and `p` its chance for the word that is on top of the answer.
+   */
+  fresh?: { stale: number; ghost: number; edited: number; disabled: number; evicted: number; p: number; word: FlowGuess } | null;
   final: { before: number; after: number; winner: { id: number; text: string } };
   compose: { mode: "chat" | "raw"; rendered: string; template_used: boolean };
   tokens: FlowToken[];
@@ -54,6 +66,8 @@ export type FlowData = {
     texts?: string[];
     tail_mass?: number;
     tail_count?: number;
+    /** Binned tail logits [[meanLogit, count], ...], sorted highest-logit first. */
+    tail_bins?: [number, number][];
   };
   top: FlowTopRow[];
   sampler: any;
@@ -72,6 +86,8 @@ export type SamplerStage = {
   removedIds?: number[];
   removedText?: string[];
   complete?: boolean;
+  /** True when the browser lacks tail logit bins to compute this stage reliably. */
+  uncertain?: boolean;
   stage: string;
   alive: number;
   top: { id: number; text: string; p: number }[];
@@ -203,19 +219,71 @@ function fromServerRecord(
   };
 }
 
-function softmaxWithTail(
+type TailBin = { logit: number; count: number };
+
+function softmaxWithBins(
   items: { id: number; text: string; logit: number }[],
-  tailWeight: number,
-  maxRef?: number,
+  bins: TailBin[],
+): {
+  items: { id: number; text: string; logit: number; p: number }[];
+  binProbs: number[];
+  tailProb: number;
+  tailCount: number;
+} {
+  let maxL = -Infinity;
+  for (const it of items) {
+    if (Number.isFinite(it.logit) && it.logit > maxL) maxL = it.logit;
+  }
+  for (const b of bins) {
+    if (b.count > 0 && Number.isFinite(b.logit) && b.logit > maxL) maxL = b.logit;
+  }
+  if (!Number.isFinite(maxL)) {
+    return {
+      items: items.map((it) => ({ ...it, p: 0 })),
+      binProbs: bins.map(() => 0),
+      tailProb: 0,
+      tailCount: 0,
+    };
+  }
+  let sum = 0;
+  const itemExps = items.map((it) => {
+    if (!Number.isFinite(it.logit)) return 0;
+    const e = Math.exp(it.logit - maxL);
+    sum += e;
+    return e;
+  });
+  let tailExp = 0;
+  let tailCount = 0;
+  const binExps = bins.map((b) => {
+    if (b.count <= 0 || !Number.isFinite(b.logit)) return 0;
+    const e = b.count * Math.exp(b.logit - maxL);
+    tailExp += e;
+    tailCount += b.count;
+    return e;
+  });
+  sum += tailExp;
+  return {
+    items: items.map((it, i) => ({ ...it, p: sum > 0 ? itemExps[i] / sum : 0 })),
+    binProbs: binExps.map((e) => (sum > 0 ? e / sum : 0)),
+    tailProb: sum > 0 ? tailExp / sum : 0,
+    tailCount,
+  };
+}
+
+function softmaxWithTailMass(
+  items: { id: number; text: string; logit: number }[],
+  tailExpAtRef: number,
+  refMax: number,
 ): { items: { id: number; text: string; logit: number; p: number }[]; tailProb: number } {
-  let maxL = maxRef ?? -Infinity;
+  let maxL = -Infinity;
   for (const it of items) {
     if (Number.isFinite(it.logit) && it.logit > maxL) maxL = it.logit;
   }
   if (!Number.isFinite(maxL)) {
     return { items: items.map((it) => ({ ...it, p: 0 })), tailProb: 0 };
   }
-  let sum = tailWeight;
+  const scaledTail = tailExpAtRef > 0 ? tailExpAtRef * Math.exp(refMax - maxL) : 0;
+  let sum = scaledTail;
   const exps = items.map((it) => {
     if (!Number.isFinite(it.logit)) return 0;
     const e = Math.exp(it.logit - maxL);
@@ -224,7 +292,7 @@ function softmaxWithTail(
   });
   return {
     items: items.map((it, i) => ({ ...it, p: sum > 0 ? exps[i] / sum : 0 })),
-    tailProb: sum > 0 ? tailWeight / sum : 0,
+    tailProb: sum > 0 ? scaledTail / sum : 0,
   };
 }
 
@@ -259,13 +327,6 @@ export function computeSamplerPreview(
 
   const greedy = cfg.mode === "greedy" || cfg.temperature <= 0;
   const k200 = flow.logits.ids.length;
-  const usesTail = !greedy && (cfg.top_k === 0 || cfg.top_k > k200);
-
-  // When top-k allows tokens beyond the top 200 and sliders match the fetched server config,
-  // use the exact full-vocabulary server record directly (0 pick drift, exact alive count).
-  if (usesTail && rec && matchesServerCfg(cfg, serverCfg)) {
-    return fromServerRecord(rec, null);
-  }
 
   const textMap = new Map<number, string>();
   flow.logits.ids.forEach((id, i) => {
@@ -287,143 +348,144 @@ export function computeSamplerPreview(
     }
   }
 
-  let items = flow.logits.ids.map((id, i) => {
-    let logit = flow.logits.values[i];
-    const b = biasMap.get(id);
-    if (b) {
-      logit = b.ban ? -Infinity : logit + b.bias;
-    }
-    return { id, text: textMap.get(id) ?? `#${id}`, logit };
+  const rawItems = flow.logits.ids.map((id, i) => ({
+    id,
+    text: textMap.get(id) ?? `#${id}`,
+    logit: flow.logits.values[i],
+  }));
+  let items = rawItems.map((it) => {
+    const b = biasMap.get(it.id);
+    if (!b) return { ...it };
+    return { ...it, logit: b.ban ? -Infinity : it.logit + b.bias };
   });
 
-  // Tail modeling for live slider drags when top_k === 0 or top_k > 200
   const rawTailCount = flow.logits.tail_count ?? Math.max(0, vocabSize - k200);
   const rawTailMass = flow.logits.tail_mass ?? 0;
-  let tailCount = usesTail ? rawTailCount : 0;
-  let tailLogitScaled = -Infinity;
-  let tailWeight = 0;
+  const rawMax = flow.logits.values.length > 0 ? Math.max(...flow.logits.values) : 0;
+  let sumTopRaw = 0;
+  for (const v of flow.logits.values) sumTopRaw += Math.exp(v - rawMax);
+  const exactTailExpAtRawMax =
+    rawTailCount > 0 && rawTailMass > 0 && rawTailMass < 1
+      ? sumTopRaw * (rawTailMass / Math.max(1 - rawTailMass, 1e-12))
+      : 0;
 
-  if (usesTail && tailCount > 0 && rawTailMass > 0 && rawTailMass < 1) {
-    const rawVals = flow.logits.values;
-    const rawMax = rawVals.length > 0 ? rawVals[0] : 0;
-    const rawMin = rawVals.length > 0 ? rawVals[rawVals.length - 1] : rawMax;
-    let sumTop1 = 0;
-    for (const v of rawVals) sumTop1 += Math.exp(v - rawMax);
-    const sumTail1 = sumTop1 * (rawTailMass / Math.max(1 - rawTailMass, 1e-12));
-    const effTailLogit = Math.min(rawMin, rawMax + Math.log(Math.max(sumTail1 / tailCount, 1e-30)));
-    const temp = cfg.temperature !== 1 ? cfg.temperature : 1;
-    tailLogitScaled = effTailLogit / temp;
-  }
+  // Binned tail distribution from the backend (64 bins, sorted highest-logit first).
+  // Without tail_bins, we cannot reliably compute temperature-rescaled or truncated tail probabilities.
+  const rawBins: TailBin[] = (flow.logits.tail_bins ?? [])
+    .filter((b): b is [number, number] => Array.isArray(b) && Number.isFinite(b[0]) && b[1] > 0)
+    .map(([logit, count]) => ({ logit, count }));
+  const hasTailBins = rawBins.length > 0 || rawTailCount === 0 || rawTailMass <= 0;
+
+  let bins: TailBin[] = rawBins.map((b) => ({ ...b }));
+  let tailUnknown = false;
 
   const stages: SamplerStage[] = [];
-  const capture = (stage: string) => {
-    const beforeCut = stage === "raw" || stage === "bias" || stage === "temperature";
-    const source =
-      stage === "raw"
-        ? flow.logits.ids.map((id, i) => ({
-            id,
-            text: textMap.get(id) ?? `#${id}`,
-            logit: flow.logits.values[i],
-          }))
-        : items;
-    const sm = softmaxWithTail(source, tailWeight);
-    let top = sm.items.filter((it) => Number.isFinite(it.logit)).sort((a, b) => b.p - a.p);
-    let alive = top.length;
-    if (beforeCut) {
-      alive = vocabSize - (stage === "raw" ? 0 : bannedCount);
-      const recorded = matchesServerCfg(cfg, serverCfg)
-        ? rec?.stages?.find((s: any) => s.stage === stage)
-        : null;
-      const anchor = recorded?.top?.find((r: any) => top.some((it) => it.id === r.id));
-      let factor = stage === "raw" ? 1 - rawTailMass : 1;
-      if (anchor) {
-        factor = anchor.p / Math.max(top.find((it) => it.id === anchor.id)!.p, 1e-30);
-        alive = recorded.alive;
-      } else if (
-        (stage === "bias" || stage === "temperature") &&
-        rawTailCount > 0 &&
-        rawTailMass > 0
-      ) {
-        const rawMax = Math.max(...flow.logits.values);
-        const rawSum = flow.logits.values.reduce((sum, v) => sum + Math.exp(v - rawMax), 0);
-        const tailMean =
-          rawMax +
-          Math.log((rawSum * rawTailMass) / Math.max(1 - rawTailMass, 1e-12) / rawTailCount);
-        const maxNow = Math.max(...source.map((it) => it.logit));
-        const fullSm = softmaxWithTail(
-          source,
-          rawTailCount *
-            Math.exp(tailMean / (stage === "temperature" ? cfg.temperature : 1) - maxNow),
-        );
-        factor = 1 - fullSm.tailProb;
-      }
-      top = top.map((it) => ({ ...it, p: it.p * factor }));
-    }
-    stages.push({
-      complete: !beforeCut,
-      stage,
-      alive,
-      top: top.map(({ id, text, p }) => ({ id, text, p })),
-    });
+  const pushStage = (
+    stage: string,
+    alive: number,
+    top: { id: number; text: string; p: number }[],
+    complete: boolean,
+    uncertain = false,
+  ) => {
+    stages.push({ stage, alive, top, complete, ...(uncertain ? { uncertain: true } : {}) });
   };
-  capture("raw");
+
+  // 0. Raw (exact via rawTailMass)
+  {
+    const sm = softmaxWithTailMass(rawItems, exactTailExpAtRawMax, rawMax);
+    const top = sm.items
+      .filter((it) => Number.isFinite(it.logit))
+      .sort((a, b) => b.p - a.p)
+      .map(({ id, text, p }) => ({ id, text, p }));
+    pushStage("raw", vocabSize, top, rawTailCount === 0);
+  }
+
+  // 0b. Bias (exact at T=1 because no tail token has bias here)
   if (biasMap.size) {
-    capture("bias");
+    const sm = softmaxWithTailMass(items, exactTailExpAtRawMax, rawMax);
+    const top = sm.items
+      .filter((it) => Number.isFinite(it.logit))
+      .sort((a, b) => b.p - a.p)
+      .map(({ id, text, p }) => ({ id, text, p }));
+    pushStage("bias", vocabSize - bannedCount, top, rawTailCount === 0);
     stages.at(-1)!.removedIds = [...biasMap].filter(([, v]) => v.ban).map(([id]) => id);
     stages.at(-1)!.removedText = stages
       .at(-1)!
       .removedIds!.map((id) => textMap.get(id) ?? `#${id}`);
   }
-  let tailAlive = false;
+
   let approximate = true;
 
+  const captureActive = (stage: string) => {
+    const finiteCount = items.filter((it) => Number.isFinite(it.logit)).length;
+    if (tailUnknown) {
+      const alive =
+        stage === "temperature"
+          ? vocabSize - bannedCount
+          : cfg.top_k > 0
+            ? Math.min(vocabSize - bannedCount, cfg.top_k)
+            : vocabSize - bannedCount;
+      pushStage(stage, alive, [], false, true);
+      return;
+    }
+    const sm = softmaxWithBins(items, bins);
+    const top = sm.items
+      .filter((it) => Number.isFinite(it.logit))
+      .sort((a, b) => b.p - a.p)
+      .map(({ id, text, p }) => ({ id, text, p }));
+    const alive =
+      stage === "temperature" ? vocabSize - bannedCount : finiteCount + sm.tailCount;
+    pushStage(stage, alive, top, sm.tailCount === 0);
+  };
+
   if (!greedy) {
-    // 1. Temperature
+    // 1. Temperature (applies to the full vocabulary before any cut)
     if (cfg.temperature !== 1) {
       items = items.map((it) => ({
         ...it,
         logit: Number.isFinite(it.logit) ? it.logit / cfg.temperature : -Infinity,
       }));
+      if (hasTailBins) {
+        bins = bins.map((b) => ({ logit: b.logit / cfg.temperature, count: b.count }));
+      } else {
+        tailUnknown = true;
+      }
+      captureActive("temperature");
+    } else if (!hasTailBins) {
+      // T=1 without tail_bins: we still know exact tail mass, only individual tail logits are unknown.
+      tailUnknown = true;
     }
-
-    let maxAfterTemp = -Infinity;
-    for (const it of items) {
-      if (Number.isFinite(it.logit) && it.logit > maxAfterTemp) maxAfterTemp = it.logit;
-    }
-    if (
-      usesTail &&
-      tailCount > 0 &&
-      Number.isFinite(tailLogitScaled) &&
-      Number.isFinite(maxAfterTemp)
-    ) {
-      const effectiveTailCap = cfg.top_k > k200 ? Math.min(tailCount, cfg.top_k - k200) : tailCount;
-      tailCount = effectiveTailCap;
-      tailWeight = tailCount * Math.exp(tailLogitScaled - maxAfterTemp);
-      tailAlive = tailWeight > 0;
-    }
-
-    if (cfg.temperature !== 1) capture("temperature");
 
     // 2. Top-k
     const finiteItems = items.filter((it) => Number.isFinite(it.logit));
-    if (cfg.top_k > 0 && cfg.top_k < finiteItems.length) {
+    if (cfg.top_k > 0 && cfg.top_k <= finiteItems.length) {
       const sorted = [...finiteItems].sort((a, b) => b.logit - a.logit);
       const kth = sorted[cfg.top_k - 1].logit;
       items = items.map((it) => (it.logit < kth ? { ...it, logit: -Infinity } : it));
-      tailAlive = false;
-      tailWeight = 0;
+      bins = [];
+      tailUnknown = false;
+    } else if (cfg.top_k > finiteItems.length && hasTailBins) {
+      let rem = cfg.top_k - finiteItems.length;
+      const kept: TailBin[] = [];
+      for (const b of bins) {
+        if (rem <= 0) break;
+        const take = Math.min(b.count, rem);
+        if (take > 0) kept.push({ logit: b.logit, count: take });
+        rem -= take;
+      }
+      bins = kept;
     }
-
-    capture("top_k");
+    captureActive("top_k");
 
     // 3. Top-p (nucleus)
-    if (cfg.top_p < 1) {
-      const sm = softmaxWithTail(items, tailAlive ? tailWeight : 0, maxAfterTemp);
-      const probs = sm.items.sort((a, b) => b.p - a.p);
+    if (cfg.top_p < 1 && !tailUnknown) {
+      const sm = softmaxWithBins(items, bins);
+      const probs = sm.items
+        .filter((it) => Number.isFinite(it.logit))
+        .sort((a, b) => b.p - a.p);
       let cum = 0;
       const keep = new Set<number>();
       for (const it of probs) {
-        if (!Number.isFinite(it.logit)) continue;
         const prevCum = cum;
         cum += it.p;
         if (prevCum <= cfg.top_p || keep.size === 0) {
@@ -431,79 +493,85 @@ export function computeSamplerPreview(
         }
       }
       items = items.map((it) => (keep.has(it.id) ? it : { ...it, logit: -Infinity }));
-      if (tailAlive) {
-        if (cum >= cfg.top_p) {
-          tailAlive = false;
-          tailWeight = 0;
-        } else {
-          // Tail mass needed to reach top_p -> approximate
-          approximate = true;
-          const neededTailFrac = sm.tailProb > 0 ? Math.min(1, (cfg.top_p - cum) / sm.tailProb) : 0;
-          tailCount = Math.max(1, Math.round(tailCount * neededTailFrac));
-          tailWeight = tailWeight * neededTailFrac;
+      if (cum >= cfg.top_p) {
+        bins = [];
+      } else if (bins.length > 0) {
+        const kept: TailBin[] = [];
+        for (let j = 0; j < bins.length; j++) {
+          if (cum >= cfg.top_p) break;
+          const bp = sm.binProbs[j];
+          const b = bins[j];
+          if (bp <= 0 || b.count <= 0) continue;
+          if (cum + bp <= cfg.top_p) {
+            kept.push({ ...b });
+            cum += bp;
+          } else {
+            const frac = (cfg.top_p - cum) / bp;
+            const take = Math.max(1, Math.min(b.count, Math.ceil(frac * b.count)));
+            kept.push({ logit: b.logit, count: take });
+            cum = cfg.top_p;
+            break;
+          }
         }
+        bins = kept;
       }
     }
-
-    capture("top_p");
+    captureActive("top_p");
 
     // 4. Min-p
-    if (cfg.min_p > 0) {
-      const sm = softmaxWithTail(items, tailAlive ? tailWeight : 0, maxAfterTemp);
+    if (cfg.min_p > 0 && !tailUnknown) {
+      const sm = softmaxWithBins(items, bins);
       let maxP = 0;
       for (const it of sm.items) if (it.p > maxP) maxP = it.p;
+      for (let j = 0; j < bins.length; j++) {
+        const perTok = bins[j].count > 0 ? sm.binProbs[j] / bins[j].count : 0;
+        if (perTok > maxP) maxP = perTok;
+      }
       const cutoff = cfg.min_p * maxP;
       const keep = new Set<number>();
       for (const it of sm.items) {
         if (Number.isFinite(it.logit) && it.p >= cutoff) keep.add(it.id);
       }
       items = items.map((it) => (keep.has(it.id) ? it : { ...it, logit: -Infinity }));
-      if (tailAlive) {
-        const perTailP = tailCount > 0 ? sm.tailProb / tailCount : 0;
-        if (perTailP < cutoff) {
-          tailAlive = false;
-          tailWeight = 0;
-        } else {
-          approximate = true;
-        }
-      }
+      bins = bins.filter((b, j) => b.count > 0 && sm.binProbs[j] / b.count >= cutoff);
     }
   }
 
-  capture("min_p");
-  let finalMax = -Infinity;
-  for (const it of items) {
-    if (Number.isFinite(it.logit) && it.logit > finalMax) finalMax = it.logit;
-  }
-  const finalTailWeight =
-    !greedy &&
-    tailAlive &&
-    tailCount > 0 &&
-    Number.isFinite(tailLogitScaled) &&
-    Number.isFinite(finalMax)
-      ? tailCount * Math.exp(tailLogitScaled - finalMax)
-      : 0;
-  const finalSm = softmaxWithTail(items, finalTailWeight, finalMax);
+  captureActive("min_p");
+
+  const finalSm = tailUnknown
+    ? { items: [], binProbs: [], tailProb: 0, tailCount: 0 }
+    : softmaxWithBins(items, bins);
   const final = finalSm.items
     .filter((it) => Number.isFinite(it.logit) && it.p > 0)
     .sort((a, b) => b.p - a.p);
 
-  if (finalSm.tailProb > 1e-4) approximate = true;
+  if (finalSm.tailProb > 1e-4 || tailUnknown) approximate = true;
 
   const noTruncation = greedy || (cfg.top_k === 0 && cfg.top_p >= 1 && cfg.min_p <= 0);
   const alive = noTruncation
     ? Math.max(final.length, vocabSize - bannedCount)
-    : tailAlive
-      ? final.length + tailCount
-      : final.length;
+    : tailUnknown
+      ? cfg.top_k > 0
+        ? Math.min(vocabSize - bannedCount, cfg.top_k)
+        : vocabSize - bannedCount
+      : final.length + finalSm.tailCount;
 
   let chosen: SamplerPreview["chosen"] = null;
   const u: number | null = greedy ? null : typeof rec?.draw?.u === "number" ? rec.draw.u : null;
 
-  if (final.length > 0) {
-    if (greedy) {
-      chosen = { id: final[0].id, text: final[0].text, p: final[0].p, rank: 0 };
-    } else if (u === null) {
+  if (greedy) {
+    // Greedy always picks the single highest-logit token (even if tailUnknown were ever set)
+    const best = [...items]
+      .filter((it) => Number.isFinite(it.logit))
+      .sort((a, b) => b.logit - a.logit)[0];
+    if (best) {
+      const sm = softmaxWithTailMass(items, exactTailExpAtRawMax, rawMax);
+      const p = sm.items.find((it) => it.id === best.id)?.p ?? 1;
+      chosen = { id: best.id, text: best.text, p, rank: 0 };
+    }
+  } else if (final.length > 0) {
+    if (u === null) {
       // Switching from greedy -> sample: never invent u = 0.5; show top candidate as approximate until refetch completes.
       approximate = true;
       chosen = { id: final[0].id, text: final[0].text, p: final[0].p, rank: 0 };
@@ -574,6 +642,7 @@ export function summarizeShift(
 export function visibleSamplerStages(preview: SamplerPreview) {
   return preview.stages.filter((stage, i, stages) => {
     if (i === 0) return true;
+    if (stage.uncertain) return true;
     const previous = stages[i - 1];
     return (
       stage.alive !== previous.alive ||
@@ -589,6 +658,9 @@ export function stageCaption(stage: SamplerStage | undefined, cfg: LocalSamplerC
   if (!stage) return "The remaining words are ready for the random pick.";
   const { stage: name, alive } = stage;
   const count = alive.toLocaleString();
+  if (stage.uncertain) {
+    return "Exact chances for this step will appear once the setting is saved.";
+  }
   if (name === "raw")
     return `All ${count} tokens are still in play (top 12 shown). These are the starting chances.`;
   if (name === "bias") {
