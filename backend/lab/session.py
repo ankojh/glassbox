@@ -25,6 +25,7 @@ ROW_DIM2 = {"scores", "pattern"}  # hooks whose query-row axis is dim 2 instead 
 CAPTURE = ["embed", "resid_pre", "q", "k", "v", "pattern", "z", "attn_out", "resid_mid", "act", "mlp_out", "resid_post"]
 _RUN_IDS = itertools.count(1)
 _UNSET = object()
+TRACE_ROWS = 16  # positions scored at a time while a trace is stored
 
 
 def _iv_summary(iv: dict) -> dict:
@@ -633,8 +634,169 @@ class Session:
         return out
 
     # ---------------------------------------------------------- interventions
+    _INTERVENTION_KEYS: dict[str, set[str]] = {
+        "logit_bias": {"token", "bias", "ban"},
+        "steer": {"vector", "coef", "hook"},
+        "noise": {"hook", "std", "seed"},
+        "head": {"heads", "mode", "factor"},
+        "attn_temp": {"heads", "temp"},
+        "attn_block": {"heads", "keys"},
+        "attn_force": {"heads", "key"},
+        "score_temp": {"heads", "temp", "value"},
+        "score_edit": {"heads", "keys", "key", "mode", "value"},
+        "pattern_edit": {"heads", "keys", "key", "mode", "value"},
+        "component": {"component", "scale"},
+        "branch": {"branch", "scale", "factor", "bypass"},
+        "neuron": {"neurons", "mode", "value"},
+        "embed_mix": {"token", "alpha", "name"},
+        "embed_edit": {"edit"},
+    }
+    _COMMON_INTERVENTION_KEYS: set[str] = {
+        "id", "type", "enabled", "label", "source",
+        "layer", "slot", "slots", "positions", "uids",
+    }
+
+    def _validate_intervention(self, iv: dict) -> dict:
+        if not isinstance(iv, dict):
+            raise ValueError("Intervention must be a JSON object.")
+        t = iv.get("type")
+        valid_types = tuple(self._INTERVENTION_KEYS.keys())
+        if t is None:
+            raise ValueError(
+                f"Intervention is missing a 'type' field; expected one of: {', '.join(valid_types)}."
+            )
+        if not isinstance(t, str) or t not in self._INTERVENTION_KEYS:
+            raise ValueError(
+                f"Unknown intervention type {t!r}; expected one of: {', '.join(valid_types)}."
+            )
+
+        def _is_int(v) -> bool:
+            return isinstance(v, int) and not isinstance(v, bool)
+
+        def _is_finite(v) -> bool:
+            return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+
+        def _check_int_list(field: str, val) -> None:
+            if not isinstance(val, list) or not all(_is_int(x) for x in val):
+                raise ValueError(f"Intervention field {field!r} must be a list of integers.")
+
+        def _check_opt_num(field: str) -> None:
+            if field in iv and iv[field] is not None and not _is_finite(iv[field]):
+                raise ValueError(f"Intervention field {field!r} must be a finite number.")
+
+        def _check_opt_int(field: str) -> None:
+            if field in iv and iv[field] is not None and not _is_int(iv[field]):
+                raise ValueError(f"Intervention field {field!r} must be an integer.")
+
+        def _check_opt_bool(field: str) -> None:
+            if field in iv and iv[field] is not None and not isinstance(iv[field], bool):
+                raise ValueError(f"Intervention field {field!r} must be a boolean.")
+
+        _check_opt_bool("enabled")
+
+        if "layer" in iv and iv["layer"] is not None and iv["layer"] != "all":
+            L = iv["layer"]
+            if isinstance(L, list):
+                if not all(_is_int(x) for x in L):
+                    raise ValueError("Intervention field 'layer' must be 'all', an integer, or a list of integers.")
+            elif not _is_int(L):
+                raise ValueError("Intervention field 'layer' must be 'all', an integer, or a list of integers.")
+
+        _check_opt_int("slot")
+        if "slots" in iv and iv["slots"] is not None:
+            _check_int_list("slots", iv["slots"])
+
+        if "positions" in iv and iv["positions"] is not None and iv["positions"] not in ("all", "last"):
+            pos = iv["positions"]
+            if not isinstance(pos, list) or not all(_is_int(x) for x in pos):
+                raise ValueError("Intervention field 'positions' must be 'all', 'last', or a list of integers.")
+
+        if "uids" in iv and iv["uids"] is not None:
+            _check_int_list("uids", iv["uids"])
+
+        if "heads" in iv and iv["heads"] is not None and iv["heads"] != "all":
+            h = iv["heads"]
+            if isinstance(h, list):
+                if not all(_is_int(x) for x in h):
+                    raise ValueError("Intervention field 'heads' must be 'all', an integer, or a list of integers.")
+            elif not _is_int(h):
+                raise ValueError("Intervention field 'heads' must be 'all', an integer, or a list of integers.")
+
+        if t == "logit_bias":
+            if "token" not in iv or not _is_int(iv["token"]):
+                raise ValueError("A 'logit_bias' intervention requires an integer 'token' field.")
+            V = int(getattr(self.m, "V", 0) or 0)
+            if iv["token"] < 0 or (V > 0 and iv["token"] >= V):
+                raise ValueError(f"Intervention 'token' {iv['token']} is outside vocabulary range [0, {V}).")
+            _check_opt_num("bias")
+            _check_opt_bool("ban")
+        elif t == "steer":
+            if "vector" in iv and iv["vector"] is not None and not isinstance(iv["vector"], str):
+                raise ValueError("Intervention field 'vector' must be a string.")
+            if "hook" in iv and iv["hook"] is not None and (not isinstance(iv["hook"], str) or not iv["hook"].strip()):
+                raise ValueError("Intervention field 'hook' must be a non-empty string.")
+            _check_opt_num("coef")
+        elif t == "noise":
+            if "hook" in iv and iv["hook"] is not None and (not isinstance(iv["hook"], str) or not iv["hook"].strip()):
+                raise ValueError("Intervention field 'hook' must be a non-empty string.")
+            _check_opt_num("std")
+            _check_opt_int("seed")
+        elif t == "head":
+            if "mode" in iv and iv["mode"] is not None and iv["mode"] not in ("zero", "mean", "scale"):
+                raise ValueError("A 'head' intervention's 'mode' must be 'zero', 'mean', or 'scale'.")
+            _check_opt_num("factor")
+        elif t == "attn_temp":
+            _check_opt_num("temp")
+        elif t == "attn_block":
+            if "keys" in iv and iv["keys"] is not None:
+                _check_int_list("keys", iv["keys"])
+        elif t == "attn_force":
+            _check_opt_int("key")
+        elif t == "score_temp":
+            _check_opt_num("temp")
+            _check_opt_num("value")
+        elif t in ("score_edit", "pattern_edit"):
+            if "keys" in iv and iv["keys"] is not None:
+                _check_int_list("keys", iv["keys"])
+            _check_opt_int("key")
+            if "mode" in iv and iv["mode"] is not None:
+                if not isinstance(iv["mode"], str) or iv["mode"].strip().lower() not in ("set", "add", "delta", "scale"):
+                    raise ValueError(f"A {t!r} intervention's 'mode' must be 'set', 'add', 'delta', or 'scale'.")
+            _check_opt_num("value")
+        elif t == "component":
+            comp = iv.get("component", "attn")
+            if comp not in ("attn", "mlp", "resid"):
+                raise ValueError("A 'component' intervention's 'component' must be 'attn', 'mlp', or 'resid'.")
+            _check_opt_num("scale")
+        elif t == "branch":
+            branch = iv.get("branch", "attn")
+            if branch not in ("attn", "mlp"):
+                raise ValueError("A 'branch' intervention's 'branch' must be 'attn' or 'mlp'.")
+            _check_opt_num("scale")
+            _check_opt_num("factor")
+            _check_opt_bool("bypass")
+        elif t == "neuron":
+            if "neurons" in iv and iv["neurons"] is not None:
+                _check_int_list("neurons", iv["neurons"])
+            if "mode" in iv and iv["mode"] is not None and iv["mode"] not in ("set", "scale", "add"):
+                raise ValueError("A 'neuron' intervention's 'mode' must be 'set', 'scale', or 'add'.")
+            _check_opt_num("value")
+        elif t == "embed_mix":
+            _check_opt_int("token")
+            if "token" in iv and iv["token"] is not None:
+                V = int(getattr(self.m, "V", 0) or 0)
+                if iv["token"] < 0 or (V > 0 and iv["token"] >= V):
+                    raise ValueError(f"Intervention 'token' {iv['token']} is outside vocabulary range [0, {V}).")
+            _check_opt_num("alpha")
+        elif t == "embed_edit":
+            edit = iv.get("edit")
+            if not isinstance(edit, dict) or edit.get("mode") not in ("interpolate", "swap", "arithmetic", "noise", "scale"):
+                raise ValueError("An 'embed_edit' intervention requires an 'edit' object with a valid 'mode'.")
+
+        return dict(iv)
+
     def add_intervention(self, iv: dict):
-        iv = dict(iv)
+        iv = self._validate_intervention(iv)
         iv["id"] = next(self.iv_ids)
         iv.setdefault("enabled", True)
         self.interventions.append(iv)
@@ -642,9 +804,24 @@ class Session:
         return iv
 
     def update_intervention(self, iid: int, patch: dict):
+        if not isinstance(patch, dict) or not patch:
+            raise ValueError("Intervention update must be a non-empty JSON object.")
+        if "id" in patch and patch["id"] != iid:
+            raise ValueError("Intervention update cannot change 'id'.")
+        target = None
         for iv in self.interventions:
             if iv["id"] == iid:
-                iv.update(patch)
+                target = iv
+                break
+        if target is None:
+            return  # just removed, for example by another control: nothing left to change
+        if not set(patch) & (self._COMMON_INTERVENTION_KEYS | self._INTERVENTION_KEYS.get(patch.get("type", target["type"]), set())):
+            raise ValueError(f"Nothing in this update belongs to an intervention: {', '.join(sorted(map(str, patch)))}.")
+        candidate = {**target, **patch}
+        candidate["id"] = iid
+        validated = self._validate_intervention(candidate)
+        target.clear()
+        target.update(validated)
         self._iv_changed()
 
     def remove_intervention(self, iid: int):
@@ -1253,12 +1430,23 @@ class Session:
                     ids, pos, key_visible=kvis, hook=hook, logits="all",
                     event_sink=sink, event_ctx=event_ctx,
                 )
-                logp = torch.log_softmax(out.logits[0], -1)
-                p = logp.exp()
-                ent = -(p * logp).nan_to_num().sum(-1) / math.log(2)
-                top = torch.topk(logp, 5, -1)
-                surprisal = [None] + [float(-logp[i - 1, ids[0, i]] / math.log(2)) for i in range(1, T)]
-                ranks = [None] + [int((logp[i - 1] > logp[i - 1, ids[0, i]]).sum()) for i in range(1, T)]
+                # A row holds one score per vocabulary entry, so all rows at once need
+                # several tables of T x V numbers. A few rows at a time stay in the CPU cache.
+                last_logits = out.logits[0, -1].detach().clone()
+                ent, top_ids, top_p, surprisal, ranks = [], [], [], [None], [None]
+                id_list = ids[0].tolist()
+                for lo in range(0, T, TRACE_ROWS):
+                    logp = torch.log_softmax(out.logits[0, lo:lo + TRACE_ROWS], -1)
+                    top = torch.topk(logp, 5, -1)
+                    top_ids += top.indices.tolist()
+                    top_p += top.values.exp().tolist()
+                    for r in range(min(len(logp), T - 1 - lo)):
+                        said = logp[r, id_list[lo + r + 1]]
+                        surprisal.append(float(-said / math.log(2)))
+                        ranks.append(int((logp[r] > said).sum()))
+                    ent += (-logp.exp().mul_(logp).nan_to_num_().sum(-1) / math.log(2)).tolist()
+                h_final, hf = out.h[0], out.hf[0]
+                del out, logp
             ms = (time.perf_counter() - t0) * 1000
             order = self.m.order()
             plan = self._public_plan(self.m.graph_plan())
@@ -1272,7 +1460,13 @@ class Session:
                     sample = next(iter(cap[name].values()))
                     zero = torch.zeros_like(sample)
                     return torch.stack([cap[name].get(s, zero) for s in range(len(order))])
-                return torch.stack([cap[name][s] for s in range(len(order))])
+                # Free each layer as soon as it is copied: the attention tables alone
+                # take gigabytes for a long text and must not be held twice.
+                rows = cap[name]
+                full = torch.empty((len(order), *rows[0].shape), dtype=rows[0].dtype)
+                for i in range(len(order)):
+                    full[i] = rows.pop(i)
+                return full
 
             self.trace = Trace(
                 ctx=[dict(t) for t in self.ctx], ids=ids[0].tolist(), pos=pos.tolist(), order=order,
@@ -1280,10 +1474,10 @@ class Session:
                 embed=cap["embed"][-1], resid_pre=stack("resid_pre"), resid_mid=stack("resid_mid"),
                 resid_post=stack("resid_post"), attn_out=stack("attn_out"), mlp_out=stack("mlp_out"),
                 q=stack("q"), k=stack("k"), v=stack("v"), z=stack("z"), act=stack("act"),
-                pattern=stack("pattern"), h_final=out.h[0], hf=out.hf[0],
-                last_logits=out.logits[0, -1].detach().clone(),
-                entropy=ent.tolist(), surprisal=surprisal, ranks=ranks,
-                top_ids=top.indices.tolist(), top_p=top.values.exp().tolist(), ms=ms,
+                pattern=stack("pattern"), h_final=h_final, hf=hf,
+                last_logits=last_logits,
+                entropy=ent, surprisal=surprisal, ranks=ranks,
+                top_ids=top_ids, top_p=top_p, ms=ms,
                 version=self.m.version,
             )
             self.trace_dirty = False

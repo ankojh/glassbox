@@ -66,6 +66,7 @@ export function SoftmaxPage({ onOpen, weights }: AttnPageProps) {
       <div className="fi-sections">
         <Sec t="What happens" open>
           <p>{step.plain as React.ReactNode}</p>
+          <p>Why the name? A plain “max” would give everything to the highest score. <strong>Softmax</strong> is the softer version: the highest gets the most, and the others keep a little.</p>
           <p>The 2.7 above is <strong>e</strong>, a fixed number of about 2.718 that mathematicians use for this kind of sharing out. The exact maths, below, shows how.</p>
         </Sec>
         {d && best && (

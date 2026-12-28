@@ -159,7 +159,9 @@ from lab.surgery import SurgeryManager  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = Path(os.environ.get("LAB_MODEL", ROOT / "models" / "SmolLM2-135M-Instruct"))
 MODEL_REGISTRY = REGMOD.LocalModelRegistry(default_model_dir=MODEL_DIR)
-torch.set_num_threads(int(os.environ.get("LAB_THREADS", "4")))
+if os.environ.get("LAB_THREADS"):
+    torch.set_num_threads(int(os.environ["LAB_THREADS"]))
+# Otherwise keep torch's own choice: one thread per real core (or OMP_NUM_THREADS).
 
 # ---------------------------------------------------------- workspace isolation
 # One server process owns many independent workspaces.  The legacy default
@@ -1453,7 +1455,13 @@ def _prune_expired_owner_files(now: float | None = None) -> None:
             continue
 
 
+# Expired files are already refused and removed when they are listed or opened. The
+# sweep only frees disk space, and it walks every folder of every visitor.
+FILE_SWEEP_SECONDS = 30.0
+
+
 def _reaper_loop() -> None:
+    next_sweep = 0.0
     while True:
         interval = min(max(((WORKSPACE_TTL / 4.0) if WORKSPACE_TTL > 0 else 0.25), 0.05), 0.5)
         time.sleep(interval)
@@ -1461,10 +1469,13 @@ def _reaper_loop() -> None:
             _expire_stale_workspaces()
         except Exception:
             pass
+        if time.monotonic() < next_sweep:
+            continue
         try:
             _prune_expired_owner_files()
         except Exception:
             pass
+        next_sweep = time.monotonic() + FILE_SWEEP_SECONDS
 
 
 threading.Thread(target=_reaper_loop, name="workspace-reaper", daemon=True).start()
@@ -7574,7 +7585,10 @@ def add_iv(body: dict = Body(...)):
     def go():
         iv = S.add_intervention(body)
         return {"state": S.state(), "created": iv}
-    return v1_mutation(go)
+    try:
+        return v1_mutation(go)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc))
 
 
 @app.post("/api/interventions/{iid}")
@@ -7582,7 +7596,10 @@ def update_iv(iid: int, body: dict = Body(...)):
     def go():
         S.update_intervention(iid, body)
         return S.state()
-    return v1_mutation(go)
+    try:
+        return v1_mutation(go)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc))
 
 
 @app.delete("/api/interventions/{iid}")
@@ -7720,6 +7737,12 @@ def knobs(body: dict = Body(...)):
                 "invalid_override", str(exc), status=400,
                 details={"reason": "invalid_moe_override", "fields": changed},
             )
+    if "mlp_formula" in body:
+        formula = body["mlp_formula"]
+        if formula not in (None, "auto", "gated", "plain"):
+            raise HTTPException(400, "mlp_formula must be auto, gated or plain")
+        if formula == "gated" and not all(f"model.layers.{li}.mlp.gate_proj.weight" in model.W for li in range(model.L)):
+            raise HTTPException(400, "mlp_formula gated needs a gate table in every layer, and this model has none")
     if "layer_order" in body and body["layer_order"] is not None:
         lo = body["layer_order"]
         if not isinstance(lo, list) or len(lo) == 0:
@@ -7764,6 +7787,13 @@ def knobs(body: dict = Body(...)):
             if k in model.knobs and k != "graph":
                 altered = altered or model.knobs[k] != v
                 model.knobs[k] = v
+        if "mlp_formula" in body:
+            # Not in the list of defaults: no entry means that the stored tables decide.
+            old = model.knobs.pop("mlp_formula", None) or "auto"
+            new = body["mlp_formula"] or "auto"
+            if new != "auto":
+                model.knobs["mlp_formula"] = new
+            altered = altered or old != new
         if context_layer_windows is not ...:
             if context_layer_windows is None:
                 model.knobs.pop("layer_windows", None)

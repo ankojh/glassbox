@@ -66,7 +66,7 @@ For a **trusted LAN** you must opt in explicitly. There is still no login, so do
 
 Starting with a non-loopback `LAB_HOST` without `LAB_ALLOW_LAN=1` is refused. `LAB_ALLOWED_ORIGINS` (comma-separated) is only for explicit cross-origin setups; same-origin requests need no configuration.
 
-Other settings: `LAB_THREADS` (CPU threads, default 4), `LAB_MODEL` (path to another Llama-architecture model folder), `LAB_MODEL_ROOTS` (`:`-separated local checkpoint roots shown in the picker; `models/` and the `LAB_MODEL` folder are always included; no network downloads), `LAB_MODEL_MAX_ALLOC_BYTES` (default 2 GiB), `LAB_MODEL_MAX_PARAMS` (default 500,000,000), `LAB_MODEL_MAX_SHARD_BYTES` / `LAB_MODEL_MAX_TOTAL_BYTES` (default 2 GiB each), `LAB_MAX_TOKENIZER_BYTES` (default 64 MiB), `LAB_NOTEBOOK_DIR` (legacy local notebook directory, left untouched) / `LAB_WORKSPACE_DIR` (owner/runtime data root), `LAB_WORKSPACE_TTL` (idle live-runtime expiry seconds, default 3600, `0` disables; never deletes saved records/files), `LAB_MAX_WORKSPACES` (default 8 active tab runtimes), `LAB_MAX_FILE_BYTES` (default 5 MiB), `LAB_WORKSPACE_MAX_FILES` (default 64), `LAB_WORKSPACE_MAX_BYTES` (default 20 MiB), `LAB_FILE_TTL_SECONDS` (default file lifetime 24 h; overridden by explicit file retention) and `LAB_MAX_REQUEST_BYTES` (default 64 MiB).
+Other settings: `LAB_THREADS` (CPU threads, default one per real core), `LAB_MODEL` (path to another Llama-architecture model folder), `LAB_MODEL_ROOTS` (`:`-separated local checkpoint roots shown in the picker; `models/` and the `LAB_MODEL` folder are always included; no network downloads), `LAB_MODEL_MAX_ALLOC_BYTES` (default 2 GiB), `LAB_MODEL_MAX_PARAMS` (default 500,000,000), `LAB_MODEL_MAX_SHARD_BYTES` / `LAB_MODEL_MAX_TOTAL_BYTES` (default 2 GiB each), `LAB_MAX_TOKENIZER_BYTES` (default 64 MiB), `LAB_NOTEBOOK_DIR` (legacy local notebook directory, left untouched) / `LAB_WORKSPACE_DIR` (owner/runtime data root), `LAB_WORKSPACE_TTL` (idle live-runtime expiry seconds, default 3600, `0` disables; never deletes saved records/files), `LAB_MAX_WORKSPACES` (default 8 active tab runtimes), `LAB_MAX_FILE_BYTES` (default 5 MiB), `LAB_WORKSPACE_MAX_FILES` (default 64), `LAB_WORKSPACE_MAX_BYTES` (default 20 MiB), `LAB_FILE_TTL_SECONDS` (default file lifetime 24 h; overridden by explicit file retention) and `LAB_MAX_REQUEST_BYTES` (default 64 MiB).
 
 ### Local model registry (offline, inspect-before-load)
 
@@ -655,7 +655,7 @@ Verification machine: Debian Linux, CPU-only Intel Core i7-3615QM (4 cores / 8 t
 
 | Setting / limit | Default | Notes |
 |---|---|---|
-| `LAB_THREADS` | 4 | CPU intra-op threads for torch; lowers/raises throughput. |
+| `LAB_THREADS` | one per real core | CPU intra-op threads for torch; lowers/raises throughput. |
 | `LAB_HOST`, `LAB_PORT`, `LAB_ALLOW_LAN` | `127.0.0.1`, 8800, off | Non-loopback hosts are refused unless LAN opt-in is explicit; no login/auth for untrusted networks. |
 | `LAB_WORKSPACE_TTL`, `LAB_MAX_WORKSPACES` | 3600 s, 8 | Idle live tab runtimes released; active workspace quota returns 429 `workspace_quota_exceeded` (restart or close tabs, or raise the limit). |
 | `LAB_MAX_REQUEST_BYTES` | 64 MiB | Bounded request body; oversized requests are refused before allocation. |

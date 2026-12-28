@@ -289,3 +289,23 @@ def test_notebook_sweep_cancel_resume_2x3_grid_and_paired_trials(tmp_path):
         assert {t["point_index"] for t in group} == {0, 1}
         assert len({t["seed"] for t in group}) == 1
     assert len({group[0]["seed"] for group in by_trial.values()}) == 2
+
+
+def test_session_copy_keeps_the_cache_limit_and_the_dropped_tokens(tmp_path):
+    """Every sweep unit runs on a copy; a copy without these fields failed at once."""
+    from lab.history import adopt_session, clone_session_from_snapshot, session_snapshot
+
+    m = _write_tiny_dir(tmp_path / "tiny")
+    s = _new_session(m, _TinyTok(), ids=(3, 7, 3, 5))
+    s.ensure_trace()
+    s.seed_cache_from_trace()
+    s.set_cache_window(2)
+    assert len(s.evicted_tokens) == 2
+    clone = clone_session_from_snapshot(m, s.tok, session_snapshot(s))
+    assert clone.cache_window == 2
+    assert clone.evicted_tokens == s.evicted_tokens
+    clone.evicted_tokens.clear()
+    assert len(s.evicted_tokens) == 2  # the copy does not share the list
+    live = _new_session(m, s.tok)
+    adopt_session(live, clone_session_from_snapshot(m, s.tok, session_snapshot(s)))
+    assert live.cache_window == 2 and live.evicted_tokens == s.evicted_tokens

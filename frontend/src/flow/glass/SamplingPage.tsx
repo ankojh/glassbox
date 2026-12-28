@@ -92,7 +92,10 @@ export function SamplingPage({ onOpen, weights, stations, acts }: OutPageProps) 
       </div>
 
       <div className="fi-sections">
-        <Sec t="What happens" open><p>{step.plain as React.ReactNode}</p></Sec>
+        <Sec t="What happens" open>
+          <p>{step.plain as React.ReactNode}</p>
+          <p>Two names to know: in <strong>Top-k</strong>, k is how many words are kept. In <strong>Top-p</strong>, p is the chance that the kept words must reach together.</p>
+        </Sec>
         <Sec t="In your text">
           <p>{step.now?.(j)} There were {stages[0]?.alive.toLocaleString()} at the start.</p>
         </Sec>

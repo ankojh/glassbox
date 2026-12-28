@@ -236,6 +236,7 @@ class SamplerContinuation:
         self.l = logits.detach().float().clone()
         self.history = list(history)
         self.bias = dict(bias)
+        self._last_distribution: tuple | None = None
         self.stages: list[dict] = []
         self.probs: list[torch.Tensor] = []
         self.trace: list[dict] = []
@@ -286,13 +287,29 @@ class SamplerContinuation:
             "mu_stage": float(self.mirostat_stage_info["mu"]) if self.mirostat_stage_info else None,
         }
 
+    def _distribution(self, stage: str = "", note: str = "", extra=None):
+        """Chances for the current scores.
+
+        Most stages are switched off and leave the scores as they were. Sorting the
+        whole vocabulary again would give the same list, so it is reused.
+        """
+        last = self._last_distribution
+        if last is None or not torch.equal(last[0], self.l):
+            st, p = self.sampler._distribution(self.l)
+            last = self._last_distribution = (self.l.clone(), st, p)
+        st = copy.deepcopy(last[1])
+        st.update(stage=stage, note=note, **(extra or {}))
+        return st, last[2].clone()
+
     def _snap(self, name: str, note: str = "", extra=None):
-        st, p = self.sampler._snap(name, self.l, note, extra)
+        st, p = self._distribution(name, note, extra)
         self.stages.append(st)
         self.probs.append(p)
         return st
 
     def _dist_for(self, logits: torch.Tensor) -> dict:
+        if logits is self.l:
+            return self._distribution()[0]
         st, _p = self.sampler._distribution(logits)
         return st
 

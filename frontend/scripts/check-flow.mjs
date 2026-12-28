@@ -1141,6 +1141,7 @@ const EDGE_CASES = {
       const last = await b.ev(`document.querySelector('select[aria-label="Words that look"]')?.options.length ?? 0`);
       if (!last) return fail("rows and columns cannot be moved on their own");
       await pick("Words that look", last - 1); await pick("Words looked at", 0);
+      await b.until(`document.querySelector('.fa-map canvas')`); // the map is away while a new part of it loads
       await b.ev(`document.querySelector('.fa-map canvas').focus()`);
       const key = (k) => b.ev(`document.querySelector('.fa-map canvas').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true }))`);
       for (let i = 0; i < 40; i++) { await key("ArrowDown"); await key("ArrowLeft"); }

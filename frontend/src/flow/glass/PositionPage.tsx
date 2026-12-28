@@ -101,7 +101,7 @@ export function PositionPage({ onOpen, weights }: AttnPageProps) {
 
       <div className="fi-sections">
         <Sec t="What happens" open>
-          <p>{step.plain as React.ReactNode} The technical name is <strong>rotary position embedding</strong>, or RoPE.</p>
+          <p>{step.plain as React.ReactNode} <strong>RoPE</strong> is short for <strong>rotary position embedding</strong>: “rotary” because the hands turn.</p>
         </Sec>
         {d && n > 0 && (
           <>

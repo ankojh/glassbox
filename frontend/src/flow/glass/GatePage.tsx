@@ -99,6 +99,7 @@ export function GatePage({ onOpen, weights }: AttnPageProps) {
       <div className="fi-sections">
         <Sec t="What happens" open>
           <p>{gated ? step.plain as React.ReactNode : "Every number goes through the same curve. Clearly negative numbers come out close to zero, large ones almost unchanged. Without this bend, many layers could do no more than one."}</p>
+          {gated && c?.gated === "SwiGLU" && <p>A gate with this curve is called <strong>SwiGLU</strong>: “Swi” from Swish, another name for the curve, and “GLU” for gated linear unit.</p>}
         </Sec>
         {m && nr && (
           <Sec t="In your text">

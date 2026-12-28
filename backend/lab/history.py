@@ -245,6 +245,8 @@ def session_snapshot(s: Any) -> dict[str, Any]:
             },
             "policy": s.policy,
             "pos_offset": int(s.pos_offset),
+            "cache_window": getattr(s, "cache_window", None),
+            "evicted_tokens": copy.deepcopy(getattr(s, "evicted_tokens", {}) or {}),
             "compose": copy.deepcopy(s.compose),
             "cache": {
                 "K": [k.detach().clone() for k in cache.K],
@@ -308,6 +310,8 @@ def clone_session_from_snapshot(model: Any, tok: Any, snap: Mapping[str, Any]) -
     }
     s.policy = str(snap.get("policy", "truncate"))
     s.pos_offset = int(snap.get("pos_offset", 0))
+    s.cache_window = snap.get("cache_window")
+    s.evicted_tokens = copy.deepcopy(snap.get("evicted_tokens") or {})
     cs = snap.get("cache") or {}
     K = [k.detach().clone() for k in cs.get("K", [])]
     cache = KVCache(len(K), getattr(model, "Hkv", 1), getattr(model, "dh", 1))
@@ -354,6 +358,8 @@ def adopt_session(live: Session, clone: Session) -> None:
         live.vectors = clone.vectors
         live.policy = clone.policy
         live.pos_offset = clone.pos_offset
+        live.cache_window = clone.cache_window
+        live.evicted_tokens = clone.evicted_tokens
         live.cache = clone.cache
         live.trace = None
         live.trace_dirty = True

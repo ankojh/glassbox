@@ -344,3 +344,195 @@ def test_context_uid_ops_survive_index_shifts(client):
     other_id = toks0[0]["id"]
     st = client.post("/api/context", json={"op": "replace_uid", "uid": new_france_uid, "id": other_id}).json()
     assert st["tokens"][of_idx + 1]["id"] == other_id
+
+
+# ------------------------------------------------- intervention validation (T11.1)
+@pytest.mark.parametrize("bad_body", [
+    {"items": [{"type": "head"}]},
+    {"type": "not_a_real_type"},
+    {"type": None},
+    {"type": "logit_bias", "bias": 2.0},
+    {"type": "component", "component": "bogus", "layer": 0, "scale": 0},
+    {"type": "head", "layer": "bad_layer", "heads": [0], "mode": "zero"},
+    {"type": "head", "layer": 0, "heads": [0], "mode": "bogus"},
+    {"type": "noise", "hook": "embed", "layer": "all", "std": "loud"},
+    {"type": "steer", "layer": 0, "coef": 1.0, "positions": "bogus"},
+])
+def test_post_interventions_rejects_malformed_body_without_side_effects(client, bad_body):
+    set_prompt(client)
+    before = client.get("/api/state").json()
+    r = client.post("/api/interventions", json=bad_body)
+    assert r.status_code == 400
+    detail = r.json().get("detail", "")
+    assert isinstance(detail, str) and len(detail) > 10
+    after = client.get("/api/state").json()
+    assert after["interventions"] == before["interventions"]
+    assert after["revision"] == before["revision"]
+    flow_resp = client.get("/api/flow")
+    assert flow_resp.status_code == 200
+
+
+def test_update_intervention_rejects_bad_patch_without_side_effects(client):
+    set_prompt(client)
+    created = client.post(
+        "/api/interventions",
+        json={"type": "steer", "vector": "v", "layer": 1, "coef": 2.0, "hook": "resid_pre", "positions": "all"},
+    )
+    assert created.status_code == 200
+    iv_id = created.json()["created"]["id"]
+
+    # Valid partial updates still work
+    r_ok = client.post(f"/api/interventions/{iv_id}", json={"coef": -4})
+    assert r_ok.status_code == 200
+    assert r_ok.json()["interventions"][0]["coef"] == -4
+
+    r_ok2 = client.post(f"/api/interventions/{iv_id}", json={"enabled": False})
+    assert r_ok2.status_code == 200
+    assert r_ok2.json()["interventions"][0]["enabled"] is False
+
+    before = client.get("/api/state").json()
+    for bad_patch in [
+        {},
+        {"items": []},
+        {"type": "bogus"},
+        {"type": None},
+        {"enabled": "yes"},
+        {"coef": "bad"},
+        {"id": iv_id + 1},
+    ]:
+        r = client.post(f"/api/interventions/{iv_id}", json=bad_patch)
+        assert r.status_code == 400, f"expected 400 for {bad_patch!r}, got {r.status_code}"
+        detail = r.json().get("detail", "")
+        assert isinstance(detail, str) and len(detail) > 10
+        after = client.get("/api/state").json()
+        assert after["interventions"] == before["interventions"]
+        assert after["revision"] == before["revision"]
+
+    # An intervention that was just removed: nothing to change, and no error for the reader
+    r_missing = client.post(f"/api/interventions/{iv_id + 999}", json={"enabled": True})
+    assert r_missing.status_code == 200
+    after = client.get("/api/state").json()
+    assert after["interventions"] == before["interventions"]
+    assert after["revision"] == before["revision"]
+
+    assert client.get("/api/flow").status_code == 200
+
+
+def test_post_interventions_accepts_all_ui_and_lesson_shapes(client):
+    set_prompt(client)
+    valid_shapes = [
+        {"type": "head", "layer": 0, "heads": [0], "mode": "zero"},
+        {"type": "head", "layer": 1, "heads": [0, 1], "mode": "scale", "factor": 0.5},
+        {"type": "component", "component": "attn", "layer": 1, "scale": 0},
+        {"type": "steer", "vector": "happy", "layer": 2, "coef": 4, "hook": "resid_pre", "positions": "all"},
+        {"type": "noise", "hook": "embed", "layer": "all", "std": 0.1, "seed": 1},
+        {"type": "embed_mix", "token": 10, "alpha": 0.5, "positions": [0]},
+        {"type": "logit_bias", "token": 10, "bias": 5, "ban": False, "label": "tok"},
+        {"type": "attn_temp", "layer": 0, "temp": 2.0},
+        {"type": "attn_block", "layer": 0, "keys": [0]},
+        {"type": "attn_force", "layer": 0, "heads": [0], "key": 0},
+        {"type": "neuron", "layer": 0, "neurons": [0], "mode": "set", "value": 0},
+        {"type": "branch", "branch": "mlp", "slot": 0, "scale": 0.5, "factor": 0.5, "bypass": False, "layer": "all", "positions": "all"},
+    ]
+    for body in valid_shapes:
+        r = client.post("/api/interventions", json=body)
+        assert r.status_code == 200, f"valid shape rejected: {body!r} -> {r.text}"
+    assert client.get("/api/flow").status_code == 200
+
+
+def test_bare_interventions_never_break_flow(client):
+    """Only a type, no details: either refused, or Flow still answers."""
+    for t in server.S._INTERVENTION_KEYS:
+        set_prompt(client)
+        client.post("/api/interventions_clear")
+        r = client.post("/api/interventions", json={"type": t})
+        assert r.status_code in (200, 400), (t, r.text)
+        assert client.get("/api/flow").status_code == 200, t
+    client.post("/api/interventions_clear")
+
+
+# ------------------------------------------------- mlp_formula through /api/knobs (T11.2)
+def test_mlp_formula_set_as_a_setting_changes_the_run_and_the_details(client):
+    set_prompt(client)
+    first = client.get("/api/flow").json()["top"][:5]
+    assert client.get("/api/flow/mlp", params={"slot": 3}).json()["kind"] == "gated"
+    try:
+        rev = client.get("/api/state").json()["revision"]
+        for bad in ("half", 3, ["plain"]):
+            assert client.post("/api/knobs", json={"mlp_formula": bad}).status_code == 400
+        assert client.get("/api/state").json()["revision"] == rev
+        assert client.post("/api/knobs", json={"mlp_formula": "plain"}).status_code == 200
+        assert client.get("/api/flow").json()["top"][:5] != first
+        assert client.get("/api/flow/mlp", params={"slot": 3}).json()["kind"] == "plain"
+        assert client.post("/api/knobs", json={"mlp_formula": "auto"}).status_code == 200
+        assert client.get("/api/flow").json()["top"][:5] == first
+        client.post("/api/knobs", json={"mlp_formula": "plain"})
+        assert client.post("/api/knobs/reset").status_code == 200
+        assert client.get("/api/flow").json()["top"][:5] == first
+    finally:
+        client.post("/api/knobs/reset")
+
+
+# ------------------------------------------------- one run is stored once (T11.3, T11.5)
+def test_trace_frees_each_layer_as_it_is_stored(client, monkeypatch):
+    """The attention tables take gigabytes for a long text: never hold them all twice."""
+    import torch
+
+    set_prompt(client, "The capital of France is Paris and the river Seine flows through it.")
+    from lab.session import Session
+
+    held = {}
+    real = Session.make_hook
+
+    def spy(self, *a, capture=None, **k):
+        if capture is not None:
+            held["cap"] = capture
+        return real(self, *a, capture=capture, **k)
+
+    monkeypatch.setattr(Session, "make_hook", spy)
+    with server.S.lock:
+        server.S.trace, server.S.trace_dirty = None, True
+        tr = server.S.ensure_trace()
+    assert tr.pattern.shape[0] == len(tr.order)
+    assert all(not rows for name, rows in held["cap"].items() if name != "embed")
+
+    # The word scores are worked out a few rows at a time; the numbers are those of one big table.
+    with torch.no_grad():
+        ids = torch.tensor([tr.ids])
+        lf = server.model.forward(ids, torch.tensor(tr.pos), logits="all").logits[0]
+        logp = torch.log_softmax(lf, -1)
+    assert tr.top_ids == torch.topk(logp, 5, -1).indices.tolist()
+    entropy = -(logp.exp() * logp).sum(-1) / torch.log(torch.tensor(2.0))
+    assert torch.allclose(torch.tensor(tr.entropy), entropy, atol=1e-4)
+    said = logp[:-1].gather(1, ids[0, 1:, None])
+    assert tr.ranks == [None] + (logp[:-1] > said).sum(-1).tolist()
+    assert torch.allclose(torch.tensor(tr.surprisal[1:]), -said[:, 0] / torch.log(torch.tensor(2.0)), atol=1e-4)
+
+
+def test_sampler_sorts_again_only_when_the_scores_changed():
+    import torch
+    from lab.sampler import Sampler, SamplerContinuation
+
+    calls = []
+
+    class Counting(Sampler):
+        def _distribution(self, logits, *a, **k):
+            calls.append(logits.clone())
+            return super()._distribution(logits, *a, **k)
+
+    logits = torch.randn(server.model.V, generator=torch.Generator().manual_seed(3))
+    s = Counting(server.tok)
+    s.cfg.update(mode="sample", temperature=0.7, top_k=40, top_p=0.9)
+    cont = SamplerContinuation(s, logits, [1, 2, 3], {})
+    while not cont.done:
+        cont.step_stage()
+    assert len(calls) <= 5  # the start, temperature, top-k, top-p
+    assert all(not torch.equal(a, b) for a, b in zip(calls, calls[1:]))
+    # Every recorded stage still shows the list that belongs to its own scores.
+    plain = Sampler(server.tok)
+    for st in cont.stages:
+        assert st["top"] and abs(st["mass"] - 1) < 1e-3
+    assert cont.stages[-1]["top"] == plain._distribution(cont.l)[0]["top"]
+    # Lists are copies: changing one stage leaves the others alone.
+    cont.trace[0]["after"]["top"].clear()
+    assert cont.stages[0]["top"]
