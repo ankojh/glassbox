@@ -1,14 +1,23 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLab } from "../store";
+import { useUi } from "../shell/store";
 import { useLessons } from "./store";
 import type { ChallengeStatus, ChallengeInputSpec, LessonOperation } from "./api";
 
+/**
+ * Keep the lesson numbers current while something on screen shows them: a lesson, the
+ * Learn and Guided tour tabs, or command search. Computing them runs the model, so doing
+ * it after every token elsewhere would slow generation down. Opening one of these fetches afresh.
+ */
 export function useLessonsSync() {
   const rev = useLab((s) => s.state?.revision);
   const modelRevision = useLab((s) => s.modelRevision);
+  const onLessonPage = useLab((s) => s.lesson !== null || s.tab === "learn" || s.tab === "tour");
+  const searching = useUi((s) => s.paletteOpen);
+  const shown = onLessonPage || searching;
   useEffect(() => {
-    void useLessons.getState().fetch();
-  }, [rev, modelRevision]);
+    if (shown) void useLessons.getState().fetch();
+  }, [shown, rev, modelRevision]);
 }
 
 function fmtVal(v: any): string {
