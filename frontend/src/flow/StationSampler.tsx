@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useLab } from "../store";
 import { Info } from "../components/Info";
 import { Seg, Skeleton, Slider } from "../components/ui";
@@ -10,9 +10,13 @@ import {
   SamplerPreview,
   summarizeShift,
 } from "./samplerPreview";
+import { StepIntro, StepMaths } from "./journey/Tutorials";
+import { numberOf, stepById } from "./journey/steps";
 
 
 type Station7Props = {
+  /** Changes when something else on the page asks for the settings to be opened. */
+  openSignal?: number;
   flow: FlowData;
   preview: SamplerPreview;
   beforePreview: SamplerPreview | null;
@@ -26,10 +30,10 @@ type Station7Props = {
   rerunning: boolean;
   busy: boolean;
   stationRef?: React.Ref<HTMLElement>;
-  onInteract?: () => void;
 };
 
 export function StationSampler({
+  openSignal,
   flow,
   preview,
   beforePreview,
@@ -43,10 +47,10 @@ export function StationSampler({
   rerunning,
   busy,
   stationRef,
-  onInteract,
 }: Station7Props) {
-  const { setTab, state } = useLab();
+  const { setTab, state, flowDetailed } = useLab();
   const [openEdit, setOpenEdit] = useState(false);
+  useEffect(() => { if (openSignal) setOpenEdit(true); }, [openSignal]);
   const isMirostat = state?.sampler?.mode === "mirostat";
   const topRows = preview.rows.slice(0, 6);
   const chosen = preview.chosen;
@@ -89,11 +93,11 @@ export function StationSampler({
       : `temperature ${localCfg.temperature.toFixed(2).replace(/\.?0+$/, "") || "0"} · top-k ${localCfg.top_k === 0 ? "off" : localCfg.top_k} · top-p ${localCfg.top_p.toFixed(2)}`;
 
   return (
-    <section ref={stationRef} className={stCls} data-station="7">
-      <span className="flow-num">7</span>
+    <section ref={stationRef} className={stCls} data-station="7" id="flow-step-dice">
+      <span className="flow-num">{numberOf("dice")}</span>
       <div className="card">
         <div className="card-head">
-          <h3>Rolling the dice</h3>
+          <h3>{stepById.dice.title}</h3>
           <span className="flow-term">
             Sampling
             <Info term="sample_mode" />
@@ -113,7 +117,6 @@ export function StationSampler({
                 className="btn sm ghost"
                 disabled={busy}
                 onClick={() => {
-                  onInteract?.();
                   setOpenEdit((v) => !v);
                 }}
               >
@@ -123,9 +126,7 @@ export function StationSampler({
           </div>
         </div>
 
-        <p className="flow-analogy">
-          <i>A weighted dice: likely words get bigger faces. Temperature decides how lopsided it is.</i>
-        </p>
+        <StepIntro id="dice" />
 
         {isFirstStale && (
           <div className="flow-rerun">
@@ -276,7 +277,6 @@ export function StationSampler({
                   ]}
                   onChange={(mode) => {
                     if (busy) return;
-                    onInteract?.();
                     onDraftChange({ mode });
                     onCommitCfg({ mode });
                   }}
@@ -294,7 +294,6 @@ export function StationSampler({
                 step={0.05}
                 format={(v) => v.toFixed(2).replace(/\.?0+$/, "") || "0"}
                 onChange={(v) => {
-                  onInteract?.();
                   onDraftChange({ temperature: v });
                 }}
                 onCommit={(v) => onCommitCfg({ temperature: v })}
@@ -309,7 +308,6 @@ export function StationSampler({
                 step={1}
                 format={(v) => (Math.round(v) === 0 ? "off" : String(Math.round(v)))}
                 onChange={(v) => {
-                  onInteract?.();
                   onDraftChange({ top_k: Math.round(v) });
                 }}
                 onCommit={(v) => onCommitCfg({ top_k: Math.round(v) })}
@@ -324,7 +322,6 @@ export function StationSampler({
                 step={0.01}
                 format={(v) => v.toFixed(2)}
                 onChange={(v) => {
-                  onInteract?.();
                   onDraftChange({ top_p: v });
                 }}
                 onCommit={(v) => onCommitCfg({ top_p: v })}
@@ -339,7 +336,6 @@ export function StationSampler({
                 step={0.01}
                 format={(v) => (v === 0 ? "0" : v.toFixed(2))}
                 onChange={(v) => {
-                  onInteract?.();
                   onDraftChange({ min_p: v });
                 }}
                 onCommit={(v) => onCommitCfg({ min_p: v })}
@@ -347,6 +343,7 @@ export function StationSampler({
             </div>
           </div>
         )}
+        <StepMaths step={stepById.dice} open={flowDetailed} />
       </div>
     </section>
   );
@@ -383,7 +380,7 @@ export function StationResult({
   onStop,
   stationRef,
 }: Station8Props) {
-  const { state, setTab } = useLab();
+  const { state, setTab, flowDetailed } = useLab();
 
   const tail = flow.tokens.slice(-12);
   const tailText = tail.map((t) => t.text).join("");
@@ -408,11 +405,11 @@ export function StationResult({
   const openCache = () => setTab("cache");
 
   return (
-    <section ref={stationRef} className={stCls} data-station="8">
-      <span className="flow-num">8</span>
+    <section ref={stationRef} className={stCls} data-station="8" id="flow-step-append">
+      <span className="flow-num">{numberOf("append")}</span>
       <div className="card">
         <div className="card-head">
-          <h3>The new word</h3>
+          <h3>{stepById.append.title}</h3>
           <span className="flow-term">
             Output token + memory
             <Info term="kv_cache" />
@@ -429,6 +426,8 @@ export function StationResult({
             <span className="faint">Your change hasn&apos;t been run yet. These results are from before it.</span>
           </div>
         )}
+
+        <StepIntro id="append" />
 
         <p className="flow-result-text">
           {prefix}
@@ -495,11 +494,6 @@ export function StationResult({
           </div>
         </div>
 
-        <p className="flow-analogy">
-          <i>Because the earlier tokens are remembered, the next step only has to read one new token.</i>{" "}
-          <Info term="autoregressive" />
-        </p>
-
         <div className="row">
           <button type="button" className="btn primary" disabled={generating || playing || controlsDisabled} onClick={onNext}>
             Add the word
@@ -519,6 +513,7 @@ export function StationResult({
               : "Highlighted token is a preview — press Add the word to keep it."}
           </span>
         </div>
+        <StepMaths step={stepById.append} open={flowDetailed} />
       </div>
     </section>
   );

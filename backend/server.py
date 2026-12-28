@@ -7798,6 +7798,31 @@ def flow():
     return ctl.read_route(lambda has_live_control: A.flow(read_only=has_live_control))
 
 
+def _flow_detail(fn):
+    """Read-only Flow detail route: same state-model guard as /api/flow, bad indices are a 400."""
+    if isinstance(current_runtime().model, STATEMOD.StateModel):
+        raise STATEMOD.StateError(
+            "unsupported_action", "token-flow details are unavailable for selective state-space / hybrid models",
+            status=409, details={"reason": "state_model_use_state_workbench"},
+        )
+    try:
+        return ctl.read_route(lambda _live: fn())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/flow/inside")
+def flow_inside(slot: int | None = None, head: int | None = None):
+    """One layer opened up for the Flow page: norm, q/k/v, position, scores, heads, MLP and both additions."""
+    return _flow_detail(lambda: A.flow_inside(slot, head))
+
+
+@app.get("/api/flow/token")
+def flow_token(i: int):
+    """One context token: bytes, embedding row and nearest rows in the embedding table."""
+    return _flow_detail(lambda: A.flow_token(i))
+
+
 @app.get("/api/norms")
 def norms():
     return locked(A.norms)

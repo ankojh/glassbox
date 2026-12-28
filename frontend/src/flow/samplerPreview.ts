@@ -1,5 +1,6 @@
 import type { Enc } from "../api";
 import type { Intervention } from "../store";
+import { tokenCaption } from "./narratorScript";
 
 export type FlowToken = {
   i: number;
@@ -21,6 +22,8 @@ export type FlowLayer = {
   layer: number;
   guess: FlowGuess;
   top: FlowGuess[];
+  /** Chance of the eventual favourite if the model had to answer after this layer. */
+  final_p: number;
   attn_norm: number | null;
   mlp_norm: number | null;
   attends: { i: number; text: string; w: number }[];
@@ -36,6 +39,9 @@ export type FlowTopRow = {
 export type FlowData = {
   empty?: boolean;
   pos: number;
+  /** The end-of-turn token as a candidate for the next token. */
+  end: { id: number; text: string; p: number; logit: number; rank: number } | null;
+  final: { before: number; after: number; winner: { id: number; text: string } };
   compose: { mode: "chat" | "raw"; rendered: string; template_used: boolean };
   tokens: FlowToken[];
   embeddings: { strips: Enc; norms: number[] };
@@ -560,4 +566,114 @@ export function summarizeShift(
     return `“${newTop.text}” is still the favourite (${dir} points).`;
   }
   return "Top chances stayed nearly the same.";
+}
+
+/** Sampler stages that changed something, plus the starting chances. */
+export function visibleSamplerStages(preview: SamplerPreview) {
+  return preview.stages.filter((stage, i, stages) => {
+    if (i === 0) return true;
+    const previous = stages[i - 1];
+    return (
+      stage.alive !== previous.alive ||
+      stage.top.some(
+        (row, j) =>
+          row.id !== previous.top[j]?.id || Math.abs(row.p - (previous.top[j]?.p ?? 0)) > 0.00001,
+      )
+    );
+  });
+}
+
+export function stageCaption(stage: SamplerStage | undefined, cfg: LocalSamplerCfg) {
+  if (!stage) return "The remaining words are ready for the random pick.";
+  const { stage: name, alive } = stage;
+  const count = alive.toLocaleString();
+  if (name === "raw")
+    return `All ${count} tokens are still in play (top 12 shown). These are the starting chances.`;
+  if (name === "bias") {
+    const banned = stage.removedText?.map((text) => `“${tokenCaption(text)}”`).join(", ");
+    return `${banned ? `Ban ${banned}; remove the banned words at this point in the sampler order.` : "Apply the token bans and score adjustments."} ${count} tokens remain in play.`;
+  }
+  if (name === "temperature" && cfg.temperature === 1)
+    return "Temperature is 1, so it does not change these chances.";
+  if (name === "top_k" && cfg.top_k === 0) return "Top-k is off; it removes no words.";
+  if (name === "temperature")
+    return `Temperature ${cfg.temperature} makes the chances ${cfg.temperature > 1 ? "more even" : "sharper"}. All ${count} tokens are still in play (top 12 shown).`;
+  const title =
+    name === "top_k"
+      ? `Keep the ${cfg.top_k} words with the highest scores`
+      : name === "top_p"
+        ? `Keep the most likely words until their chances add up to ${Math.round(cfg.top_p * 100)}%`
+        : name === "min_p"
+          ? `Keep words with at least ${Math.round(cfg.min_p * 100)}% of the favourite’s chance`
+          : `Apply ${name.replaceAll("_", " ")}`;
+  return `${title}. ${count} words remain; their chances now add up to 100%.`;
+}
+
+/** Keep the exact chosen interval visible even when it falls beyond the shown leaders. */
+export function pickSlices(flow: FlowData, preview: SamplerPreview) {
+  type Slice = { id?: number; text: string; p: number; chosen: boolean; start: number };
+  const chosen = !preview.approximate ? preview.chosen : null;
+  const draw = flow.sampler?.draw;
+  let lo: number | undefined, hi: number | undefined;
+  if (
+    chosen &&
+    flow.sampler?.chosen?.id === chosen.id &&
+    Number.isFinite(draw?.lo) &&
+    Number.isFinite(draw?.hi)
+  ) {
+    // topk() and the draw's sort() need not order equal probabilities alike.
+    // The recorded interval, including for a displayed leader, is authoritative.
+    lo = draw.lo;
+    hi = draw.hi;
+  } else if (chosen) {
+    const final = preview.stages.at(-1);
+    const rank = final?.top.findIndex((row) => row.id === chosen.id) ?? -1;
+    if (final?.complete && rank >= 0) {
+      lo = final.top.slice(0, rank).reduce((sum, row) => sum + row.p, 0);
+      hi = lo + chosen.p;
+    }
+  }
+  let rows = [...preview.rows];
+  if (chosen && lo !== undefined && rows.some((row) => row.id === chosen.id)) {
+    const tied = rows.filter((row) => row.p === chosen.p);
+    const otherTies = tied.filter((row) => row.id !== chosen.id);
+    const higher = rows.filter((row) => row.p > chosen.p);
+    const lower = rows.filter((row) => row.p < chosen.p);
+    const groupStart = higher.reduce((sum, row) => sum + row.p, 0);
+    const slot = Math.max(
+      0,
+      Math.min(otherTies.length, Math.round((lo - groupStart) / Math.max(chosen.p, 1e-30))),
+    );
+    otherTies.splice(slot, 0, chosen);
+    rows = [...higher, ...otherTies, ...lower];
+  }
+  const slices: Slice[] = [];
+  let cursor = 0,
+    inserted = false;
+  const insertChosen = () => {
+    if (!chosen || lo === undefined || hi === undefined || inserted) return;
+    if (cursor < lo) slices.push({ text: "other", p: lo - cursor, chosen: false, start: cursor });
+    slices.push({ id: chosen.id, text: chosen.text, p: hi - lo, chosen: true, start: lo });
+    cursor = hi;
+    inserted = true;
+  };
+  for (const row of rows) {
+    if (row.id === chosen?.id && lo !== undefined) {
+      insertChosen();
+      continue;
+    }
+    if (!inserted && lo !== undefined && cursor + row.p > lo + 1e-7) insertChosen();
+    slices.push({ ...row, chosen: row.id === chosen?.id, start: cursor });
+    cursor += row.p;
+  }
+  insertChosen();
+  if (cursor < 1 - 1e-9)
+    slices.push({ text: "other", p: 1 - cursor, chosen: false, start: cursor });
+  return slices;
+}
+
+/** Keep tiny but real chances readable without inflating their probability slices. */
+export function chance(probability: number) {
+  if (probability > 0 && probability < 1e-6) return "less than 0.0001%";
+  return `${new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 }).format(probability * 100)}%`;
 }

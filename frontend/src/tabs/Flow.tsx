@@ -17,8 +17,11 @@ import {
   SamplerPreview,
   summarizeShift,
 } from "../flow/samplerPreview";
-import { Walkthrough, walkthroughCaption } from "../flow/Walkthrough";
-import { useWalkthrough, STEP_NAMES } from "../flow/useWalkthrough";
+import { JourneyProvider, parseTurns, useJourneyData } from "../flow/journey/data";
+import { PARTS, Step, numberOf, stepById } from "../flow/journey/steps";
+import { PartHead, StepIntro, StepMaths, StepStation, TutorialPicker, TutorialPlayer, useTutorial } from "../flow/journey/Tutorials";
+import { TurnsVisual } from "../flow/journey/visuals";
+import "../flow/journey/journey.css";
 import { StationLayers } from "../flow/StationLayers";
 import { StationResult, StationSampler } from "../flow/StationSampler";
 import { StateWorkbench } from "../state/StateWorkbench";
@@ -97,7 +100,6 @@ export function Flow() {
   // Inline "Change" drawers
   const [openEdit, setOpenEdit] = useState<Record<number, boolean>>({});
   const toggleEdit = (k: number) => {
-    closeGuide();
     setOpenEdit((prev) => ({ ...prev, [k]: !prev[k] }));
   };
 
@@ -137,8 +139,8 @@ export function Flow() {
   const [playing, setPlaying] = useState(false);
   const playRunRef = useRef<{ id: number; abort: AbortController } | null>(null);
   const playSeqRef = useRef(0);
-  const walk = useWalkthrough();
-  const guideOpen = walk.step > 0;
+  const tutorial = useTutorial();
+  const [samplerOpenSignal, setSamplerOpenSignal] = useState(0);
   const stationRefs = useRef<Record<number, HTMLElement | null>>({});
   // Edit lock to prevent overlapping intervention/context writes
   const editBusyRef = useRef(false);
@@ -153,8 +155,6 @@ export function Flow() {
     return samplerPendingRef.current === 0 && !generationBlocked &&
       isSamplerInitialized(live.state?.sampler) && matchesServerCfg(localSampler, live.flowState.flowSamplerCfg ?? undefined);
   };
-
-  const closeGuide = walk.cancel;
 
   const withEditLock = useCallback(async (fn: () => Promise<void>) => {
     if (editBusyRef.current) return;
@@ -264,7 +264,6 @@ export function Flow() {
       return;
     }
     if (rev !== fs.knownRev) {
-      closeGuide();
       const hadPendingStale = fs.staleFrom !== null;
       if (!hadPendingStale) {
         setFlowState({ before: null, staleFrom: 2 });
@@ -279,9 +278,9 @@ export function Flow() {
         }
       });
     }
-  }, [rev, generating, fetchFlow, setFlowState, closeGuide, info]);
+  }, [rev, generating, fetchFlow, setFlowState, info]);
 
-  // Cancel Keep going & Step-by-step guide cleanly on unmount / tab switch
+  // Cancel Keep going cleanly on unmount / tab switch
   useEffect(() => {
     return () => {
       const run = playRunRef.current;
@@ -294,7 +293,6 @@ export function Flow() {
 
   const markEdited = useCallback(
     (station: number, change: Omit<FlowChange, "id">) => {
-      closeGuide();
       const id = `ch-${nextChangeSeq++}`;
       setFlowState((prev) => ({
         changes: {
@@ -306,12 +304,11 @@ export function Flow() {
         editCounter: prev.editCounter + 1,
       }));
     },
-    [setFlowState, closeGuide],
+    [setFlowState],
   );
 
   const handleUndo = useCallback(
     (station: number, changeId: string) => {
-      closeGuide();
       return withEditLock(async () => {
         const list = useLab.getState().flowState.changes[station] ?? [];
         const ch = list.find((c) => c.id === changeId);
@@ -332,7 +329,7 @@ export function Flow() {
         });
       });
     },
-    [withEditLock, setFlowState, closeGuide],
+    [withEditLock, setFlowState],
   );
 
   // Preview uses the interventions & sampler config frozen at fetch time, NOT live edits
@@ -350,14 +347,20 @@ export function Flow() {
   const dModel = info?.arch?.d_model ?? 576;
   const vocabSize = info?.arch?.vocab ?? 49152;
 
-  const startGuide = () => {
-    if (!canGenerate() || !flow || flow.empty || !preview || preview.approximate) return;
-    walk.start(flow, preview);
+  const journey = useJourneyData(flow, preview, localSampler, staleFrom !== null);
+
+  /** Leave the tutorial and open the controls that go with one of its steps. */
+  const showControls = (step: Step) => {
+    const at = step.station ?? ({ map: 5, heads: 5, filter: 7 } as Record<string, number>)[step.id];
+    tutorial.close();
+    if (at === 7) setSamplerOpenSignal((n) => n + 1);
+    else if (at !== 2 && at !== 5) setOpenEdit((p) => ({ ...p, [at]: true }));
+    window.setTimeout(() => {
+      stationRefs.current[at]?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
+    }, 0);
   };
 
-
   const handleRerun = async () => {
-    closeGuide();
     const cur = useLab.getState().flowState;
     if (!cur.flow || cur.flow.empty) return;
     const prevFlow = cur.flow;
@@ -377,14 +380,12 @@ export function Flow() {
 
   const handleNextToken = async () => {
     if (generating || playRunRef.current || editBusyRef.current || !canGenerate()) return;
-    closeGuide();
     setFlowState({ before: null, staleFrom: null });
     await runMuted(() => generate(1, false));
     await fetchFlow({ keepChanges: true });
   };
 
   const handleStop = () => {
-    closeGuide();
     const run = playRunRef.current;
     playRunRef.current = null;
     if (run) run.abort.abort();
@@ -394,7 +395,6 @@ export function Flow() {
 
   const handlePlay = async () => {
     if (generating || playRunRef.current || editBusyRef.current || !canGenerate()) return;
-    closeGuide();
     const myId = ++playSeqRef.current;
     const ac = new AbortController();
     playRunRef.current = { id: myId, abort: ac };
@@ -454,7 +454,6 @@ export function Flow() {
 
   // Station 1 actions
   const applyPrompt = () => {
-    closeGuide();
     return withEditLock(async () => {
       const curState = useLab.getState().state;
       if (!curState) return;
@@ -477,7 +476,6 @@ export function Flow() {
   // Station 2 action
   const toggleChatTemplate = (useChat: boolean) => {
     if (busy) return;
-    closeGuide();
     withEditLock(async () => {
       const curState = useLab.getState().state;
       if (!curState) return;
@@ -529,7 +527,6 @@ export function Flow() {
   }, [displayTokens, selTokUid]);
 
   const hideToken = (uid: number, idx: number, currentlyHidden: boolean, tokText: string) => {
-    closeGuide();
     return withEditLock(async () => {
       const op = uid !== undefined ? { op: "hide_uid", uid, hidden: !currentlyHidden } : { op: "hide", indices: [idx], hidden: !currentlyHidden };
       await runMuted(() => useLab.getState().act("/context", op));
@@ -545,7 +542,6 @@ export function Flow() {
   };
 
   const replaceToken = (uid: number, idx: number, oldId: number, newId: number, oldText: string) => {
-    closeGuide();
     return withEditLock(async () => {
       const prevTokens = useLab.getState().state?.tokens ?? [];
       const curIdx = prevTokens.findIndex((t) => t.uid === uid);
@@ -566,7 +562,6 @@ export function Flow() {
   };
 
   const deleteToken = (uid: number, idx: number, oldId: number, oldText: string) => {
-    closeGuide();
     return withEditLock(async () => {
       const prevTokens = useLab.getState().state?.tokens ?? [];
       const curIdx = prevTokens.findIndex((t) => t.uid === uid);
@@ -599,7 +594,6 @@ export function Flow() {
   }, [flow, theme]);
 
   const addEmbNoise = () => {
-    closeGuide();
     return withEditLock(async () => {
       const std = noiseStd;
       const res = await runMuted(() =>
@@ -621,7 +615,6 @@ export function Flow() {
   };
 
   const addEmbBlend = () => {
-    closeGuide();
     return withEditLock(async () => {
       if (!flow || flow.empty || mixTok === null) return;
       const targetIdx = selEmbIdx !== null && selEmbIdx < flow.tokens.length ? selEmbIdx : flow.pos;
@@ -652,7 +645,6 @@ export function Flow() {
 
   // Station 6 actions (Ban / Boost +5 / Pick)
   const addLogitBias = (id: number, text: string, ban: boolean) => {
-    closeGuide();
     return withEditLock(async () => {
       const res = await runMuted(() =>
         useLab.getState().act("/interventions", {
@@ -680,7 +672,6 @@ export function Flow() {
 
   const pickToken = (id: number) => {
     if (!canGenerate()) return;
-    closeGuide();
     return withEditLock(async () => {
       setFlowState({ before: null, staleFrom: null });
       await runMuted(() => useLab.getState().act("/pick", { id }));
@@ -690,7 +681,6 @@ export function Flow() {
 
   // Station 7 actions
   const handleSamplerDraft = (patch: Partial<LocalSamplerCfg>) => {
-    closeGuide();
     setLocalSampler((prev) => ({ ...prev, ...patch }));
   };
 
@@ -803,31 +793,6 @@ export function Flow() {
     return flow.top.find((r) => r.id === id) ?? station6Top[0] ?? null;
   }, [flow, selLogitId, station6Top]);
 
-  // Compute Narrator bar display state
-  const narratorDisplay = useMemo(() => {
-    if (walk.step && walk.snapshot) {
-      return {
-        stepLabel: `Step ${walk.index + 1} of ${walk.snapshot.sequence.length} · ${STEP_NAMES[walk.step-1]}`,
-        caption: walkthroughCaption(walk.snapshot, walk.step, localSampler, vocabSize, dModel),
-        progress: (walk.index + 1) / (walk.snapshot?.sequence.length ?? 12),
-      };
-    }
-    const diffSummary = station6Summary ?? station7Summary;
-    if (diffSummary) {
-      return {
-        stepLabel: "Rerun done",
-        caption: diffSummary,
-        progress: 1,
-      };
-    }
-    return {
-      stepLabel: "Ready",
-      caption: "Press “Step-by-step guide” to see the model work, one step at a time.",
-      progress: 0,
-    };
-  }, [walk.index, walk.snapshot, walk.step, localSampler, vocabSize, dModel, station6Summary, station7Summary]);
-
-
   if (info?.arch?.state?.enabled) {
     return (
       <div className="flow-col" data-testid="flow-state-disabled">
@@ -845,29 +810,29 @@ export function Flow() {
   const rootCls = [
     "flow-col",
     flowDetailed ? "detailed" : "",
+    tutorial.open ? "touring" : "",
   ]
     .filter(Boolean)
     .join(" ");
+  const stepStation = (id: string) => (
+    <StepStation id={id} detailed={flowDetailed} stale={staleFrom !== null && staleFrom <= stepById[id].stale} />
+  );
 
   return (
-    <div className={rootCls} data-walk-step={walk.step}>
-      <div className="flow-head">
-        <h1>How the next word is chosen</h1>
-        <p className="flow-lede">
-          Your text goes in at the top, one new word comes out at the bottom. Explore each step or change a setting to compare results.
-        </p>
-      </div>
+    <div className={rootCls}>
+      {!tutorial.open && (
+        <>
+          <div className="flow-head">
+            <h1>How the next word is chosen</h1>
+            <p className="flow-lede">
+              Follow your text through the model, from what you typed to the one new word it adds. Take a tutorial, or scroll through all {numberOf("loop")} steps and change things as you go.
+            </p>
+          </div>
+          <TutorialPicker t={tutorial} disabled={!journey} />
+        </>
+      )}
 
       <div className="row flow-controls">
-        <button
-          id="step-guide"
-          type="button"
-          className="btn primary flow-play-btn"
-          disabled={generating || playing || editBusy || generationBlocked || staleFrom !== null || !flow || !!flow.empty}
-          onClick={startGuide}
-        >
-          Step-by-step guide
-        </button>
         {(samplerPending > 0 || !matchesServerCfg(localSampler, flowSamplerCfg ?? undefined)) && <span role="status" className="faint">Waiting for the confirmed sampler result…</span>}
         <Seg
           value={flowDetailed ? 1 : 0}
@@ -910,21 +875,17 @@ export function Flow() {
           {samplerFailure.phase === "save" ? "Retry saving sampler settings" : "Retry saved sampler result"}
         </button>
       </div>}
-      {state && flow && !flow.empty && preview && (
-        <Narrator
-          sticky
-          stepLabel={narratorDisplay.stepLabel}
-          caption={narratorDisplay.caption}
-          progress={narratorDisplay.progress}
-          action={guideOpen && <div className="row walk-controls">
-            <button className="btn sm" onClick={walk.back} disabled={walk.index <= 0}>Back</button>
-            <button className="btn sm" onClick={walk.next}>{walk.last ? "Finish" : "Next"}</button>
-            <button className="btn sm ghost" onClick={closeGuide}>Close</button>
-          </div>}
-        />
+      {staleFrom !== null && flow && !flow.empty && (
+        <div className="row jr-stalebar" role="status">
+          <span>Your change hasn’t been run yet, so everything after it is out of date.</span>
+          <button type="button" className="btn sm primary" disabled={rerunning} onClick={handleRerun}>
+            {rerunning ? "Rerunning…" : "Rerun now"}
+          </button>
+        </div>
       )}
-
-      {walk.snapshot && <Walkthrough key={walk.step} snapshot={walk.snapshot} step={walk.step} cfg={localSampler} />}
+      {(station6Summary ?? station7Summary) && (
+        <Narrator stepLabel="Rerun done" caption={station6Summary ?? station7Summary} progress={1} />
+      )}
 
       <ErrorBox error={error} />
 
@@ -936,18 +897,48 @@ export function Flow() {
         </Empty>
       )}
 
-      {state && flow && !flow.empty && preview && (
+      {state && journey && tutorial.open && (
+        <JourneyProvider value={journey}>
+          <TutorialPlayer
+            t={{ ...tutorial, open: tutorial.open }}
+            detailed={flowDetailed}
+            onTry={showControls}
+            actions={(step) => (step.id === "append" || step.id === "loop") && (
+              <>
+                <button type="button" className="btn primary" disabled={generating || playing || editBusy || generationBlocked} onClick={handleNextToken}>
+                  Add the word
+                </button>
+                {step.id === "loop" && (playing
+                  ? <button type="button" className="btn" onClick={handleStop}>Stop</button>
+                  : <button type="button" className="btn" disabled={generating || editBusy || generationBlocked} onClick={handlePlay}>Keep going ▶</button>)}
+              </>
+            )}
+          />
+        </JourneyProvider>
+      )}
+
+      {state && flow && !flow.empty && preview && journey && !tutorial.open && (
+        <JourneyProvider value={journey}>
+        <nav className="jr-jump" aria-label="Jump to a part">
+          {PARTS.map((p, i) => (
+            <button key={i} type="button" className="btn sm" onClick={() => document.getElementById(`flow-part-${i + 1}`)?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior })}>
+              {i + 1} · {p.title}
+            </button>
+          ))}
+        </nav>
         <div className="flow-stations">
+          <PartHead n={0} />
           {/* Station 1: What you wrote */}
           <section
             ref={(el) => { stationRefs.current[1] = el; }}
             className={stationClass(1)}
             data-station="1"
+            id="flow-step-text"
           >
-            <span className="flow-num">1</span>
+            <span className="flow-num">{numberOf("text")}</span>
             <div className="card">
               <div className="card-head">
-                <h3>What you wrote</h3>
+                <h3>{stepById.text.title}</h3>
                 <span className="flow-term">
                   Prompt
                   <Info term="prompt" />
@@ -965,6 +956,7 @@ export function Flow() {
                   </button>
                 </div>
               </div>
+              <StepIntro id="text" />
 
               {!openEdit[1] ? (
                 state.compose.mode === "raw" ? (
@@ -1021,6 +1013,7 @@ export function Flow() {
                   </div>
                 </div>
               )}
+              <StepMaths step={stepById.text} open={flowDetailed} />
             </div>
           </section>
 
@@ -1029,11 +1022,12 @@ export function Flow() {
             ref={(el) => { stationRefs.current[2] = el; }}
             className={stationClass(2)}
             data-station="2"
+            id="flow-step-wrap"
           >
-            <span className="flow-num">2</span>
+            <span className="flow-num">{numberOf("wrap")}</span>
             <div className="card">
               <div className="card-head">
-                <h3>How it’s wrapped</h3>
+                <h3>{stepById.wrap.title}</h3>
                 <span className="flow-term">
                   Chat template
                   <Info term="chat_template" />
@@ -1060,30 +1054,32 @@ export function Flow() {
                 </p>
               ) : (
                 <>
-                  <p className="flow-analogy">
-                    <i>Like the envelope a letter comes in.</i>{" "}
-                    <span className="faint label-row">
-                      Special marker tokens are dimmed below. <Info term="special_tokens" />
-                    </span>
-                  </p>
-                  <div className="flow-rendered">
-                    {renderTemplateText(isStale(2) ? flow.compose.rendered : state.text)}
-                  </div>
+                  <StepIntro id="wrap" />
+                  {!isStale(2) && <TurnsVisual turns={parseTurns(state.tokens)} />}
+                  <details open={isStale(2)}>
+                    <summary className="faint">See it as one text, exactly as the model gets it</summary>
+                    <div className="flow-rendered">
+                      {renderTemplateText(isStale(2) ? flow.compose.rendered : state.text)}
+                    </div>
+                  </details>
                 </>
               )}
+              <StepMaths step={stepById.wrap} open={flowDetailed} />
             </div>
           </section>
+          {stepStation("openturn")}
 
           {/* Station 3: Cut into pieces */}
           <section
             ref={(el) => { stationRefs.current[3] = el; }}
             className={stationClass(3)}
             data-station="3"
+            id="flow-step-split"
           >
-            <span className="flow-num">3</span>
+            <span className="flow-num">{numberOf("split")}</span>
             <div className="card">
               <div className="card-head">
-                <h3>Cut into pieces</h3>
+                <h3>{stepById.split.title}</h3>
                 <span className="flow-term">
                   Tokens
                   <Info term="token" />
@@ -1106,9 +1102,7 @@ export function Flow() {
                   )}
                 </div>
               </div>
-              <p className="flow-analogy">
-                <i>Like cutting a sentence into Lego bricks. The model only ever sees the bricks.</i>
-              </p>
+              <StepIntro id="split" />
 
               {isFirstStale(3) && (
                 <div className="flow-rerun">
@@ -1137,7 +1131,6 @@ export function Flow() {
                       className={cls}
                       title={`#${t.i} · id ${t.id}${t.hidden ? " · hidden" : ""}`}
                       onClick={() => {
-                        closeGuide();
                         setSelTokUid(keyUid);
                         setOpenEdit((p) => ({ ...p, 3: true }));
                         setReplacingTok(false);
@@ -1212,19 +1205,23 @@ export function Flow() {
                   )}
                 </div>
               )}
+              <StepMaths step={stepById.split} open={flowDetailed} />
             </div>
           </section>
+          {stepStation("ids")}
+          <PartHead n={1} />
 
           {/* Station 4: Turned into numbers */}
           <section
             ref={(el) => { stationRefs.current[4] = el; }}
             className={stationClass(4)}
             data-station="4"
+            id="flow-step-lookup"
           >
-            <span className="flow-num">4</span>
+            <span className="flow-num">{numberOf("lookup")}</span>
             <div className="card">
               <div className="card-head">
-                <h3>Turned into numbers</h3>
+                <h3>{stepById.lookup.title}</h3>
                 <span className="flow-term">
                   Embeddings
                   <Info term="embedding" />
@@ -1244,9 +1241,7 @@ export function Flow() {
                   )}
                 </div>
               </div>
-              <p className="flow-analogy">
-                <i>Each brick gets an address on a map of meaning: {dModel} numbers.</i>
-              </p>
+              <StepIntro id="lookup" />
 
               {isFirstStale(4) && (
                 <div className="flow-rerun">
@@ -1279,7 +1274,6 @@ export function Flow() {
                           data-token-index={ti}
                           className={`flow-vec-row${isSelected ? " sel" : ""}`}
                           onClick={() => {
-                            closeGuide();
                             setSelEmbIdx(ti);
                           }}
                           title={`#${ti} ${vis(tok.text)} · size ${fmt(flow.embeddings.norms[ti], 2)}`}
@@ -1361,8 +1355,25 @@ export function Flow() {
                   </div>
                 </div>
               )}
+              <StepMaths step={stepById.lookup} open={flowDetailed} />
             </div>
           </section>
+          {stepStation("neighbours")}
+          {stepStation("stream")}
+          <PartHead n={2} />
+          {stepStation("map")}
+          {stepStation("norm")}
+          {stepStation("qkv")}
+          {stepStation("position")}
+          {stepStation("scores")}
+          {stepStation("shares")}
+          {stepStation("blend")}
+          {stepStation("heads")}
+          {stepStation("addattn")}
+          {stepStation("mlp")}
+          {stepStation("neurons")}
+          {stepStation("addmlp")}
+          <PartHead n={3} />
 
           {/* Station 5: Thinking, layer by layer */}
           <StationLayers
@@ -1378,19 +1389,22 @@ export function Flow() {
             runMuted={runMuted}
             withEditLock={withEditLock}
             stationRef={(el) => { stationRefs.current[5] = el; }}
-            onInteract={closeGuide}
           />
 
+          {stepStation("confidence")}
+          <PartHead n={4} />
+          {stepStation("match")}
           {/* Station 6: Every word gets a score */}
           <section
             ref={(el) => { stationRefs.current[6] = el; }}
             className={stationClass(6)}
             data-station="6"
+            id="flow-step-probs"
           >
-            <span className="flow-num">6</span>
+            <span className="flow-num">{numberOf("probs")}</span>
             <div className="card">
               <div className="card-head">
-                <h3>Every word gets a score</h3>
+                <h3>{stepById.probs.title}</h3>
                 <span className="flow-term">
                   Logits → probabilities
                   <Info term="logits" />
@@ -1417,10 +1431,7 @@ export function Flow() {
                   )}
                 </div>
               </div>
-              <p className="flow-analogy">
-                <i>A vote over all {vocabSize.toLocaleString()} tokens it knows. These are the top {station6Top.length}.</i>{" "}
-                <Info term="softmax" />
-              </p>
+              <StepIntro id="probs" />
 
               {isFirstStale(6) && (
                 <div className="flow-rerun">
@@ -1450,7 +1461,6 @@ export function Flow() {
                             className="lbl-btn"
                             title={`#${r.id} · click to ban, boost, or pick`}
                             onClick={() => {
-                              closeGuide();
                               setSelLogitId(r.id);
                               setOpenEdit((p) => ({ ...p, 6: true }));
                             }}
@@ -1530,11 +1540,14 @@ export function Flow() {
                   <span className="faint">Click any candidate token above to ban, boost, or force it immediately.</span>
                 </div>
               )}
+              <StepMaths step={stepById.probs} open={flowDetailed} />
             </div>
           </section>
+          {stepStation("filter")}
 
           {/* Station 7: Rolling the dice */}
           <StationSampler
+            openSignal={samplerOpenSignal}
             flow={flow}
             preview={preview}
             beforePreview={before?.preview ?? null}
@@ -1548,7 +1561,6 @@ export function Flow() {
             rerunning={rerunning}
             busy={busy}
             stationRef={(el) => { stationRefs.current[7] = el; }}
-            onInteract={closeGuide}
           />
 
           {/* Station 8: The new word */}
@@ -1567,7 +1579,10 @@ export function Flow() {
             onStop={handleStop}
             stationRef={(el) => { stationRefs.current[8] = el; }}
           />
+          {stepStation("memory")}
+          {stepStation("loop")}
         </div>
+        </JourneyProvider>
       )}
     </div>
   );

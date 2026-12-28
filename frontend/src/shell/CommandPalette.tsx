@@ -18,7 +18,7 @@ type Item = {
 };
 
 const TAB_ITEMS: { id: string; title: string; desc: string }[] = [
-  { id: "flow", title: "Flow", desc: "Manual v1 next-token walkthrough" },
+  { id: "flow", title: "Flow", desc: "Step by step from your text to the next word, with guided tutorials" },
   { id: "debug", title: "Debug", desc: "Step through one real operation at a time" },
   { id: "overview", title: "Overview", desc: "Architecture map, model stats and 3D skyline" },
   { id: "tokens", title: "Tokens", desc: "Tokenizer playground and BPE merges" },

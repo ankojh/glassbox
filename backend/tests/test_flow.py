@@ -115,7 +115,7 @@ def test_flow_response_shape(client):
     assert layers[0]["mlp_norm"] is None
     assert layers[0]["attends"] == []
     for layer in layers[1:]:
-        assert set(layer.keys()) == {"name", "layer", "guess", "top", "attn_norm", "mlp_norm", "attends"}
+        assert set(layer.keys()) == {"name", "layer", "guess", "top", "final_p", "attn_norm", "mlp_norm", "attends"}
         assert layer["name"] == f"L{layer['layer']}"
         assert isinstance(layer["attn_norm"], float)
         assert isinstance(layer["mlp_norm"], float)

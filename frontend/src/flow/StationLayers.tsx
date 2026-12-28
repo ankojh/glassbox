@@ -8,6 +8,8 @@ import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
 import { AttentionBeams } from "./AttentionBeams";
 import type { FlowData } from "./samplerPreview";
+import { StepIntro, StepMaths } from "./journey/Tutorials";
+import { numberOf, stepById } from "./journey/steps";
 
 
 type Props = {
@@ -23,7 +25,6 @@ type Props = {
   runMuted: <T>(fn: () => Promise<T>) => Promise<T>;
   withEditLock: (fn: () => Promise<void>) => Promise<void>;
   stationRef?: React.Ref<HTMLElement>;
-  onInteract?: () => void;
 };
 
 export function StationLayers({
@@ -39,9 +40,8 @@ export function StationLayers({
   runMuted,
   withEditLock,
   stationRef,
-  onInteract,
 }: Props) {
-  const { state, info, flowState, setFlowState } = useLab();
+  const { state, info, flowState, setFlowState, flowDetailed } = useLab();
   const [steerOpen, setSteerOpen] = useState(false);
   const [changeOpen, setChangeOpen] = useState(false);
   const [vecName, setVecName] = useState("");
@@ -83,7 +83,6 @@ export function StationLayers({
   };
 
   const unskipLayer = (layerNum: number) => {
-    onInteract?.();
     return withEditLock(async () => {
       const liveCur: number[] = useLab.getState().state?.knobs?.layer_order ?? fullOrder;
       if (liveCur.includes(layerNum)) return;
@@ -103,7 +102,6 @@ export function StationLayers({
   };
 
   const toggleSkipLayer = () => {
-    onInteract?.();
     return withEditLock(async () => {
       if (!cell || cell.layer < 0) return;
       const layerNum = cell.layer;
@@ -141,7 +139,6 @@ export function StationLayers({
   };
 
   const toggleComponent = (comp: "attn" | "mlp") => {
-    onInteract?.();
     return withEditLock(async () => {
       if (!cell || cell.layer < 0) return;
       const layerNum = cell.layer;
@@ -181,7 +178,6 @@ export function StationLayers({
   };
 
   const buildHappyPreset = () => {
-    onInteract?.();
     return withEditLock(async () => {
       if (!cell || cell.layer < 0) return;
       setBuildingHappy(true);
@@ -211,7 +207,6 @@ export function StationLayers({
   };
 
   const applySteer = () => {
-    onInteract?.();
     return withEditLock(async () => {
       if (!cell || cell.layer < 0 || !chosenVec) return;
       const layerNum = cell.layer;
@@ -255,12 +250,13 @@ export function StationLayers({
       ref={stationRef}
       className={stCls}
       data-station="5"
+      id="flow-step-repeat"
       style={{ "--layer-count": flow.layers.length } as React.CSSProperties}
     >
-      <span className="flow-num">5</span>
+      <span className="flow-num">{numberOf("repeat")}</span>
       <div className="card">
         <div className="card-head">
-          <h3>Thinking, layer by layer</h3>
+          <h3>{stepById.repeat.title}</h3>
           <span className="flow-term">
             {nActiveLayers} transformer {nActiveLayers === 1 ? "layer" : "layers"}
             <Info term="layer" />
@@ -278,7 +274,6 @@ export function StationLayers({
                     className="link-btn"
                     disabled={busy}
                     onClick={() => {
-                      onInteract?.();
                       onUndo(ch.id);
                     }}
                   >
@@ -293,7 +288,6 @@ export function StationLayers({
                 className="btn sm ghost"
                 disabled={busy}
                 onClick={() => {
-                  onInteract?.();
                   setChangeOpen((v) => !v);
                 }}
               >
@@ -303,12 +297,7 @@ export function StationLayers({
           </div>
         </div>
 
-        <p className="flow-analogy">
-          <i>
-            Like {nActiveLayers} editors passing a draft along. Each cell is the best guess so far for the next word.
-          </i>{" "}
-          <Info term="logit_lens" />
-        </p>
+        <StepIntro id="repeat" />
 
         {isFirstStale && (
           <div className="flow-rerun">
@@ -335,7 +324,6 @@ export function StationLayers({
                     style={st}
                     title={`${label}: best guess ${vis(l.guess.text)} (${pct(l.guess.p, 0)})`}
                     onClick={() => {
-                      onInteract?.();
                       setFlowState({ selLayerNum: l.layer });
                     }}
                   >
@@ -438,7 +426,6 @@ export function StationLayers({
                         className={`btn sm${steerOpen || changeOpen ? " active-toggle" : ""}`}
                         disabled={busy}
                         onClick={() => {
-                          onInteract?.();
                           setSteerOpen((v) => !v);
                         }}
                       >
@@ -516,6 +503,7 @@ export function StationLayers({
             )}
           </>
         )}
+        <StepMaths step={stepById.repeat} open={flowDetailed} />
       </div>
     </section>
   );
