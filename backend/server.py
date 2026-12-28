@@ -10174,15 +10174,28 @@ def lessons_challenge(body: dict = Body(default={})):
 
 # ---------------------------------------------------------------- frontend
 DIST = Path(os.environ.get("LAB_DIST", str(ROOT / "frontend" / "dist")))
+
+
+def _dist_file(path: str) -> Path | None:
+    """The built frontend file for a URL path, or None.
+
+    ``path`` comes from the URL and may be absolute, contain ".." or name a symlink,
+    so it is resolved first and refused unless it is still inside the build.
+    """
+    try:
+        root = DIST.resolve()
+        f = (root / path).resolve()
+        return f if path and f.is_relative_to(root) and f.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
 if DIST.exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
     @app.get("/{path:path}")
     def spa(path: str):
-        f = DIST / path
-        if path and f.is_file():
-            return FileResponse(f)
-        return FileResponse(DIST / "index.html")
+        return FileResponse(_dist_file(path) or DIST / "index.html")
 
 
 def _is_loopback_host(host: str) -> bool:
