@@ -32,6 +32,8 @@ import { useEscape } from "./shell/escape";
 import { CommandPalette } from "./shell/CommandPalette";
 import { LayoutDialog } from "./shell/LayoutDialog";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog";
+import { ResetWeightsDialog } from "./weights/ResetWeights";
+import { cancelWeightReset, useWeightReset } from "./weights/reset";
 
 const Embeddings = lazy(() => import("./tabs/Embeddings"));
 
@@ -244,13 +246,14 @@ export default function App() {
       const ui = useUi.getState();
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        if (!cancelWeightReset()) return;
         ui.setLayoutOpen(false);
         ui.setShortcutsOpen(false);
         ui.setPaletteOpen(true);
         return;
       }
       if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) {
-        const openDialog = ui.paletteOpen || ui.layoutOpen || ui.shortcutsOpen;
+        const openDialog = ui.paletteOpen || ui.layoutOpen || ui.shortcutsOpen || useWeightReset.getState().open;
         if (!openDialog) {
           e.preventDefault();
           ui.setShortcutsOpen(true);
@@ -504,6 +507,7 @@ export default function App() {
       <CommandPalette />
       <LayoutDialog />
       <ShortcutsDialog />
+      <ResetWeightsDialog />
     </div>
   );
 }

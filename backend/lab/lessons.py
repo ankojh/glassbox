@@ -1337,7 +1337,7 @@ class LessonsManager:
             for n in sorted(cur_mods - base_mods):
                 orig = originals.get(n)
                 if orig is not None and n in getattr(model, "W", {}):
-                    model.W[n] = orig.float().contiguous()
+                    model.W[n] = orig.to(dtype=torch.float32, copy=True, memory_format=torch.contiguous_format)
             for n, t in wsnap["values"].items():
                 if n in getattr(model, "W", {}):
                     model.W[n].copy_(t.to(dtype=model.W[n].dtype, device=model.W[n].device))

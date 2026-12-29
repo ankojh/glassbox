@@ -2184,8 +2184,9 @@ class Weights:
         g = torch.Generator().manual_seed(int(op.get("seed", 0)))
         touched = []
         if kind == "reset_all":
+            # Always a copy: a float32 original would otherwise be shared, and the next edit would write over it.
             for n in list(m.modified):
-                m.W[n] = m.original[n].float().contiguous()
+                m.W[n] = m.original[n].to(dtype=torch.float32, copy=True, memory_format=torch.contiguous_format)
             touched = list(m.modified)
             m.modified.clear()
             self.s.weights_changed()
@@ -2199,7 +2200,7 @@ class Weights:
             c1 = view.shape[1] if c1 is None else int(c1)
             region = view[r0:r1, c0:c1]
             if kind == "reset":
-                m.W[n] = m.original[n].float().contiguous()
+                m.W[n] = m.original[n].to(dtype=torch.float32, copy=True, memory_format=torch.contiguous_format)
                 m.modified.discard(n)
                 touched.append(n)
                 continue

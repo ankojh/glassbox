@@ -7,6 +7,7 @@ import { Heatmap } from "../components/Heatmap";
 import { Histogram, LineChart } from "../components/charts";
 import { big, fmt, pct } from "../lib/color";
 import { WeightsWorkbench } from "../weights/WeightsWorkbench";
+import { ResetWeightsButton } from "../weights/ResetWeights";
 
 const DESCRIBE: Record<string, string> = {
   embed_tokens: "One row per vocabulary token: the starting vector for that token. Also used (tied) to score output tokens.",
@@ -83,10 +84,10 @@ function EditPanel({ name, all }: { name: string; all: string[] }) {
       <div className="row">
         <button className="btn primary" onClick={apply}>Apply</button>
         <button className="btn" onClick={() => act("/weights/edit", { op: "reset", names: [name] })}>Reset this tensor</button>
-        <button className="btn danger" onClick={() => act("/weights/edit", { op: "reset_all" })}>Reset all weights</button>
+        <ResetWeightsButton />
       </div>
       <p className="faint">
-        Try noise <Info term="noise" />, pruning <Info term="pruning" />, quantization <Info term="quantization" />, or low-rank <Info term="low_rank" />. Original weights are always kept so any edit can be undone.
+        Try noise <Info term="noise" />, pruning <Info term="pruning" />, quantization <Info term="quantization" />, or low-rank <Info term="low_rank" />. Original weights are always kept, so you can put back this tensor or reset every change at once.
       </p>
     </Card>
   );

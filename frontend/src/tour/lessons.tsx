@@ -216,7 +216,7 @@ export const LESSONS: Lesson[] = [
       { text: "Clean model, greedy, and a question it can't know the answer to.", action: { label: "Prompt “Q: What is the name of the lab's mascot?”", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); } }, check: (c) => c.s.text.includes("mascot") && genTokens(c.s).length > 0 },
       { text: "Quantize every layer to 4 bits and generate. Each weight now takes one of only 16 values. The text bends but mostly holds.", tab: "weights", action: { label: "4-bit + generate", run: async () => { await act("/weights/edit", { op: "quantize", names: ["model.layers.*"], bits: 4 }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); remember({ q4: true }); } }, check: (c) => !!c.data.q4 },
       { text: "Now 3 bits (8 values). Quality falls off a cliff.", action: { label: "3-bit + generate", run: async () => { await act("/weights/edit", { op: "reset_all" }); await act("/weights/edit", { op: "quantize", names: ["model.layers.*"], bits: 3 }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); remember({ q3: true }); } }, check: (c) => !!c.data.q3 },
-      { text: "Restore the original weights.", action: { label: "Reset all weights", run: async () => { await act("/weights/edit", { op: "reset_all" }); remember({ restored: true }); } }, check: (c) => !!c.data.restored && c.s.modified_weights.length === 0 },
+      { text: "Restore the original weights.", action: { label: "Reset all weight changes", run: async () => { await act("/weights/edit", { op: "reset_all" }); remember({ restored: true }); } }, check: (c) => !!c.data.restored && c.s.modified_weights.length === 0 },
       {
         text: (c) => <>Teach it a fact: 10 steps of Adam on one Q&A pair, changing only the MLPs. Watch the loss drop to almost zero in the <b>Training</b> tab.{c.data.train && <Hint>Loss {fmt(c.data.train.losses[0], 2)} → {fmt(c.data.train.losses.at(-1), 3)} in {fmt(c.data.train.seconds, 0)} s.</Hint>}</>,
         tab: "training",
@@ -224,7 +224,7 @@ export const LESSONS: Lesson[] = [
         check: (c) => !!c.data.train && c.s.modified_weights.length > 0,
       },
       { text: "Ask again. It now answers with the fact you taught it. Then ask “Q: Who is Ziggy?” in raw mode: it generalises a little.", action: { label: "Ask again", run: async () => { await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); } }, check: (c) => c.s.text.includes("Ziggy") || c.s.text.includes("axolotl") },
-      { text: <>In <b>Did it forget anything?</b>, measure the loss on unrelated text. Reset the weights, measure again, and compare. Then leave the weights reset.</>, tab: "training" },
+      { text: <>In <b>Did it forget anything?</b>, measure the loss on unrelated text. Press <b>Reset all weight changes</b>, measure again, and compare. Then leave the weights reset.</>, tab: "training" },
     ],
     takeaway: "Weights are just numbers. Coarse rounding destroys them quickly, while a few gradient steps rewrite them precisely. That second process, at enormous scale, is all of training.",
   },

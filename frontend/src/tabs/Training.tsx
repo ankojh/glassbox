@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLab, useRun } from "../store";
+import { useRun } from "../store";
 import { Card, Check, ErrorBox, Explain, Field, Loading, Num, Seg, Slider, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
 import { LineChart, TokenHeat } from "../components/charts";
@@ -16,9 +16,10 @@ import { AdaptWorkbench } from "../adapt/AdaptWorkbench";
 import { EvaluationWorkbench } from "../eval/EvaluationWorkbench";
 import { PreferenceWorkbench } from "../preference/PreferenceWorkbench";
 import { DistillWorkbench } from "../distill/DistillWorkbench";
+import { ResetWeightsButton } from "../weights/ResetWeights";
+import { useWeightReset, useWeightsCleared } from "../weights/reset";
 
 export function Training() {
-  const { act } = useLab();
   const tr = useRun<any>();
   const ev = useRun<any>();
   const [text, setText] = useState("Q: What is the name of the lab's mascot?\nA: The lab's mascot is a purple axolotl named Ziggy.");
@@ -31,6 +32,16 @@ export function Training() {
   const [opt, setOpt] = useState<"adam" | "sgd">("adam");
   const [evalText, setEvalText] = useState("The capital of France is Paris. Water boils at 100 degrees Celsius.");
   const losses: number[] = tr.data?.losses ?? [];
+  // Results from before a reset describe weights the model no longer has.
+  const [trainedOff, setTrainedOff] = useState(false);
+  const [measuredOff, setMeasuredOff] = useState(false);
+  useWeightsCleared(() => { setTrainedOff(true); setMeasuredOff(true); });
+  const train = async () => {
+    setTrainedOff(false);
+    useWeightReset.setState({ training: true });
+    await tr.run("/train", { text, steps, lr, scope, layer, optimizer: opt, prompt: onlyAnswer ? prompt : null });
+    useWeightReset.setState({ training: false });
+  };
   return (
     <>
       <TabHead
@@ -85,16 +96,17 @@ export function Training() {
           <div className="row">
             <Seg value={opt} onChange={setOpt} label="Optimizer" info="optimizer" options={[{ v: "adam", l: "Adam" }, { v: "sgd", l: "plain SGD" }]} />
             <span className="faint"><Info term="adam" /> Adam · <Info term="sgd" /> SGD</span>
-            <button className="btn primary" disabled={tr.loading} onClick={() => tr.run("/train", { text, steps, lr, scope, layer, optimizer: opt, prompt: onlyAnswer ? prompt : null })}>Train</button>
+            <button className="btn primary" disabled={tr.loading} onClick={() => void train()}>Train</button>
             <Loading on={tr.loading} label="training…" />
-            <button className="btn danger" onClick={() => act("/weights/edit", { op: "reset_all" })}>Undo all training</button>
+            <ResetWeightsButton />
           </div>
           <ErrorBox error={tr.error || tr.data?.error} />
-          <p className="faint">Afterwards, put the question in the prompt (without the answer) and generate. Training is cumulative until you undo it.</p>
+          <p className="faint">Afterwards, put the question in the prompt (without the answer) and generate. Training adds up until you reset the weights, and that reset also removes manual weight edits.</p>
         </Card>
         <Card title="Result" info="loss" hint={tr.data && !tr.data.error ? `${tr.data.params.toLocaleString()} trainable numbers · ${fmt(tr.data.seconds, 1)} s` : ""}>
           {losses.length > 0 ? (
             <>
+              {trainedOff && <p className="stale-result" role="status">The weights have been reset since this run. These numbers describe the trained weights, not the model you have now.</p>}
               <div className="row small">
                 <span>
                   loss: <b className="num">{fmt(losses[0], 3)}</b> →{" "}
@@ -115,7 +127,7 @@ export function Training() {
         <Card title="Did it forget anything?" info="catastrophic_forgetting" hint="measure loss on any other text">
           <textarea className="input" rows={3} value={evalText} onChange={(e) => setEvalText(e.target.value)} aria-label="Evaluation text" />
           <div className="row">
-            <button className="btn" onClick={() => ev.run("/loss", { text: evalText })}>Measure</button>
+            <button className="btn" onClick={() => { setMeasuredOff(false); void ev.run("/loss", { text: evalText }); }}>Measure</button>
             <Loading on={ev.loading} />
             {ev.data && !ev.data.error && (
               <span className="small">
@@ -125,6 +137,7 @@ export function Training() {
               </span>
             )}
           </div>
+          {measuredOff && ev.data && !ev.data.error && <p className="stale-result" role="status">Measured before the weights were reset. Measure again for the model you have now.</p>}
           {ev.data?.losses && <TokenHeat tokens={ev.data.tokens.slice(1)} values={ev.data.losses.map((l: number) => l / Math.LN2)} fmtV={(v) => `${fmt(v, 2)} bits`} />}
           <p className="faint">Measure before and after training. If unrelated text gets harder, the update damaged general knowledge (catastrophic forgetting <Info term="catastrophic_forgetting" />). Smaller learning rates and narrower scopes forget less.</p>
         </Card>

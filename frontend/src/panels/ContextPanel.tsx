@@ -1,3 +1,4 @@
+import { ResetWeightsButton } from "../weights/ResetWeights";
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import { generate } from "../gen";
@@ -354,7 +355,7 @@ function ActiveEdits() {
 
   return (
     <div className="side-section">
-      <h4>
+      <h4 id="active-edits" tabIndex={-1}>
         <span>Active edits {total ? `(${total})` : ""}</span>
         {total > 0 && <button type="button" className="btn sm" onClick={() => setTab("experiments")}>Compare with / without</button>}
       </h4>
@@ -386,8 +387,8 @@ function ActiveEdits() {
         <div className="edit-chip-wrap">
           <div className="edit-chip">
             <span className="edit-kind">weights</span>
-            <span className="edit-label">{state.modified_weights.length} tensor(s) modified</span>
-            <button type="button" className="btn ghost sm" onClick={() => act("/weights/edit", { op: "reset_all" })}>reset</button>
+            <span className="edit-label" title={state.modified_weights.join(", ")}>{state.modified_weights.length} changed</span>
+            <ResetWeightsButton small />
           </div>
         </div>
       )}
