@@ -8,25 +8,7 @@ import { Histogram, LineChart } from "../components/charts";
 import { big, fmt, pct } from "../lib/color";
 import { WeightsWorkbench } from "../weights/WeightsWorkbench";
 import { ResetWeightsButton } from "../weights/ResetWeights";
-
-const DESCRIBE: Record<string, string> = {
-  embed_tokens: "One row per vocabulary token: the starting vector for that token. Also used (tied) to score output tokens.",
-  q_proj: "Turns the normalised residual into 9 query vectors (9 × 64 = 576 rows).",
-  k_proj: "Turns the residual into 3 key vectors (3 × 64 = 192 rows). Shared by groups of 3 query heads.",
-  v_proj: "Turns the residual into 3 value vectors (192 rows): what heads hand over when attended to.",
-  o_proj: "Mixes the 9 heads' outputs back into one 576-number update to the residual stream.",
-  gate_proj: "Each of the 1,536 rows is one neuron's gate: it decides how strongly the neuron fires.",
-  up_proj: "Each row is one neuron's input direction, multiplied by the gate.",
-  down_proj: "Each of the 1,536 columns is one neuron's output direction, added to the residual stream.",
-  input_layernorm: "576 gains applied after normalising, before attention.",
-  post_attention_layernorm: "576 gains applied after normalising, before the MLP.",
-  "model.norm": "576 gains of the final norm, right before the logits.",
-};
-
-function describe(name: string) {
-  const k = Object.keys(DESCRIBE).find((k) => name.includes(k));
-  return k ? DESCRIBE[k] : "";
-}
+import { describeTensor, sameInEveryLayer, some, useModelShape } from "../model/shape";
 
 function EditPanel({ name, all }: { name: string; all: string[] }) {
   const { act } = useLab();
@@ -40,10 +22,7 @@ function EditPanel({ name, all }: { name: string; all: string[] }) {
   const [scope, setScope] = useState<"this" | "same" | "all">("this");
   const [region, setRegion] = useState(false);
   const [r0, setR0] = useState(0), [r1, setR1] = useState(16), [c0, setC0] = useState(0), [c1, setC1] = useState(16);
-  const same = useMemo(() => {
-    const m = name.match(/^model\.layers\.\d+\.(.*)$/);
-    return m ? all.filter((n) => n.endsWith("." + m[1]) && n.startsWith("model.layers.")) : [name];
-  }, [name, all]);
+  const same = useMemo(() => sameInEveryLayer(name, all), [name, all]);
   const names = scope === "this" ? [name] : scope === "same" ? same : all;
   const params: any = { scale: { factor }, noise: { std, seed: Date.now() % 10000 }, quantize: { bits }, low_rank: { rank }, prune: { fraction: frac }, add: { value }, zero: {}, sign_flip: {}, shuffle: { seed: 1 } }[op];
   const apply = () => act("/weights/edit", { op, names, ...params, ...(region ? { r0, r1, c0, c1 } : {}) });
@@ -119,15 +98,20 @@ function Window({ name, r0, c0, onSet }: { name: string; r0: number; c0: number;
 export function Weights() {
   const { state } = useLab();
   const list = useApi<any>("/weights");
-  const [group, setGroup] = useState("layer 0");
-  const [name, setName] = useState("model.layers.0.mlp.down_proj.weight");
+  const m = useModelShape();
+  const [pickedGroup, setGroup] = useState<string | null>(null);
+  const [picked, setName] = useState<string | null>(null);
   const [diff, setDiff] = useState(false);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
   const [bump, setBump] = useState(0);
-  const stats = useApi<any>("/weights/stats", { name }, [bump]);
-  const view = useApi<any>("/weights/view", { name, mode: "overview", diff }, [bump]);
   const svd = useRun<any>();
   const tensors: any[] = list.data?.tensors ?? [];
+  // Tensor names differ between models, so only ever ask about one this model has.
+  const tensor = tensors.find((t) => t.name === picked) ?? tensors.find((t) => t.name === m.sampleTensor) ?? tensors[0];
+  const name: string = tensor?.name ?? "";
+  const group: string = tensors.some((t) => t.group === pickedGroup) ? pickedGroup! : tensor?.group ?? "";
+  const stats = useApi<any>(name ? "/weights/stats" : null, { name }, [bump]);
+  const view = useApi<any>(name ? "/weights/view" : null, { name, mode: "overview", diff }, [bump]);
   const groups = useMemo(() => Array.from(new Set(tensors.map((t) => t.group))), [tensors]);
   const inGroup = tensors.filter((t) => t.group === group);
   const all = tensors.map((t) => t.name);
@@ -138,8 +122,8 @@ export function Weights() {
       <TabHead
         title="Weights"
         info="weights"
-        sub="Browse, visualize, and edit any of the model's 134.5 million learned parameter numbers."
-        analogy="Like the model’s long-term memory — millions of tuned dials frozen after pre-training."
+        sub={`Browse, visualize, and edit any of the model's ${some(m.params, "learned numbers")}.`}
+        analogy="Like the model’s long-term memory: tuned dials that stay where they are while it writes."
       />
       <WeightsWorkbench mode="v1" compact />
       <div className="grid2" style={{ gridTemplateColumns: "minmax(260px, 340px) minmax(0, 1fr)" }}>
@@ -151,7 +135,7 @@ export function Weights() {
             <tbody>
               {inGroup.map((t) => (
                 <tr key={t.name} className={`click ${t.name === name ? "sel" : ""}`} onClick={() => { setName(t.name); setZoom(null); svd.setData(null); }}>
-                  <td className="mono small">{t.name.replace(/^model\.(layers\.\d+\.)?/, "").replace(".weight", "")}</td>
+                  <td className="mono small">{t.name.replace(/^(model|transformer)\.((layers|h)\.\d+\.)?/, "").replace(".weight", "")}</td>
                   <td className="num faint small">{t.shape.join("×")}</td>
                   <td>{state?.modified_weights.includes(t.name) && <span className="pill warn">edited</span>}</td>
                 </tr>
@@ -162,15 +146,15 @@ export function Weights() {
             <div className="col">
               <span className="label">Modified ({state.modified_weights.length})</span>
               <div className="row" style={{ gap: 4 }}>
-                {state.modified_weights.slice(0, 30).map((n) => <button key={n} className="btn sm ghost mono" onClick={() => setName(n)}>{n.replace("model.", "").replace(".weight", "")}</button>)}
+                {state.modified_weights.slice(0, 30).map((n) => <button key={n} className="btn sm ghost mono" onClick={() => setName(n)}>{n.replace(/^(model|transformer)\./, "").replace(".weight", "")}</button>)}
               </div>
             </div>
           )}
         </Card>
         <div className="col" style={{ gap: 18 }}>
-          <Card title={<span className="mono">{name}</span>} info="parameter" hint={st ? `${st.shape.join(" × ")} = ${big(st.shape.reduce((a: number, b: number) => a * b, 1))} numbers` : ""}
+          <Card title={<span className="mono">{name || "Loading…"}</span>} info="parameter" hint={st ? `${st.shape.join(" × ")} = ${big(st.shape.reduce((a: number, b: number) => a * b, 1))} numbers` : ""}
             actions={<Check label="show change from original" checked={diff} onChange={setDiff} />}>
-            <p className="muted small">{describe(name)}</p>
+            <p className="muted small">{describeTensor(name, tensor?.shape, m)}</p>
             {st && (
               <div className="row small" style={{ gap: 14 }}>
                 <span>mean <b className="num">{fmt(st.mean, 4)}</b></span>
@@ -194,15 +178,15 @@ export function Weights() {
             {zoom && <Window name={name} r0={zoom[0]} c0={zoom[1]} onSet={() => setBump(bump + 1)} />}
             {st && <><span className="label-row"><span className="label">Distribution of values (square-root height)</span><Info term="histogram" /></span><Histogram counts={st.hist} lo={st.hist_lo} hi={st.hist_hi} /></>}
           </Card>
-          <EditPanel name={name} all={all} />
+          {name && <EditPanel name={name} all={all} />}
           <Card title="Singular values" info="singular_values" hint="how many independent directions this matrix really uses">
-            <SvdView name={name} />
+            {name && <SvdView name={name} />}
           </Card>
         </div>
       </div>
       <Explain title="What to try here">
         <p><b>Noise</b> on one layer's MLP shows how robust the model is. Usually small noise does little, then quality falls off a cliff. <b>Quantize</b> everything to 4 bits, then 3, then 2, and generate after each. <b>Low-rank</b> keeps only the top singular directions of a matrix. Many matrices survive a big cut, which is why LoRA fine-tuning works.</p>
-        <p>Zeroing a single row of the embedding makes that token invisible and unwritable. Scaling the final norm's gains changes the model's overall confidence, almost like a built-in temperature.</p>
+        <p>Zeroing a single row of the embedding makes that token invisible{m.tied ? " and unwritable, because this model scores its output with the same table" : " as input. This model scores its output with a separate table, so it can still write that token"}. Scaling the final norm's gains changes the model's overall confidence, almost like a built-in temperature.</p>
       </Explain>
     </>
   );

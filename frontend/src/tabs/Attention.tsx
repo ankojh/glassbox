@@ -10,24 +10,30 @@ import { PositionWorkbench } from "../position/PositionWorkbench";
 import { ScoresWorkbench } from "../scores/ScoresWorkbench";
 import { MixWorkbench } from "../mix/MixWorkbench";
 import { fmt, pct, vis } from "../lib/color";
+import { repeatTestBlocked, useModelShape } from "../model/shape";
+import { NotForModel } from "../components/NotForModel";
 
 export function LayerPicker() {
   const { state, info, selLayer, select } = useLab();
   const n = nLayers(state, info);
+  const reordered = !!state?.knobs.layer_order;
   return (
     <div className="row" style={{ minWidth: 260, flex: 1 }}>
       <span className="label-row"><span className="label">Layer</span><Info term="layer" /></span>
-      <input type="range" min={0} max={n - 1} value={Math.min(selLayer, n - 1)} onChange={(e) => select({ selLayer: +e.target.value })} style={{ flex: 1, accentColor: "var(--accent)" }} aria-label="Layer" />
-      <span className="num" style={{ width: 36 }}>{layerName(selLayer, state)}</span>
+      <input type="range" min={0} max={Math.max(0, n - 1)} value={selLayer} disabled={n < 2} onChange={(e) => select({ selLayer: +e.target.value })} style={{ flex: 1, accentColor: "var(--accent)" }} aria-label="Layer" />
+      <span className="num" style={{ minWidth: 36 }}>{layerName(selLayer, state)}</span>
+      {reordered && <span className="faint">runs {selLayer + 1} of {n}</span>}
     </div>
   );
 }
 
 function HeadGrid() {
   const { selLayer, selHead, select } = useLab();
+  const { kvHeads } = useModelShape();
   const { data, loading } = useApi<any>("/attention", { slot: selLayer });
   if (!data) return <Loading on={loading} kind="heatmap" />;
   const H = data.heads.length;
+  const shared = kvHeads !== null && kvHeads < H; // several query heads read one set of keys and values
   return (
     <div className="col">
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))", gap: 10 }}>
@@ -37,13 +43,16 @@ function HeadGrid() {
             <button key={h} className="btn" onClick={() => select({ selHead: h })}
               style={{ display: "grid", gap: 4, padding: 6, borderColor: h === selHead ? "var(--accent)" : undefined, background: h === selHead ? "var(--accent-soft)" : undefined }}>
               <Heatmap data={a.data} rows={a.shape[0]} cols={a.shape[1]} range={[0, 1]} />
-              <span className="small">head {h} <span className="faint">· kv {Math.floor(h / (H / 3))}</span></span>
+              <span className="small">head {h}{shared && <span className="faint"> · kv {Math.floor(h / (H / kvHeads))}</span>}</span>
             </button>
           );
         })}
       </div>
       <span className="faint">
-        Heads sharing a "kv" number read the same keys and values (grouped-query attention <Info term="gqa" />). Each row is a query <Info term="query" /> token, each column a key <Info term="key" /> it may look at; future columns stay masked (causal mask <Info term="causal_mask" />).
+        {shared
+          ? <>Heads sharing a "kv" number read the same keys and values (grouped-query attention <Info term="gqa" />).</>
+          : "Each head here has keys and values of its own."}{" "}
+        Each row is a query <Info term="query" /> token, each column a key <Info term="key" /> it may look at; future columns stay masked (causal mask <Info term="causal_mask" />).
       </span>
     </div>
   );
@@ -81,6 +90,7 @@ function HeadAtlas() {
   const [metric, setMetric] = useState<"prev" | "first" | "self" | "entropy" | "induction">("prev");
   const { data } = useApi<any>("/heads");
   const ind = useRun<any>();
+  const noTest = repeatTestBlocked(useModelShape());
   const src = metric === "induction" && ind.data ? ind.data : data;
   const arr = src ? decode(src[metric]) : null;
   const order: number[] = src?.order ?? [];
@@ -109,10 +119,12 @@ function HeadAtlas() {
       </p>
       {metric === "induction" && (
         <div className="row">
-          <button className="btn primary" onClick={() => ind.run("/induction", { n: 24, seed: Math.floor(Math.random() * 1000) })}>Run induction test</button>
+          <button className="btn primary" disabled={noTest !== null} onClick={() => ind.run("/induction", { n: 24, seed: Math.floor(Math.random() * 1000) })}>Run induction test</button>
           <Loading on={ind.loading} />
           {ind.data ? (
             <span className="small">random tokens repeated twice: loss on the first copy <b className="num">{fmt(ind.data.loss_first, 2)}</b> nats, on the repeat <b className="num">{fmt(ind.data.loss_second, 2)}</b>. The drop is in-context learning.</span>
+          ) : noTest ? (
+            <span className="small" data-testid="repeat-test-unavailable">{noTest} The scores below still come from repeats in your own context.</span>
           ) : (
             <span className="faint">{data?.induction_pairs ? `${data.induction_pairs} repeated tokens in your context` : "your context has few repeats; run the test for a clean signal"}</span>
           )}
@@ -128,6 +140,19 @@ function HeadAtlas() {
   );
 }
 
+/** RoPE has nothing to show on a model that learned a table of positions instead. */
+function PositionView() {
+  const { rope, positions } = useModelShape();
+  if (rope) return <RopeView />;
+  return (
+    <Card title="How this model knows word order" hint="learned positions, no RoPE">
+      <p className="muted small" data-testid="rope-unavailable" style={{ margin: 0 }}>
+        This model doesn't rotate its queries and keys. It learned one vector for each position{positions !== null && <> (up to {positions.toLocaleString()})</>} and adds it to the token's vector before the first layer, so there are no rotating pairs to break a score into. The Position workbench above shows that table.
+      </p>
+    </Card>
+  );
+}
+
 function RopeView() {
   const { state, selLayer, selHead, selPos, select } = useLab();
   const pos = selPos ?? (state?.tokens.length ?? 1) - 1;
@@ -139,7 +164,7 @@ function RopeView() {
   return (
     <Card title="Inside one attention score: RoPE frequencies" info="rope_frequency" hint={`query #${pos} · ${layerName(selLayer, state)} head ${selHead}`}>
       <p className="muted small">
-        The score between a query and a key is a sum over 32 rotating pairs of numbers (RoPE <Info term="rope" />). Each row below is one key token, each column one frequency pair (fast on the left, slow on the right).
+        The score between a query and a key is a sum over {F} rotating pairs of numbers (RoPE <Info term="rope" />). Each row below is one key token, each column one frequency pair (fast on the left, slow on the right).
         Orange pushes attention toward that key, blue pushes it away.
       </p>
       <div className="scroll-x" style={{ maxHeight: 420, overflowY: "auto" }}>
@@ -150,7 +175,7 @@ function RopeView() {
       <LineChart series={[{ name: "wavelength in tokens", values: data.wavelengths }]} log height={120} xLabels={data.wavelengths.map((_: any, i: number) => String(i))} yFormat={(v) => fmt(v, 0)} />
       <Explain title="Why rotation encodes position">
         <p>Each pair of numbers in a query or key is rotated by <code>position × frequency</code>. When a query at position <i>m</i> meets a key at position <i>n</i>, only the angle difference <code>(m − n) × frequency</code> survives in their dot product. So the score depends on relative distance, not absolute position.</p>
-        <p>Fast pairs (left) complete a turn every few tokens and resolve fine local order; slow pairs (right) take thousands of tokens and carry coarse, long-range position. Change the RoPE base in Surgery to stretch or squeeze all wavelengths at once.</p>
+        <p>Fast pairs (left) complete a turn every few tokens and resolve fine local order; slow pairs (right) take many more tokens and carry coarse, long-range position. Change the RoPE base in Surgery to stretch or squeeze all wavelengths at once.</p>
       </Explain>
     </Card>
   );
@@ -162,6 +187,7 @@ function Intervene() {
   const [factor, setFactor] = useState(2);
   const [temp, setTemp] = useState(2);
   const [scope, setScope] = useState<"this" | "all">("this");
+  const { heads } = useModelShape();
   const li = layerOf(selLayer, state);
   const layer = scope === "all" ? "all" : li;
   return (
@@ -172,7 +198,7 @@ function Intervene() {
         <span className="faint"><Info term="zero_ablation" /> zero · <Info term="mean_ablation" /> mean</span>
         {mode === "scale" && <input className="input num" type="number" step={0.1} value={factor} onChange={(e) => setFactor(+e.target.value)} aria-label="Scale factor" />}
         <button className="btn primary sm" onClick={() => act("/interventions", { type: "head", layer: li, heads: [selHead], mode, factor })}>Ablate head {selHead}</button>
-        <button className="btn sm" onClick={() => act("/interventions", { type: "head", layer: li, heads: Array.from({ length: 9 }, (_, i) => i), mode, factor })}>all heads in layer</button>
+        <button className="btn sm" disabled={!heads} onClick={() => act("/interventions", { type: "head", layer: li, heads: Array.from({ length: heads! }, (_, i) => i), mode, factor })}>{heads === null ? "all heads in layer" : heads === 1 ? "the only head in layer" : `all ${heads} heads in layer`}</button>
       </div>
       <div className="row">
         <span className="label" style={{ width: 130 }}>Scope</span>
@@ -201,6 +227,7 @@ function Intervene() {
 export function Attention() {
   const { state, selLayer, selHead } = useLab();
   const info = useLab((s) => s.info);
+  const { special } = useModelShape();
   if (info?.arch?.state?.enabled) {
     const s = info.arch.state;
     return (
@@ -224,6 +251,7 @@ export function Attention() {
       </>
     );
   }
+  if (special) return <NotForModel title="Attention" info="attention" special={special} />;
   if (!state?.tokens.length) return <Empty>Apply a prompt first.</Empty>;
   return (
     <>
@@ -253,7 +281,7 @@ export function Attention() {
       <PositionWorkbench mode="v1" />
       <ScoresWorkbench mode="v1" />
       <MixWorkbench mode="v1" />
-      <RopeView />
+      <PositionView />
     </>
   );
 }

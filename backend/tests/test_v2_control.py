@@ -54,8 +54,10 @@ def _write_tiny_dir(root: Path, *, with_tokenizer: bool = False) -> Model:
     torch.manual_seed(20261220)
     d, h, hkv, dh, ff, layers, vocab = 16, 4, 2, 4, 24, 2, 41
     (root / "config.json").write_text(json.dumps({
+        "model_type": "llama",
         "hidden_size": d, "num_attention_heads": h, "num_key_value_heads": hkv,
         "num_hidden_layers": layers, "intermediate_size": ff, "vocab_size": vocab,
+        "max_position_embeddings": 512,
         "tie_word_embeddings": False, "hidden_act": "silu",
     }))
     sd = {

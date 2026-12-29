@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { api, decode } from "../api";
-import { useApi, useLab } from "../store";
+import { nLayers, useApi, useLab } from "../store";
 import { Card, Empty, Explain, Seg, Skeleton, Stat, TabHead, Num } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
@@ -8,6 +8,8 @@ import { Bars } from "../components/charts";
 import { bytes, fmt, vis } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
 import { CacheWorkbench } from "../cache/CacheWorkbench";
+import { useModelShape } from "../model/shape";
+import { NotForModel } from "../components/NotForModel";
 
 const Cache3D = lazy(() => import("../three/Cache3D"));
 
@@ -15,15 +17,19 @@ export function Cache() {
   const { state, act, theme } = useLab();
   const info = useLab((s) => s.info);
   const stateSpace = !!info?.arch?.state?.enabled;
-  const { data, loading, setData } = useApi<any>(stateSpace ? null : "/cache");
-  const diff = useApi<any>(stateSpace ? null : "/cache/diff");
+  const { heads, kvHeads, headDim, rope, special } = useModelShape();
+  const slots = nLayers(state, info);
+  const shared = heads !== null && kvHeads !== null && kvHeads < heads;
+  const rotated = rope && state?.knobs.use_rope !== false;
+  const { data, loading, setData } = useApi<any>(special ? null : "/cache");
+  const diff = useApi<any>(special ? null : "/cache/diff");
   const [which, setWhich] = useState<"k" | "v">("k");
   const [sel, setSel] = useState<{ slot: number; layer: number; head: number } | null>(null);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [factor, setFactor] = useState(0);
   const [implant, setImplant] = useState("The secret password is PURPLE ELEPHANT.");
   const [copyDst, setCopyDst] = useState(0);
-  const cell = useApi<any>(!stateSpace && sel ? "/cache/cell" : null, sel ? { slot: sel.slot, layer: sel.layer, head: sel.head } : undefined);
+  const cell = useApi<any>(!special && sel ? "/cache/cell" : null, sel ? { slot: sel.slot, layer: sel.layer, head: sel.head } : undefined);
 
   const kNorms = useMemo(() => decode(data?.k_norm), [data]);
   const vNorms = useMemo(() => decode(data?.v_norm), [data]);
@@ -75,6 +81,8 @@ export function Cache() {
     );
   }
 
+  if (special) return <NotForModel title="KV cache" info="kv_cache" special={special} />;
+
   return (
     <>
       <TabHead
@@ -87,7 +95,7 @@ export function Cache() {
       <Card title="Cache state" info="cache_slot">
         <div className="grid3">
           <Stat label="slots" info="cache_slot" value={<FormattedNumber value={c.slots} format={(v) => Math.round(v).toLocaleString()} />} sub={`${c.ghost} ghost · ${c.stale} stale · ${c.edited} edited`} />
-          <Stat label="memory" value={bytes(c.bytes)} sub="fp32, 30 layers × 3 KV heads × 64 × 2" />
+          <Stat label="memory" value={bytes(c.bytes)} sub={slots && kvHeads && headDim ? `fp32, ${slots} ${slots === 1 ? "layer" : "layers"} × ${kvHeads} KV ${kvHeads === 1 ? "head" : "heads"} × ${headDim} × 2` : "fp32 keys and values"} />
           <Stat
             label="tokens reused / computed"
             info="decode"
@@ -148,13 +156,13 @@ export function Cache() {
             <Card title="Layer × slot map" hint="average over KV heads · click to inspect">
               <div className="scroll-x">
                 {flat && <Heatmap data={flat} rows={L} cols={S} cellH={10} maxCellW={18} colLabels={slotLabels} labelH={48} rowLabels={(data.order ?? []).map((l: number) => `L${l}`)} labelW={34}
-                  selCol={sel?.slot ?? null} tip={(r, s, v) => `slot ${s} ${vis(slotLabels[s])} · L${r}: ${which.toUpperCase()} size ${fmt(v, 2)}`} onClick={(r, s) => setSel({ slot: s, layer: r, head: sel?.head ?? 0 })} />}
+                  selCol={sel?.slot ?? null} tip={(r, s, v) => `slot ${s} ${vis(slotLabels[s])} · L${data.order?.[r] ?? r}: ${which.toUpperCase()} size ${fmt(v, 2)}`} onClick={(r, s) => setSel({ slot: s, layer: r, head: sel?.head ?? 0 })} />}
               </div>
               {dgrid && (diff.data?.max ?? 0) > 1e-4 && (
                 <div className="col">
                   <span className="label">How far the cache differs from a fresh recomputation (relative error, max {fmt(diff.data.max, 3)})</span>
                   <Heatmap data={dgrid.data} rows={dgrid.shape[0]} cols={dgrid.shape[1]} ramp="warm" range={[0, Math.max(diff.data.max, 1e-6)]} cellH={8} maxCellW={18} mask={(r, c) => dgrid.data[r * dgrid.shape[1] + c] < 0}
-                    tip={(r, s, v) => v < 0 ? `slot ${s}: ghost (no fresh value)` : `slot ${s} L${r}: ${fmt(v, 3)}`} />
+                    tip={(r, s, v) => v < 0 ? `slot ${s}: ghost (no fresh value)` : `slot ${s} L${data.order?.[r] ?? r}: ${fmt(v, 3)}`} />
                   <span className="faint">Non-zero means the model is now attending to keys/values that don't match the current context (stale, edited, or computed under different interventions).</span>
                 </div>
               )}
@@ -166,11 +174,11 @@ export function Cache() {
                     <span className="label">KV head</span>
                     <Seg value={sel.head} onChange={(head) => setSel({ ...sel, head })} label="KV head" options={Array.from({ length: Hkv }, (_, h) => ({ v: h, l: `${h}` }))} />
                   </div>
-                  <span className="label">Key (64 numbers){cell.data.k_err !== undefined && <> · orange = freshly recomputed · error {fmt(cell.data.k_err, 3)}</>}</span>
+                  <span className="label">Key ({cell.data.k.length} numbers){cell.data.k_err !== undefined && <> · orange = freshly recomputed · error {fmt(cell.data.k_err, 3)}</>}</span>
                   <Bars values={cell.data.k} compare={cell.data.fresh_k} />
-                  <span className="label">Value (64 numbers){cell.data.v_err !== undefined && <> · error {fmt(cell.data.v_err, 3)}</>}</span>
+                  <span className="label">Value ({cell.data.v.length} numbers){cell.data.v_err !== undefined && <> · error {fmt(cell.data.v_err, 3)}</>}</span>
                   <Bars values={cell.data.v} compare={cell.data.fresh_v} />
-                  <p className="faint">The key decides who attends to this token; the value is what they receive. Keys here already include RoPE rotation for the slot's position.</p>
+                  <p className="faint">The key decides who attends to this token; the value is what they receive. {rotated ? "Keys here already include RoPE rotation for the slot's position." : rope ? "RoPE is switched off, so these keys carry no position." : "This model adds position to the token before the first layer, so these keys were never rotated."}</p>
                 </>
               ) : <span className="faint">{cell.data?.error ?? "Click a voxel or a cell in the map."}</span>}
             </Card>
@@ -220,12 +228,13 @@ export function Cache() {
           <div className="row">
             <button className="btn primary" onClick={() => edit({ op: "implant", text: implant })}>Implant as ghost slots</button>
           </div>
-          <p className="faint">The model can attend to these entries even though the text isn't in the context. Then ask it about the content. Note the implanted text was encoded at positions starting at 0, so its RoPE angles overlap your prompt's.</p>
+          <p className="faint">The model can attend to these entries even though the text isn't in the context. Then ask it about the content. Note the implanted text was encoded at positions starting at 0, so its positions overlap your prompt's.</p>
         </Card>
         <Explain title="Why the cache exists, and why editing it is strange" open>
           <p>In a causal model, a token's keys and values depend only on the tokens before it, so once computed they never change. Storing them turns each new token into one forward pass over a single position instead of the whole context. That's the difference between <b>prefill</b> <Info term="prefill" /> (the prompt, processed in parallel) and <b>decode</b> <Info term="decode" /> (one token at a time).</p>
           <p>Because the cache is only consulted, never checked, you can make it disagree with the visible text: delete tokens but keep their memory, swap one token's memory into another slot, or scale a slot to zero so nothing attends to it. Real systems do controlled versions of this for long contexts (cache eviction, compression, sliding windows).</p>
-          <p>Grouped-query attention is why there are only 3 heads here: the 9 query heads share 3 sets of keys and values, cutting cache memory threefold.</p>
+          {shared && <p>Grouped-query attention is why there {kvHeads === 1 ? "is only 1 head" : <>are only {kvHeads} heads</>} here: the {heads} query heads share {kvHeads} {kvHeads === 1 ? "set" : "sets"} of keys and values, so the cache is {+(heads / kvHeads).toFixed(1)} times smaller.</p>}
+          {!shared && heads !== null && <p>Each of the {heads} query heads here keeps its own keys and values. Some models let several heads share a set (grouped-query attention) to make this cache smaller.</p>}
         </Explain>
       </div>
     </>

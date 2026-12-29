@@ -10,6 +10,8 @@ import { TokenPicker } from "../panels/ContextPanel";
 import { LayerPicker } from "./Attention";
 import { NormWorkbench } from "../norm/NormWorkbench";
 import { ReadoutWorkbench } from "../readout/ReadoutWorkbench";
+import { some, useModelShape } from "../model/shape";
+import { NotForModel } from "../components/NotForModel";
 
 const Trajectory3D = lazy(() => import("../three/Trajectory3D"));
 
@@ -40,7 +42,7 @@ function LogitLens() {
             </thead>
             <tbody>
               {data.rows.map((r: any, ri: number) => (
-                <tr key={r.layer}>
+                <tr key={ri}>
                   <th className="rowh" style={{ color: ri - 1 === selLayer ? "var(--accent)" : undefined }}>{r.layer}</th>
                   {r.cells.map((c: any, j: number) => {
                     const v = show === "top" ? c.top[0].p : c.final_p;
@@ -70,6 +72,7 @@ function LogitLens() {
 
 function NormProfile() {
   const { selPos, select } = useLab();
+  const { norm } = useModelShape();
   const { data } = useApi<any>("/norms");
   if (!data || selPos === null) return null;
   const r = decode(data.resid)!, a = decode(data.attn)!, m = decode(data.mlp)!;
@@ -80,7 +83,7 @@ function NormProfile() {
       <LineChart height={190} log markers
         series={[{ name: "residual stream", values: [data.embed[selPos], ...col(r.data)] }, { name: "attention wrote", values: [null, ...col(a.data)] }, { name: "MLP wrote", values: [null, ...col(m.data)] }]}
         xLabels={["emb", ...data.order.map((l: number) => `${l}`)]} onClickX={(i) => i > 0 && select({ selLayer: i - 1 })} />
-      <p className="faint">Log scale. The residual grows as layers keep adding to it; RMSNorm rescales it before each block reads it.</p>
+      <p className="faint">Log scale. The residual grows as layers keep adding to it; {norm} rescales it before each block reads it.</p>
     </Card>
   );
 }
@@ -88,6 +91,7 @@ function NormProfile() {
 function DLA() {
   const { state, selPos, select } = useLab();
   const pos = selPos ?? state!.tokens.length - 1;
+  const { norm } = useModelShape();
   const [target, setTarget] = useState<number | null>(null);
   const [alt, setAlt] = useState<number | null>(null);
   const { data, loading } = useApi<any>("/dla", { pos, target: target ?? undefined, alt: alt ?? undefined });
@@ -128,7 +132,7 @@ function DLA() {
         </>
       ) : <Loading on={loading} kind="heatmap" />}
       <Explain title="Why this decomposition is exact">
-        <p>The final residual is the sum of the embedding plus everything each head and MLP added. The last step multiplies by the unembedding, which is linear once the final RMSNorm's scale is fixed. So the logit splits exactly into one number per component. These are <i>direct</i> effects only: a head that helps by feeding a later MLP shows up under that MLP.</p>
+        <p>The final residual is the sum of the embedding plus everything each head and MLP added. The last step multiplies by the unembedding, which is linear once the final {norm}'s scale is fixed. So the logit splits exactly into one number per component. These are <i>direct</i> effects only: a head that helps by feeding a later MLP shows up under that MLP.</p>
       </Explain>
     </Card>
   );
@@ -244,14 +248,16 @@ function Steering() {
 
 export function Residual() {
   const { state } = useLab();
+  const m = useModelShape();
+  if (m.special) return <NotForModel title="Residual stream" info="residual_stream" special={m.special} />;
   if (!state?.tokens.length) return <Empty>Apply a prompt first.</Empty>;
   return (
     <>
       <TabHead
         title="Residual stream"
         info="residual_stream"
-        sub="Watch each token's 576-number vector evolve across all 30 layers, attribute predictions, and steer behavior."
-        analogy="Like a shared notepad passed down a line of 30 editors, where each one reads it and jots down an update."
+        sub={`Watch each token's ${m.width === null ? "" : `${m.width.toLocaleString()}-number `}vector evolve across ${m.layers === 1 ? "the model's one layer" : `all ${some(m.layers, "layers")}`}, attribute predictions, and steer behavior.`}
+        analogy="Like a shared notepad passed down a line of editors, one for each layer, where each one reads it and jots down an update."
       >
         <LayerPicker />
       </TabHead>
@@ -261,7 +267,7 @@ export function Residual() {
         <div className="col" style={{ gap: 18, alignContent: "start" }}>
           <NormProfile />
           <Explain title="Features are directions" open>
-            <p>The model represents concepts (sentiment, language, "this is a name") as directions in this 576-dimensional space. Because nearly-perpendicular directions are plentiful in high dimensions, it stores far more features than it has dimensions (superposition).</p>
+            <p>The model represents concepts (sentiment, language, "this is a name") as directions in this {m.width === null ? "" : `${m.width.toLocaleString()}-dimensional `}space. Because nearly-perpendicular directions are plentiful in high dimensions, it stores far more features than it has dimensions (superposition).</p>
             <p>A steering vector is one such direction, estimated as the difference between average activations on two sets of prompts.</p>
           </Explain>
         </div>

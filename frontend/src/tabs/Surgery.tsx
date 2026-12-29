@@ -8,27 +8,24 @@ import { ContextWorkbench } from "../context/ContextWorkbench";
 import { CrossWorkbench } from "../cross/CrossWorkbench";
 import { StateWorkbench } from "../state/StateWorkbench";
 import { CompareWorkbench } from "../compare/CompareWorkbench";
+import { layerPresets, useModelShape } from "../model/shape";
 
 function LayerOrder() {
-  const { state, info, act } = useLab();
-  const L = info?.arch?.n_layers ?? 30;
+  const { layers } = useModelShape();
+  // Without the layer count any order offered here would be a guess.
+  return layers === null ? null : <LayerOrderCard key={layers} L={layers} />;
+}
+
+function LayerOrderCard({ L }: { L: number }) {
+  const { state, act } = useLab();
   const cur: number[] = state!.knobs.layer_order ?? Array.from({ length: L }, (_, i) => i);
   const [order, setOrder] = useState<number[]>(cur);
   useEffect(() => setOrder(cur), [JSON.stringify(cur)]);
   const full = Array.from({ length: L }, (_, i) => i);
-  const presets: [string, number[]][] = [
-    ["original", full],
-    ["skip layer 15", full.filter((i) => i !== 15)],
-    ["drop last 5", full.slice(0, L - 5)],
-    ["skip every other middle layer", full.filter((i) => i < 8 || i > 22 || i % 2 === 0)],
-    ["repeat 10–14 twice", [...full.slice(0, 15), ...full.slice(10, 15), ...full.slice(15)]],
-    ["swap 12 and 13", full.map((i) => (i === 12 ? 13 : i === 13 ? 12 : i))],
-    ["reverse middle (8–22)", [...full.slice(0, 8), ...full.slice(8, 23).reverse(), ...full.slice(23)]],
-    ["first 6 + last 6 only", [...full.slice(0, 6), ...full.slice(L - 6)]],
-  ];
+  const presets = layerPresets(L);
   const changed = JSON.stringify(order) !== JSON.stringify(cur);
   return (
-    <Card title="Layer surgery" info="layer_order" hint="skip, repeat or reorder the 30 layers">
+    <Card title="Layer surgery" info="layer_order" hint={L === 1 ? "this model has one layer; you can repeat it" : `skip, repeat or reorder the ${L} layers`}>
       <div className="row" style={{ gap: 3 }}>
         {order.map((l, i) => (
           <span key={i} className="pill" style={{ gap: 1, paddingRight: 2 }}>
@@ -40,10 +37,10 @@ function LayerOrder() {
       </div>
       <div className="row" style={{ gap: 4 }}>
         <span className="faint">presets:</span>
-        {presets.map(([n, o]) => <button key={n} className="btn sm ghost" onClick={() => setOrder(o)}>{n}</button>)}
+        {presets.map((p) => <button key={p.name} className="btn sm ghost" onClick={() => setOrder(p.order)}>{p.name}</button>)}
       </div>
       <div className="row">
-        <button className="btn primary" disabled={!changed} onClick={() => act("/knobs", { layer_order: JSON.stringify(order) === JSON.stringify(full) ? null : order })}>Apply order ({order.length} layers)</button>
+        <button className="btn primary" disabled={!changed || !order.length} onClick={() => act("/knobs", { layer_order: JSON.stringify(order) === JSON.stringify(full) ? null : order })}>Apply order ({order.length} {order.length === 1 ? "layer" : "layers"})</button>
         {changed && <button className="btn ghost" onClick={() => setOrder(cur)}>discard</button>}
       </div>
       <p className="faint">✕ removes a layer from the run, + runs it again right after. The KV cache is rebuilt when the order changes.</p>
@@ -131,6 +128,7 @@ export function Surgery() {
   const gateSupported = a.supports_gate !== false && caps?.gate?.supported !== false;
   const ropeReason = String(a.rope_disabled_reason || caps?.rope?.detail || "this model uses learned absolute position embeddings; RoPE controls are disabled.");
   const gateReason = String(a.gate_disabled_reason || caps?.gate?.detail || "this model has a plain MLP with no gate projection; gate controls are disabled.");
+  const headDim = Number(a.d_head) || null;
   const normKind = a.norm_kind === "layernorm" ? "LayerNorm" : "RMSNorm";
   const set = (patch: any) => act("/knobs", patch);
   return (
@@ -178,7 +176,7 @@ export function Surgery() {
           )}
         </Card>
         <Card title="Attention" info="attention">
-          <Slider label="score scale (× 1/√64)" info="attention_temperature" value={k.attn_scale} min={0.1} max={4} step={0.05} onCommit={(v) => set({ attn_scale: v })} />
+          <Slider label={headDim ? `score scale (× 1/√${headDim})` : "score scale (× 1/√head size)"} info="attention_temperature" value={k.attn_scale} min={0.1} max={4} step={0.05} onCommit={(v) => set({ attn_scale: v })} />
           <div className="row">
             <Switch checked={k.causal} onChange={(v) => set({ causal: v })} label="causal mask (tokens can't see the future)" />
             <Info term="causal_mask" />
@@ -224,7 +222,7 @@ export function Surgery() {
           )}
           <Slider label="logit scale (× unembedding)" info="logit_scale" value={k.unembed_scale} min={0.1} max={4} step={0.05} onCommit={(v) => set({ unembed_scale: v })} />
           <Explain title="What these do">
-            <p>SiLU is a smooth version of ReLU that lets small negative values through. Swapping it for ReLU is a mild change; identity removes the non-linearity entirely, so the MLP collapses into a single linear map.</p>
+            <p>SiLU and GELU are smooth versions of ReLU that let small negative values through. Swapping one for ReLU is a mild change; identity removes the curve entirely{gateSupported ? ", so all that is left is the gate multiplying two straight-line projections" : ", so the MLP collapses into a single linear map"}.</p>
             <p>Scaling the logits is mathematically the same as dividing the temperature, but it happens inside the model, so it also changes what the logit lens and DLA report.</p>
           </Explain>
         </Card>

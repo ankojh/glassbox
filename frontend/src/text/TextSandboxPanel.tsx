@@ -690,7 +690,7 @@ export function TextSandboxPanel({ compact = false }: { compact?: boolean }) {
         {op === "force_id" && (
           <div className="row tx-editor-row">
             <label className="dbg-inline-label"><span className="faint">token_index</span><input className="input num" aria-label="Force id token index" value={tokenIndex} onChange={(e) => setTokenIndex(e.target.value)} /></label>
-            <label className="dbg-inline-label"><span className="faint">forced id (0..{Math.min(profile.vocab_size ?? 49152, profile.vocab_size ?? 49152) - 1})</span><input className="input num" aria-label="Forced token id" value={forcedId} onChange={(e) => setForcedId(e.target.value)} /></label>
+            <label className="dbg-inline-label"><span className="faint">{profile.vocab_size ? `forced id (0..${profile.vocab_size - 1})` : "forced id"}</span><input className="input num" aria-label="Forced token id" value={forcedId} onChange={(e) => setForcedId(e.target.value)} /></label>
             <span className="faint">Invalid or out-of-range ids are rejected atomically and never reach embeddings.</span>
           </div>
         )}

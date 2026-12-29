@@ -15,7 +15,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     what: "How adventurous the word choice is. Before a token is picked, every score is divided by the temperature.",
     up: "Above 1, unlikely tokens get a real chance, so the text becomes more creative and then random.",
     down: "Toward 0, the top token wins almost every time, so the text becomes predictable and can repeat itself.",
-    example: "For “The capital of France is”, “ Paris” has a 47% chance at temperature 1 and 64% at 0.7.",
+    example: "In SmolLM2-135M, for “The capital of France is”, “ Paris” has a 47% chance at temperature 1 and 64% at 0.7.",
     learn: "temperature",
   },
   top_k: {
@@ -30,7 +30,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     what: "Keep the smallest group of top tokens whose chances add up to p, and drop the rest. Unlike top-k, the size of the group adapts to how sure the model is.",
     up: "Closer to 1 keeps more of the unlikely tokens.",
     down: "Lower keeps only the few tokens the model is confident about.",
-    example: "With top-p 0.95, only 3 tokens survive after “The capital of France is”: Paris, the, located.",
+    example: "In SmolLM2-135M with top-p 0.95, only 3 tokens survive after “The capital of France is”: Paris, the, located.",
     learn: "topk",
   },
   min_p: {
@@ -38,7 +38,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     what: "Drop any token whose chance is less than min-p times the top token's chance. 0 means off.",
     up: "Higher drops more runner-up tokens, keeping only choices close to the favourite.",
     down: "Lower lets weaker runner-up tokens stay in the pool.",
-    example: "At temperature 1 on “The capital of France is”, min-p 0.1 leaves 3 tokens: Paris, the, located.",
+    example: "In SmolLM2-135M at temperature 1 on “The capital of France is”, min-p 0.1 leaves 3 tokens: Paris, the, located.",
     learn: "topk",
   },
   typical_p: {
@@ -183,9 +183,9 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   token_id: {
     title: "Token ID",
-    what: "The integer index (0 to 49,151) assigned to a token in this model's vocabulary.",
+    what: "The whole number assigned to a token in the model's vocabulary, counting from 0.",
     why: "The neural network only accepts numbers, so every token is turned into its ID before anything else happens.",
-    example: "In this model, “The” is 504 and “ Paris” is 7042.",
+    example: "In SmolLM2-135M the ids run from 0 to 49,151: “The” is 504 and “ Paris” is 7042.",
     learn: "token",
   },
   prompt: {
@@ -253,7 +253,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     title: "Entropy",
     what: "How unsure the model is before picking the next token, measured in bits. Low means one clear favourite; high means many plausible options.",
     why: "Shows where the model is confident versus where it is guessing among many words.",
-    example: "After “The capital of France is” at temperature 1, entropy is 3.06 bits; at temperature 0.7 it drops to 1.43 bits.",
+    example: "In SmolLM2-135M, after “The capital of France is” at temperature 1, entropy is 3.06 bits; at temperature 0.7 it drops to 1.43 bits.",
     learn: "entropy",
   },
   rank: {
@@ -309,12 +309,12 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   merge_rule: {
     title: "Merge rule",
     what: "One learned instruction telling BPE to combine two adjacent pieces into a single longer piece, applied in priority order.",
-    why: "This tokenizer has 48,900 merge rules; earlier rules merge the most common combinations in its training text.",
+    why: "Earlier rules merge the most common combinations in the tokenizer's training text. SmolLM2-135M has 48,900 rules; a byte tokenizer has none.",
     learn: "bpe",
   },
   vocabulary: {
     title: "Vocabulary",
-    what: "The fixed table of all 49,152 tokens this model knows how to read and write.",
+    what: "The fixed table of every token a model knows how to read and write. SmolLM2-135M has 49,152.",
     why: "Every input is broken into pieces from this list, and every output is a probability over this same list.",
     learn: "token",
   },
@@ -322,7 +322,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   // ---- Embeddings ----
   embedding: {
     title: "Embedding",
-    what: "The starting list of 576 numbers looked up for a token ID from the model's embedding table.",
+    what: "The starting list of numbers looked up for a token ID from the model's embedding table.",
     why: "Tokens used in similar ways end up with similar lists of numbers, giving the model a starting sense of meaning.",
     learn: "embedding",
   },
@@ -340,7 +340,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   pca: {
     title: "PCA (3D projection)",
-    what: "A way to squash 576-number vectors down to 3 numbers so they can be plotted on screen, keeping the three directions with the biggest spread.",
+    what: "A way to squash long vectors down to 3 numbers so they can be plotted on screen, keeping the three directions with the biggest spread.",
     why: "It gives a rough map of which vectors sit near each other, though some real distances are lost in 3D.",
     learn: "pca",
   },
@@ -348,14 +348,14 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     title: "Cosine similarity",
     what: "A score from −1 to +1 measuring whether two vectors point in the same direction, ignoring their length.",
     why: "1 means identical direction, 0 means unrelated, and −1 means opposite.",
-    example: "In this model, “ Paris” has cosine similarity 0.61 with “ London” and 0.60 with “ Berlin”.",
+    example: "In SmolLM2-135M, “ Paris” has cosine similarity 0.61 with “ London” and 0.60 with “ Berlin”.",
     learn: "embedding",
   },
   vector_arithmetic: {
     title: "Vector arithmetic",
     what: "Adding and subtracting token embeddings to combine or swap concepts, then finding the closest real tokens.",
     why: "Shows that relationships like gender or geography are stored as consistent directions in embedding space.",
-    example: "In this model, king − man + woman lands closest to “ queen” (similarity 0.72).",
+    example: "In SmolLM2-135M, king − man + woman lands closest to “ queen” (similarity 0.72).",
     learn: "embedding",
   },
   soft_token: {
@@ -366,8 +366,8 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   tied_embeddings: {
     title: "Tied embeddings",
-    what: "The model reuses the exact same 49,152 × 576 table both to read input tokens and to score output tokens at the end.",
-    why: "Editing a row in this table affects both how the model understands that word and how likely it is to output it.",
+    what: "One table is used both to read input tokens and to score output tokens at the end. Some models, like SmolLM2-135M, are tied; others keep two separate tables.",
+    why: "When the table is shared, editing a row affects both how the model understands that word and how likely it is to output it.",
     learn: "tied",
   },
 
@@ -380,7 +380,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   head: {
     title: "Attention head",
-    what: "One independent reader inside an attention layer. Each layer here has 9 heads running in parallel.",
+    what: "One independent reader inside an attention layer. Every layer has several heads running in parallel; SmolLM2-135M has 9.",
     why: "Different heads specialise in different jobs — such as reading the previous word, tracking pronouns, or copying repeated patterns.",
     learn: "heads",
   },
@@ -406,13 +406,13 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     title: "Attention pattern",
     what: "The percentages showing how much a token attends to each earlier token (every row adds up to 100%).",
     why: "Reveals which earlier words a head is actually reading from.",
-    example: "In layer 29 on “The capital of France is”, “ is” puts 65% of its average attention on “The” and 8% on “ France”.",
+    example: "In layer 29 of SmolLM2-135M, on “The capital of France is”, “ is” puts 65% of its average attention on “The” and 8% on “ France”.",
     learn: "attention",
   },
   gqa: {
     title: "Grouped-query attention (GQA)",
-    what: "Groups of query heads share the same keys and values — here 9 query heads share 3 key/value heads (3 per group).",
-    why: "Cuts KV cache memory to one-third while keeping nearly the same quality.",
+    what: "Groups of query heads share the same keys and values. In SmolLM2-135M, 9 query heads share 3 key/value heads, 3 to a group.",
+    why: "Cuts KV cache memory while keeping nearly the same quality: to one third in SmolLM2-135M.",
     learn: "gqa",
   },
   causal_mask: {
@@ -443,7 +443,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     title: "Ablation",
     what: "Turning off or replacing part of the network (like a head or MLP) to see what changes in the output.",
     why: "If disabling a part hurts a prediction, you know that part helped produce it.",
-    example: "Turning off layer 29's MLP drops “ Paris” from 46.9% to 16.0% on “The capital of France is”.",
+    example: "In SmolLM2-135M, turning off layer 29's MLP drops “ Paris” from 46.9% to 16.0% on “The capital of France is”.",
     learn: "ablation",
   },
   zero_ablation: {
@@ -482,15 +482,15 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   // ---- MLP ----
   mlp: {
     title: "MLP (feed-forward layer)",
-    what: "The second half of every layer: it expands each token's 576 numbers to 1,536 neurons, gates them, and compresses them back to 576.",
+    what: "The second half of every layer: it expands each token's vector to a larger set of neurons, switches them on or off, and compresses the result back to the original size.",
     why: "Unlike attention, the MLP works on one token at a time and stores much of the model's factual associations.",
-    example: "Turning off layer 29's MLP on “The capital of France is” cuts “ Paris” from 46.9% to 16.0%.",
+    example: "In SmolLM2-135M, turning off layer 29's MLP on “The capital of France is” cuts “ Paris” from 46.9% to 16.0%.",
     learn: "mlp",
   },
   neuron: {
     title: "Neuron",
-    what: "One of the 1,536 internal units inside an MLP layer that checks for a pattern and adds a learned direction back to the token.",
-    why: "A single neuron often responds to several unrelated ideas at once because the model packs many concepts into 1,536 units.",
+    what: "One of the internal units inside an MLP layer that checks for a pattern and adds a learned direction back to the token.",
+    why: "A single neuron often responds to several unrelated ideas at once because the model packs in more concepts than it has neurons. SmolLM2-135M has 1,536 in each layer.",
     learn: "neuron",
   },
   activation: {
@@ -501,14 +501,14 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   swiglu: {
     title: "SwiGLU",
-    what: "The gated MLP formula used here: one projection is passed through a smooth switch (SiLU) and multiplied by a second projection.",
+    what: "A gated MLP formula, used by Llama-style models such as SmolLM2: one projection is passed through a smooth switch (SiLU) and multiplied by a second projection.",
     why: "Multiplying by a gate lets neurons switch features cleanly on or off instead of only adding.",
     learn: "mlp",
   },
   activation_function: {
     title: "Activation function",
-    what: "The curved mathematical function (normally SiLU) applied inside the MLP gate so the network can learn non-linear patterns.",
-    why: "In SwiGLU the MLP multiplies two projections together (act(gate) × up), so even with identity it stays bilinear (quadratic) rather than linear — though removing the curve still breaks the learned gating.",
+    what: "The curved mathematical function applied inside the MLP so the network can learn non-linear patterns. Llama-style models normally use SiLU, GPT-2 style models GELU.",
+    why: "Without the curve a plain MLP is only a straight-line step. In SwiGLU the MLP multiplies two projections together (act(gate) × up), so even with identity it stays bilinear (quadratic) rather than linear — though removing the curve still breaks the learned gating.",
     learn: "mlp",
   },
   sparsity: {
@@ -521,21 +521,21 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   // ---- Residual ----
   residual_stream: {
     title: "Residual stream",
-    what: "The main 576-number vector that carries each token from the embedding all the way through the 30 layers.",
+    what: "The main vector that carries each token from the embedding all the way through every layer.",
     why: "Layers don't overwrite it — every attention block and MLP reads from it and adds its own update on top.",
     learn: "residual",
   },
   layer: {
     title: "Layer",
-    what: "One complete processing stage containing an attention block and an MLP. This model stacks 30 layers in a row.",
+    what: "One complete processing stage containing an attention block and an MLP. SmolLM2-135M stacks 30 of them in a row.",
     why: "Early layers capture basic context and grammar, while later layers assemble facts and refine the next-token guess.",
-    example: "On “The capital of France is”, the model's best guess stays “ the” through L28 and flips to “ Paris” at L29.",
+    example: "In SmolLM2-135M, on “The capital of France is”, the best guess stays “ the” through L28 and flips to “ Paris” at L29.",
     learn: "transformer",
   },
   logit_lens: {
     title: "Logit lens",
-    what: "Peek at the model's current best guess after any intermediate layer by applying the final RMSNorm and passing the vector straight to the output table.",
-    why: "Lets you watch the prediction form step by step across the 30 layers.",
+    what: "Peek at the model's current best guess after any intermediate layer by applying the final norm and passing the vector straight to the output table.",
+    why: "Lets you watch the prediction form step by step, layer by layer.",
     learn: "lens",
   },
   dla: {
@@ -546,7 +546,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   steering_vector: {
     title: "Steering vector",
-    what: "A direction in the 576-number space representing a concept (like happiness), found by subtracting average vectors of contrasting prompts.",
+    what: "A direction in the space of token vectors representing a concept (like happiness), found by subtracting average vectors of contrasting prompts.",
     why: "Adding this vector during a run nudges the model's tone or topic without changing any weights.",
     learn: "steering",
   },
@@ -579,7 +579,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   cache_slot: {
     title: "Cache slot",
-    what: "One token's stored entry in the KV cache, holding its keys and values across all 30 layers.",
+    what: "One token's stored entry in the KV cache, holding its keys and values in every layer.",
     why: "Later tokens attend to these slots rather than re-reading the original prompt.",
     learn: "kv",
   },
@@ -635,9 +635,9 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   // ---- Output ----
   logits: {
     title: "Logits",
-    what: "The raw, unscaled score the model assigns to each of the 49,152 vocabulary tokens before converting them to percentages.",
+    what: "The raw, unscaled score the model assigns to every token in the vocabulary before converting them to percentages.",
     why: "Only the gaps between logits matter: a larger lead over other tokens turns into a much higher chance.",
-    example: "On “The capital of France is”, “ Paris” has logit 15.97 and “ the” has 15.40.",
+    example: "In SmolLM2-135M, on “The capital of France is”, “ Paris” has logit 15.97 and “ the” has 15.40.",
     learn: "logits",
   },
   softmax: {
@@ -649,15 +649,15 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   probability: {
     title: "Probability",
     what: "The percentage chance (from 0% to 100%) that a token will be picked as the next token.",
-    why: "All 49,152 token probabilities always add up to 100%.",
-    example: "After “The capital of France is”, “ Paris” has a 46.9% raw probability and “ the” has 26.6%.",
+    why: "The probabilities of every token in the vocabulary always add up to 100%.",
+    example: "In SmolLM2-135M, after “The capital of France is”, “ Paris” has a 46.9% raw probability and “ the” has 26.6%.",
     learn: "softmax",
   },
 
   // ---- Weights, Surgery, Training ----
   weights: {
     title: "Weights",
-    what: "The 134.5 million fixed numbers learned during training that define everything this model knows and does.",
+    what: "The fixed numbers learned during training that define everything a model knows and does. SmolLM2-135M has 134.5 million.",
     why: "When you edit weights here, you are directly changing the model's permanent knowledge and skills.",
     learn: "params",
   },
@@ -728,7 +728,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   layer_order: {
     title: "Layer order",
-    what: "The exact sequence of layers the model executes — normally 0 through 29, but here you can skip, repeat or reorder them.",
+    what: "The exact sequence of layers the model executes — normally every layer once, first to last, but here you can skip, repeat or reorder them.",
     why: "Middle layers are often surprisingly forgiving to skip, whereas early and late layers are critical.",
     learn: "layers",
   },
@@ -743,14 +743,14 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     title: "Loss",
     what: "The average surprise (cross-entropy) of the true next tokens in a text. Lower means the model predicted the text better.",
     why: "Training works by nudging weights to make this single number smaller.",
-    example: "On “The capital of France is Paris.”, this model's mean loss is 2.73 nats.",
+    example: "On “The capital of France is Paris.”, SmolLM2-135M's mean loss is 2.73 nats.",
     learn: "loss",
   },
   perplexity: {
     title: "Perplexity",
     what: "Roughly how many equally likely tokens the model is choosing between on average (e to the power of the loss). Lower is better.",
     why: "Easier to intuit than raw loss: perplexity 1 means 100% certain, while 20 means guessing among ~20 options.",
-    example: "On “The capital of France is Paris.”, this model's perplexity is 15.4.",
+    example: "On “The capital of France is Paris.”, SmolLM2-135M's perplexity is 15.4.",
     learn: "loss",
   },
   learning_rate: {
@@ -788,7 +788,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   gradient: {
     title: "Gradient",
     what: "For every weight, the direction and steepness that would lower the loss if that weight moved slightly.",
-    why: "Backpropagation computes all 134.5 million gradients in one backward pass so the optimizer knows which way to push.",
+    why: "Backpropagation computes the gradient for every weight in one backward pass so the optimizer knows which way to push.",
     learn: "gradient",
   },
   catastrophic_forgetting: {

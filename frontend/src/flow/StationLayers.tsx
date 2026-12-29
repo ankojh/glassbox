@@ -58,7 +58,7 @@ export function StationLayers({
   const cellName = layerName(flow.layers, safeIdx - 1);
 
   const lastTok = flow.tokens[flow.pos];
-  const nTotalLayers = info?.arch?.n_layers ?? 30;
+  const nTotalLayers = info?.arch?.n_layers ?? Math.max(0, flow.layers.length - 1);
   const nHeads = info?.arch?.n_heads ?? flow.looks?.heads;
   const nActiveLayers = Math.max(0, flow.layers.filter((l) => l.layer >= 0).length);
   const fullOrder = Array.from({ length: nTotalLayers }, (_, i) => i);

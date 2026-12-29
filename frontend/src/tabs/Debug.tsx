@@ -251,7 +251,7 @@ function LegacyDebug() {
 
   const order: number[] = Array.isArray(state?.knobs?.layer_order)
     ? (state!.knobs.layer_order as number[])
-    : Array.from({ length: info?.arch?.n_layers ?? 30 }, (_, i) => i);
+    : Array.from({ length: info?.arch?.n_layers ?? 0 }, (_, i) => i);
   const targetLayer = ctl.resolvedLayerChoice(live, order, debug.layerChoice);
   const targetPhase = debug.phaseFilter;
   const targetStage = debug.stageFilter;

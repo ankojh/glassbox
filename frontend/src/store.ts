@@ -787,6 +787,9 @@ export const useLab = create<Store>((set, get) => ({
         flow: null,
         flowState: freshInitialFlow(),
         editorFocus: null,
+        // A layer or head picked on the last model may not exist on this one; 0 always does.
+        selLayer: 0,
+        selHead: 0,
         lastStep: null,
         genLog: [],
         error: null,
@@ -797,7 +800,7 @@ export const useLab = create<Store>((set, get) => ({
   },
   tab: "flow",
   selPos: null,
-  selLayer: 10,
+  selLayer: 0, // set to startLayer() once the server has described the model
   selHead: 0,
   generating: false,
   online: true,
@@ -853,14 +856,14 @@ export const useLab = create<Store>((set, get) => ({
     try { localStorage.setItem("lab-tour", JSON.stringify(d)); } catch {}
   },
   setTab: (tab) => set({ tab }),
-  select: (p) => set(p as any),
+  select: (p) => set((s) => ({ ...p, ...fitSelection(s.state, s.info, { ...s, ...p }) })),
   setState: (s) => {
     if (s && (s as any).model_revision !== undefined) {
       get().syncModelRevision((s as any).model_revision, (s as any).model_id ?? undefined);
     }
     const n = s.tokens.length;
     const sp = get().selPos;
-    set({ state: s, rev: get().rev + 1, selPos: sp === null || sp >= n ? (n ? n - 1 : null) : sp });
+    set({ state: s, rev: get().rev + 1, selPos: sp === null || sp >= n ? (n ? n - 1 : null) : sp, ...fitSelection(s, get().info, get()) });
   },
   refresh: async (options) => {
     const { rev, modelRevision, flowState } = get();
@@ -888,7 +891,15 @@ export const useLab = create<Store>((set, get) => ({
     }
   },
   setError: (error) => set({ error }),
-  set: (p) => set(p as any),
+  set: (p) => set((s) => {
+    if (!p.info) return p;
+    // A model described for the first time starts on its own default layer; after that, only repair.
+    const before = revisionOf(s.info), now = revisionOf(p.info);
+    const pick = !s.info || before !== now
+      ? { selLayer: startLayer(nLayers(null, p.info)), selHead: 0 }
+      : { selLayer: s.selLayer, selHead: s.selHead };
+    return { ...p, ...fitSelection(s.state, p.info, pick) };
+  }),
 }));
 
 /** Fetch an analysis endpoint, refetching whenever the lab state changes. */
@@ -967,7 +978,26 @@ export function layerOf(slot: number, state: LabState | null): number {
   return order ? order[slot] : slot;
 }
 
+/** How many layer slots run, counting repeats. 0 until the server has described the model. */
 export function nLayers(state: LabState | null, info: Info | null): number {
   const order = state?.knobs?.layer_order;
-  return order ? order.length : info?.arch?.n_layers ?? 30;
+  return order ? order.length : Number(info?.arch?.n_layers) || 0;
+}
+
+/** Which slot to look at first: a third of the way in, where attention patterns are easy to read (10 of 30). */
+export function startLayer(slots: number): number {
+  return Math.max(0, Math.min(slots - 1, Math.round(slots / 3)));
+}
+
+const revisionOf = (info: Info | null) => info?.model_revision ?? info?.model?.model_revision;
+
+/** Keep the picked layer slot and head inside the loaded model. */
+export function fitSelection(state: LabState | null, info: Info | null, pick: { selLayer: number; selHead: number }) {
+  const rev = revisionOf(info);
+  // Mid-swap the state and the description can be about different models; the newer one is still on its way.
+  const layers = state && rev !== undefined && state.model_revision !== undefined && Number(rev) !== Number(state.model_revision)
+    ? nLayers(null, info) : nLayers(state, info);
+  const heads = Number(info?.arch?.n_heads) || 0;
+  const fit = (v: number, n: number) => (n ? Math.max(0, Math.min(n - 1, Math.trunc(v) || 0)) : v);
+  return { selLayer: fit(pick.selLayer, layers), selHead: fit(pick.selHead, heads) };
 }

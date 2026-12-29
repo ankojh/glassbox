@@ -57,6 +57,8 @@ import { StationLayers } from "../flow/StationLayers";
 import { StationResult, StationSampler } from "../flow/StationSampler";
 import { staleWatcher } from "../flow/staleWatch";
 import { StateWorkbench } from "../state/StateWorkbench";
+import { NotForModel } from "../components/NotForModel";
+import { modelShape } from "../model/shape";
 
 /** Rare characters are cut into pieces that have no letter of their own; show the same dotted ring as the pages do. */
 const vis = (text: string) => visRaw(text).replace(/\uFFFD+/g, PART);
@@ -246,7 +248,7 @@ export function Flow() {
 
   const fetchFlow = useCallback(
     async (opts?: { isRerun?: boolean; keepChanges?: boolean }) => {
-      if (useLab.getState().info?.arch?.state?.enabled) {
+      if (modelShape(useLab.getState().info).special) {
         setLoading(false);
         setRerunning(false);
         return null;
@@ -370,7 +372,7 @@ export function Flow() {
   useEffect(() => {
     if (generating || playRunRef.current || flowMutedDepth > 0) return;
     const liveInfo = useLab.getState().info;
-    if (!liveInfo || liveInfo.arch?.state?.enabled) return;
+    if (!liveInfo || modelShape(liveInfo).special) return;
     const fs = useLab.getState().flowState;
     if (fs.flow === null) {
       fetchFlow({ keepChanges: true });
@@ -1322,6 +1324,8 @@ export function Flow() {
       </div>
     );
   }
+  const special = modelShape(info).special;
+  if (special) return <NotForModel title="Flow" special={special} />;
 
   const rootCls = [
     "flow-col",
@@ -1767,7 +1771,7 @@ export function Flow() {
               )}
 
               <p className="faint detail-only">
-                Each strip averages the {dModel} numbers in groups of 12. Blue is negative, orange positive.
+                {dModel > 48 ? `Each strip has 48 bars, and each bar averages about ${Math.round(dModel / 48)} of the ${dModel} numbers.` : `Each strip spreads the ${dModel} numbers over 48 bars.`} Blue is negative, orange positive.
               </p>
 
               {openEdit[4] && !isStale(4) && (

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useRun } from "../store";
+import { useApi, useLab, useRun } from "../store";
 import { Card, Check, ErrorBox, Explain, Field, Loading, Num, Seg, Slider, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
 import { LineChart, TokenHeat } from "../components/charts";
@@ -18,6 +18,7 @@ import { PreferenceWorkbench } from "../preference/PreferenceWorkbench";
 import { DistillWorkbench } from "../distill/DistillWorkbench";
 import { ResetWeightsButton } from "../weights/ResetWeights";
 import { useWeightReset, useWeightsCleared } from "../weights/reset";
+import { needsLayer, scopeAvailable, scopeSize, TRAIN_SCOPES, trainBlocked, useModelShape, type TrainScope } from "../model/shape";
 
 export function Training() {
   const tr = useRun<any>();
@@ -27,8 +28,19 @@ export function Training() {
   const [onlyAnswer, setOnlyAnswer] = useState(true);
   const [steps, setSteps] = useState(10);
   const [lr, setLr] = useState(3e-4);
-  const [scope, setScope] = useState("mlp");
-  const [layer, setLayer] = useState(20);
+  const m = useModelShape();
+  const order = useLab((s) => s.state?.knobs.layer_order ?? null) as number[] | null;
+  const { data: weights } = useApi<any>("/weights");
+  const tensors: any[] = m.layers === null ? [] : weights?.tensors ?? [];
+  const [pickedScope, setScope] = useState<TrainScope>("mlp");
+  // Stored layer numbers, not places in the running order. Until one is picked, start two thirds of the way in.
+  const [picked, setLayer] = useState<{ layer: number; model: string } | null>(null);
+  const layers = m.layers ?? 0;
+  const layer = picked && picked.model === m.name ? picked.layer : Math.min(Math.max(0, layers - 1), Math.round((layers * 2) / 3));
+  const available = (s: TrainScope) => !tensors.length || scopeAvailable(tensors, s, layers);
+  const scope = available(pickedScope) ? pickedScope : "all";
+  const blocked = trainBlocked(tensors, scope, layer, m, order);
+  const missing = TRAIN_SCOPES.filter((s) => !available(s.v));
   const [opt, setOpt] = useState<"adam" | "sgd">("adam");
   const [evalText, setEvalText] = useState("The capital of France is Paris. Water boils at 100 degrees Celsius.");
   const losses: number[] = tr.data?.losses ?? [];
@@ -37,9 +49,10 @@ export function Training() {
   const [measuredOff, setMeasuredOff] = useState(false);
   useWeightsCleared(() => { setTrainedOff(true); setMeasuredOff(true); });
   const train = async () => {
+    if (blocked) return;
     setTrainedOff(false);
     useWeightReset.setState({ training: true });
-    await tr.run("/train", { text, steps, lr, scope, layer, optimizer: opt, prompt: onlyAnswer ? prompt : null });
+    await tr.run("/train", { text, steps, lr, scope, ...(needsLayer(scope) ? { layer } : {}), optimizer: opt, prompt: onlyAnswer ? prompt : null });
     useWeightReset.setState({ training: false });
   };
   return (
@@ -48,7 +61,7 @@ export function Training() {
         title="Training"
         info="loss"
         sub="Run live gradient descent on custom text, watch the loss drop, and check what the model forgets."
-        analogy="Like nudging millions of dials a tiny bit after every wrong guess so the model is less surprised next time."
+        analogy="Like nudging every dial a tiny bit after every wrong guess so the model is less surprised next time."
       />
       <CorpusWorkbench />
       <div style={{ height: 14 }} />
@@ -59,7 +72,8 @@ export function Training() {
       <LossWorkbench />
       <div style={{ height: 14 }} />
       <BackwardWorkbench />
-      <OptimizerWorkbench />
+      {/* It continues from a backward trace, which only ordinary text models can make. */}
+      {!m.special && <OptimizerWorkbench />}
       <div style={{ height: 14 }} />
       <FitWorkbench />
       <div style={{ height: 14 }} />
@@ -78,17 +92,27 @@ export function Training() {
           {onlyAnswer && <Field label="prompt part (must be the start of the training text)"><input className="input mono" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></Field>}
           <div className="row">
             <span className="label">Weights allowed to change</span>
-            <select className="input" value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Scope">
-              <option value="all">everything (134.5M)</option>
-              <option value="mlp">all MLPs</option>
-              <option value="attention">all attention</option>
-              <option value="layer">one whole layer</option>
-              <option value="layer_mlp">one layer's MLP</option>
-              <option value="norms">norm gains only</option>
-              <option value="embedding">embedding table</option>
+            <select className="input" value={scope} onChange={(e) => setScope(e.target.value as TrainScope)} aria-label="Scope" disabled={!!m.special}>
+              {TRAIN_SCOPES.map((s) => (
+                <option key={s.v} value={s.v} disabled={!available(s.v)}>
+                  {s.l}{!available(s.v) ? " (not on this model)" : tensors.length && !needsLayer(s.v) ? ` (${scopeSize(tensors, s.v, layer)})` : ""}
+                </option>
+              ))}
             </select>
-            {(scope === "layer" || scope === "layer_mlp") && <><span className="faint">layer</span><Num value={layer} onChange={setLayer} min={0} max={29} label="Layer" /></>}
+            {needsLayer(scope) && layers > 0 && (
+              <>
+                <span className="faint">layer</span>
+                <Num value={layer} onChange={(v) => setLayer({ layer: v, model: m.name })} min={0} max={layers - 1} label="Layer" />
+                <span className="faint">{layers === 1 ? "the only one" : `0 to ${layers - 1}`}{!blocked && ` · ${scopeSize(tensors, scope, layer)} numbers`}</span>
+              </>
+            )}
           </div>
+          {!m.special && tensors.length > 0 && missing.length > 0 && (
+            <p className="faint" data-testid="train-scope-note" style={{ margin: 0 }}>
+              Quick training finds parts by the names Llama-style models use, and this model names its parts differently. You can still train everything, or all MLPs. To try the other choices, load a Llama-style model in Model builder.
+            </p>
+          )}
+          {blocked && tensors.length > 0 && <p className="stale-result" role="status" data-testid="train-blocked">{blocked}</p>}
           <div className="grid3">
             <Slider label="learning rate" info="learning_rate" value={lr} min={1e-6} max={1e-2} log onChange={setLr} format={(v) => v.toExponential(1)} />
             <Slider label="steps" info="training_steps" value={steps} min={1} max={60} step={1} onChange={setSteps} />
@@ -96,7 +120,7 @@ export function Training() {
           <div className="row">
             <Seg value={opt} onChange={setOpt} label="Optimizer" info="optimizer" options={[{ v: "adam", l: "Adam" }, { v: "sgd", l: "plain SGD" }]} />
             <span className="faint"><Info term="adam" /> Adam · <Info term="sgd" /> SGD</span>
-            <button className="btn primary" disabled={tr.loading} onClick={() => void train()}>Train</button>
+            <button className="btn primary" disabled={tr.loading || blocked !== null} onClick={() => void train()}>Train</button>
             <Loading on={tr.loading} label="training…" />
             <ResetWeightsButton />
           </div>

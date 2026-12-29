@@ -1,7 +1,8 @@
 import React from "react";
 import { api, decode } from "../api";
 import { generate } from "../gen";
-import { useLab, LabState, TabId } from "../store";
+import { layerOf, nLayers, startLayer, useLab, LabState, TabId } from "../store";
+import { layerPrefix, modelShape, repeatTestBlocked, type ModelShape } from "../model/shape";
 import { fmt, pct, vis } from "../lib/color";
 
 export type Ctx = {
@@ -10,6 +11,8 @@ export type Ctx = {
   selLayer: number;
   selHead: number;
   data: Record<string, any>;
+  /** What the loaded model is built from, so a step never names a layer or head it doesn't have. */
+  m: ModelShape;
   lessons?: any;
 };
 
@@ -41,6 +44,50 @@ const genTokens = (s: LabState) => s.tokens.filter((t) => t.src === "gen");
 const noEdits = (s: LabState) =>
   s.interventions.length === 0 && s.modified_weights.length === 0 && s.cache.policy === "truncate" &&
   Object.keys(s.knobs).every((k) => JSON.stringify(s.knobs[k]) === JSON.stringify(s.default_knobs[k]));
+
+/** The lessons were written and measured on this model. */
+export const LESSON_MODEL = "SmolLM2-135M";
+export const isLessonModel = (m: ModelShape) => m.name.startsWith(LESSON_MODEL);
+
+const shape = () => modelShape(L().info);
+/** How many layers one pass runs, counting repeats. */
+const passes = (s: LabState, m: ModelShape) => s.knobs.layer_order?.length ?? m.layers;
+/** Six heads, or every head in a model that has fewer. */
+const sixHeads = (s: LabState, m: ModelShape) =>
+  Math.min(6, new Set(s.knobs.layer_order ?? Array.from({ length: m.layers ?? 1 }, (_, i) => i)).size * (m.heads ?? 6));
+/** A layer to steer at, a third of the way in: layer 10 of 30. */
+const steerSlot = () => startLayer(nLayers(L().state, L().info));
+const builtAt = (s: LabState): number | null => s.vectors.find((v) => v.name === "happy")?.layer ?? null;
+/** The second layer to run, or the only one. */
+const secondLayer = () => { const s = L().state; return layerOf(Math.min(1, Math.max(0, nLayers(s, L().info) - 1)), s); };
+
+/** The top heads by score, each once: a layer that runs twice has a row for every run. */
+function strongestHeads(test: { induction: any; order: number[] }, n: number): { layer: number; heads: number[] }[] {
+  const seen = new Set<string>(), out: { layer: number; heads: number[] }[] = [];
+  for (const h of argmaxGrid(test.induction)) {
+    const layer = test.order[h.layer], key = `${layer}.${h.head}`;
+    if (out.length < n && !seen.has(key)) { seen.add(key); out.push({ layer, heads: [h.head] }); }
+  }
+  return out;
+}
+/** Whether this exact head is switched off everywhere: the edit is on, zeroes it, and covers every token and every run. */
+const headIsOff = (s: LabState, layer: number, head: number) => s.interventions.some((i) =>
+  i.type === "head" && i.enabled !== false && (i.mode === undefined || i.mode === "zero") &&
+  (i.layer === undefined || i.layer === null || i.layer === "all" || [i.layer].flat().includes(layer)) &&
+  (i.heads === undefined || i.heads === null || i.heads === "all" || [i.heads].flat().includes(head)) &&
+  (i.positions === undefined || i.positions === null || i.positions === "all") && i.uids == null && i.slot == null && i.slots == null);
+/** The heads this test ranked highest are all off. With no test there is nothing to have removed. */
+function strongestAreOff(c: Ctx): boolean {
+  const heads = c.data.ind ? strongestHeads(c.data.ind, sixHeads(c.s, c.m)) : [];
+  return heads.length > 0 && heads.every((h) => headIsOff(c.s, h.layer, h.heads[0]));
+}
+
+/** Random tokens said twice, or the reason this model can't take the test. */
+async function repeatTest() {
+  const why = repeatTestBlocked(shape());
+  if (why) throw new Error(why);
+  return api.post("/induction", { n: 24, seed: 0 });
+}
 
 async function cleanSlate() {
   const s = L().state!;
@@ -82,10 +129,10 @@ export const LESSONS: Lesson[] = [
       { text: "Start from a clean model, with no edits left over from earlier experiments.", action: { label: "Reset everything", run: cleanSlate }, check: (c) => noEdits(c.s) },
       { text: "Use a short chat prompt.", action: { label: "Prompt: “Name three colours.”", run: () => chat("Name three colours.") }, check: (c) => c.s.compose.messages.some((m) => m.content === "Name three colours.") },
       {
-        text: (c) => <>Press <b>Step</b> in the left panel three times. Each press runs all 30 layers once and adds exactly one token.<Hint>({Math.min(3, genTokens(c.s).length)}/3 so far)</Hint></>,
+        text: (c) => <>Press <b>Step</b> in the left panel three times. Each press runs {passes(c.s, c.m) === 1 ? "the model's one layer" : passes(c.s, c.m) === null ? "every layer" : `all ${passes(c.s, c.m)} layers`} once and adds exactly one token.<Hint>({Math.min(3, genTokens(c.s).length)}/3 so far)</Hint></>,
         action: { label: "Step once", run: () => generate(1, false) }, check: (c) => genTokens(c.s).length >= 3,
       },
-      { text: <>In <b>How the next token is chosen</b>, the first card is the model's raw opinion over all 49,152 tokens. The cards after it are the sampler trimming that list. Follow the chosen token's probability from card to card.</>, tab: "sampling" },
+      { text: (c) => <>In <b>How the next token is chosen</b>, the first card is the model's raw opinion over {c.m.vocab === null ? "every token it knows" : `all ${c.m.vocab.toLocaleString()} tokens it knows`}. The cards after it are the sampler trimming that list. Follow the chosen token's probability from card to card.</>, tab: "sampling" },
       { text: <>Switch the sampler to <b>Greedy</b>, then Step again. Now there's no draw: the top token always wins, and the dice bar disappears.</>, action: { label: "Set greedy", run: () => sampler({ mode: "greedy" }) }, check: (c) => c.s.sampler.mode === "greedy" },
     ],
     takeaway: "The network only ever produces a probability distribution. Everything you read was chosen from it one token at a time, and every choice becomes input for the next one.",
@@ -123,13 +170,13 @@ export const LESSONS: Lesson[] = [
       {
         text: (c) => <>Jump to the strongest <b>previous-token head</b>: the head that most consistently looks one token back.{c.data.prevHead && <Hint>Found L{c.data.prevHead.layer} head {c.data.prevHead.head} ({pct(c.data.prevHead.value, 0)} of its attention on the previous token).</Hint>}</>,
         tab: "attention",
-        action: { label: "Find it", run: async () => { const h = await api.get("/heads"); const best = argmaxGrid(h.prev).find((x) => x.layer > 0)!; remember({ prevHead: best }); L().select({ selLayer: best.layer, selHead: best.head }); } },
-        check: (c) => !!c.data.prevHead && c.selLayer === c.data.prevHead.layer && c.selHead === c.data.prevHead.head,
+        action: { label: "Find it", run: async () => { const h = await api.get("/heads"); const all = argmaxGrid(h.prev); const best = all.find((x) => x.layer > 0) ?? all[0]; remember({ prevHead: { ...best, slot: best.layer, layer: layerOf(best.layer, L().state) } }); L().select({ selLayer: best.layer, selHead: best.head }); } },
+        check: (c) => !!c.data.prevHead && c.selLayer === c.data.prevHead.slot && c.selHead === c.data.prevHead.head,
       },
-      { text: <>Its big heatmap should show a bright line just below the diagonal. Click a few rows: each token looks at its left neighbour. Compare it with head 0 of layer 0.</>, tab: "attention" },
+      { text: <>Its big heatmap should show a bright line just below the diagonal. Click a few rows: each token looks at its left neighbour. Compare it with another head in the same layer.</>, tab: "attention" },
       { text: <>Press <b>Ablate head</b> in <b>Intervene on attention</b> (zero mode). It now shows up in Active edits.</>, tab: "attention", action: { label: "Ablate it", run: async () => { const h = L().tourData.prevHead; if (h) await act("/interventions", { type: "head", layer: h.layer, heads: [h.head], mode: "zero" }); } }, check: (c) => c.s.interventions.some((i) => i.type === "head") },
       { text: <>Open <b>Experiments → With vs without</b> and press Compare. A single head usually barely matters (small KL): other heads cover for it.</>, tab: "experiments" },
-      { text: "Now remove all attention in layer 1 and compare again. Whole layers are not redundant.", action: { label: "Zero attention in L1", run: () => act("/interventions", { type: "component", component: "attn", layer: 1, scale: 0 }) }, check: (c) => c.s.interventions.some((i) => i.type === "component") },
+      { text: "Now remove all attention in one early layer and compare again. Whole layers are not redundant.", action: { label: "Zero attention in an early layer", run: () => act("/interventions", { type: "component", component: "attn", layer: secondLayer(), scale: 0 }) }, check: (c) => c.s.interventions.some((i) => i.type === "component") },
     ],
     takeaway: "Heads specialise, and many are redundant. Ablation (remove it, measure the damage) is the basic tool for asking whether a part matters.",
   },
@@ -139,20 +186,20 @@ export const LESSONS: Lesson[] = [
     steps: [
       { text: "Start clean.", action: { label: "Reset everything", run: cleanSlate }, check: (c) => noEdits(c.s) },
       {
-        text: (c) => <>Run the <b>induction test</b>: 24 random tokens, then the same 24 again. The model can't predict the first copy but can copy the second.{c.data.ind && <Hint>Loss on first copy {fmt(c.data.ind.loss_first, 1)}, on the repeat {fmt(c.data.ind.loss_second, 1)}.</Hint>}</>,
+        text: (c) => <>Run the <b>induction test</b>: 24 random tokens, then the same 24 again. The model can't predict the first copy but can copy the second.{repeatTestBlocked(c.m) && <Hint>{repeatTestBlocked(c.m)}</Hint>}{c.data.ind && <Hint>Loss on first copy {fmt(c.data.ind.loss_first, 1)}, on the repeat {fmt(c.data.ind.loss_second, 1)}.</Hint>}</>,
         tab: "attention",
-        action: { label: "Run the test", run: async () => remember({ ind: await api.post("/induction", { n: 24, seed: 0 }) }) },
+        action: { label: "Run the test", run: async () => remember({ ind: await repeatTest() }) },
         check: (c) => !!c.data.ind,
       },
-      { text: <>In the <b>Head atlas</b>, choose <b>induction</b> and run the test there too. The bright cells (around layers 17–18) are induction heads: they attend to whatever followed the last occurrence of the current token.</>, tab: "attention" },
+      { text: (c) => <>In the <b>Head atlas</b>, choose <b>induction</b> and run the test there too. The bright cells{isLessonModel(c.m) ? " (around layers 17–18)" : ""} are induction heads: they attend to whatever followed the last occurrence of the current token.</>, tab: "attention" },
       {
-        text: "Ablate the six strongest induction heads.",
-        action: { label: "Ablate top 6", run: async () => { const d = L().tourData.ind; if (!d) return; for (const h of argmaxGrid(d.induction).slice(0, 6)) await act("/interventions", { type: "head", layer: d.order[h.layer], heads: [h.head], mode: "zero" }); } },
-        check: (c) => c.s.interventions.filter((i) => i.type === "head").length >= 6,
+        text: (c) => sixHeads(c.s, c.m) === 6 ? "Ablate the six strongest induction heads." : `Ablate the ${sixHeads(c.s, c.m)} strongest induction heads, which is every head this model has.`,
+        action: { label: "Ablate them", run: async () => { const d = L().tourData.ind; if (!d) throw new Error("Run the induction test first, so there are heads to pick."); for (const h of strongestHeads(d, sixHeads(L().state!, shape()))) await act("/interventions", { type: "head", ...h, mode: "zero" }); } },
+        check: strongestAreOff,
       },
       {
         text: (c) => <>Run the test again. The loss on the repeated half should jump: the model has lost most of its ability to copy.{c.data.ind2 && <Hint>Now {fmt(c.data.ind2.loss_second, 1)} on the repeat (was {fmt(c.data.ind?.loss_second, 1)}).</Hint>}</>,
-        action: { label: "Run again", run: async () => remember({ ind2: await api.post("/induction", { n: 24, seed: 0 }) }) },
+        action: { label: "Run again", run: async () => remember({ ind2: await repeatTest() }) },
         check: (c) => !!c.data.ind2,
       },
     ],
@@ -164,7 +211,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       { text: "Clean model, greedy sampling, and the prompt “The capital of France is”.", action: { label: "Set it up", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("The capital of France is"); } }, check: (c) => c.s.compose.mode === "raw" && c.s.text.startsWith("The capital of France is") },
       { text: "Select the last token, “ is”: the position whose prediction we care about.", action: { label: "Select it", run: async () => { const s = L().state!; L().select({ selPos: s.tokens.length - 1 }); } }, check: (c) => c.selPos === c.s.tokens.length - 1 },
-      { text: <>In the <b>Logit lens</b>, read the highlighted column top to bottom. Early layers echo punctuation, the middle guesses “ the”, and “ Paris” only wins at the very last layer.</>, tab: "residual" },
+      { text: (c) => <>In the <b>Logit lens</b>, read the highlighted column top to bottom. {isLessonModel(c.m) ? "Early layers echo punctuation, the middle guesses “ the”, and “ Paris” only wins at the very last layer." : "Watch where the best guess changes and which layer settles it."}</>, tab: "residual" },
       { text: <>Switch the lens to <b>chance of final answer</b> to watch the probability of “ Paris” creep up, then jump at the end.</>, tab: "residual" },
       { text: <>In <b>Who pushed for this prediction?</b>, find the MLP layer that adds the most to the logit. Late MLPs usually do the heavy lifting.</>, tab: "residual" },
       { text: "Step once to confirm what the model writes.", action: { label: "Step", run: () => generate(1, false) }, check: (c) => genTokens(c.s).some((t) => t.text.trim() === "Paris") },
@@ -176,8 +223,8 @@ export const LESSONS: Lesson[] = [
     goal: "Change the model's mood without touching a single weight.",
     steps: [
       { text: "Clean model, greedy sampling, and a neutral prompt.", action: { label: "Prompt “Describe your day in two sentences.”", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await chat("Describe your day in two sentences."); } }, check: (c) => c.s.compose.messages.some((m) => m.content.includes("Describe your day")) },
-      { text: <>Build a <b>happy</b> vector at layer 10: the average activation of cheerful sentences minus that of gloomy ones.</>, tab: "residual", action: { label: "Build it", run: async () => { L().select({ selLayer: 10 }); await act("/vectors", { kind: "contrast", name: "happy", positive: ["I love this. What a wonderful, happy, joyful day!", "This is great, I'm so delighted."], negative: ["I hate this. What a terrible, sad, miserable day.", "This is awful, I'm so upset."], layer: 10, hook: "resid_pre", reduce: "mean" }); } }, check: (c) => c.s.vectors.some((v) => v.name === "happy") },
-      { text: "Add it to every token's residual stream at layer 10, with strength 4.", action: { label: "Steer ×4", run: () => act("/interventions", { type: "steer", vector: "happy", layer: 10, coef: 4, hook: "resid_pre", positions: "all" }) }, check: (c) => c.s.interventions.some((i) => i.type === "steer") },
+      { text: (c) => <>Build a <b>happy</b> vector at layer {builtAt(c.s) ?? layerOf(startLayer(nLayers(c.s, L().info)), c.s)}: the average activation of cheerful sentences minus that of gloomy ones.</>, tab: "residual", action: { label: "Build it", run: async () => { const slot = steerSlot(); L().select({ selLayer: slot }); await act("/vectors", { kind: "contrast", name: "happy", positive: ["I love this. What a wonderful, happy, joyful day!", "This is great, I'm so delighted."], negative: ["I hate this. What a terrible, sad, miserable day.", "This is awful, I'm so upset."], layer: layerOf(slot, L().state), hook: "resid_pre", reduce: "mean" }); } }, check: (c) => c.s.vectors.some((v) => v.name === "happy") },
+      { text: "Add it to every token's residual stream at that same layer, with strength 4.", action: { label: "Steer ×4", run: () => act("/interventions", { type: "steer", vector: "happy", layer: builtAt(L().state!) ?? layerOf(steerSlot(), L().state), coef: 4, hook: "resid_pre", positions: "all" }) }, check: (c) => c.s.interventions.some((i) => i.type === "steer") },
       { text: <>Open <b>Experiments → With vs without</b> and Compare. The two greedy continuations come from the same prompt and the same weights.</>, tab: "experiments" },
       { text: "Flip the sign to −4 and compare again: the same direction, pushed the other way.", action: { label: "Make it −4", run: async () => { const iv = L().state!.interventions.find((i) => i.type === "steer"); if (iv) await act(`/interventions/${iv.id}`, { coef: -4 }); } }, check: (c) => c.s.interventions.some((i) => i.type === "steer" && i.coef < 0) },
       { text: "Push it to 12 and compare. Too strong a push knocks the residual stream off the paths the model knows, and the text collapses into repetition.", action: { label: "Make it 12", run: async () => { const iv = L().state!.interventions.find((i) => i.type === "steer"); if (iv) await act(`/interventions/${iv.id}`, { coef: 12 }); } }, check: (c) => c.s.interventions.some((i) => i.type === "steer" && i.coef >= 12) },
@@ -190,7 +237,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       { text: "Clean model, greedy, and a prompt that ends right before a word it should recall.", action: { label: "Prompt “The password is banana. Remember: the password is”", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("The password is banana. Remember: the password is"); } }, check: (c) => c.s.text.includes("banana") && c.s.compose.mode === "raw" },
       { text: (c) => <>Preview the next token. “ banana” should lead.{c.data.kv1 && <Hint>{showTop(c.data.kv1)}</Hint>}</>, action: { label: "Preview", run: async () => remember({ kv1: await peekTop() }) }, check: (c) => !!c.data.kv1 },
-      { text: <>Switch the cache policy to <b>keep stale entries</b> and freeze every token's position, so that deleting a token won't shift the others' RoPE angles.</>, tab: "cache", action: { label: "Keep stale + freeze positions", run: async () => { await act("/policy", { policy: "keep" }); await act("/context", { op: "freeze_pos" }); await act("/cache/process"); } }, check: (c) => c.s.cache.policy === "keep" && c.s.tokens.every((t) => t.custom_pos) },
+      { text: <>Switch the cache policy to <b>keep stale entries</b> and freeze every token's position, so that deleting a token won't shift the others.</>, tab: "cache", action: { label: "Keep stale + freeze positions", run: async () => { await act("/policy", { policy: "keep" }); await act("/context", { op: "freeze_pos" }); await act("/cache/process"); } }, check: (c) => c.s.cache.policy === "keep" && c.s.tokens.every((t) => t.custom_pos) },
       { text: <>Delete “ banana” from the context. The text no longer contains it, but its keys and values stay in the cache as a <b>ghost</b> slot (purple in the 3D view).</>, action: { label: "Delete “ banana”", run: async () => { const s = L().state!; const idx = s.tokens.filter((t) => t.text.trim() === "banana").map((t) => t.i).sort((a, b) => b - a); for (const i of idx) await act("/context", { op: "delete", start: i }); } }, check: (c) => !c.s.tokens.some((t) => t.text.trim() === "banana") && c.s.cache.ghost > 0 },
       { text: (c) => <>Preview again. The model still says “ banana”: it's reading the ghost.{c.data.kv2 && <Hint>{showTop(c.data.kv2)}</Hint>}</>, action: { label: "Preview", run: async () => remember({ kv2: await peekTop() }) }, check: (c) => !!c.data.kv2 },
       { text: (c) => <>Now <b>Rebuild from context</b> and preview. With an honest cache the word is gone, and so is the memory.{c.data.kv3 && <Hint>{showTop(c.data.kv3)}</Hint>}</>, action: { label: "Rebuild + preview", run: async () => { const r = await api.post("/cache/edit", { op: "rebuild" }); L().setState(r.state); remember({ kv3: await peekTop() }); } }, check: (c) => !!c.data.kv3 },
@@ -214,8 +261,8 @@ export const LESSONS: Lesson[] = [
     goal: "Damage the weights to see how robust they are, then change them on purpose with gradient descent.",
     steps: [
       { text: "Clean model, greedy, and a question it can't know the answer to.", action: { label: "Prompt “Q: What is the name of the lab's mascot?”", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); } }, check: (c) => c.s.text.includes("mascot") && genTokens(c.s).length > 0 },
-      { text: "Quantize every layer to 4 bits and generate. Each weight now takes one of only 16 values. The text bends but mostly holds.", tab: "weights", action: { label: "4-bit + generate", run: async () => { await act("/weights/edit", { op: "quantize", names: ["model.layers.*"], bits: 4 }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); remember({ q4: true }); } }, check: (c) => !!c.data.q4 },
-      { text: "Now 3 bits (8 values). Quality falls off a cliff.", action: { label: "3-bit + generate", run: async () => { await act("/weights/edit", { op: "reset_all" }); await act("/weights/edit", { op: "quantize", names: ["model.layers.*"], bits: 3 }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); remember({ q3: true }); } }, check: (c) => !!c.data.q3 },
+      { text: "Quantize every layer to 4 bits and generate. Each weight now takes one of only 16 values. The text bends but mostly holds.", tab: "weights", action: { label: "4-bit + generate", run: async () => { await act("/weights/edit", { op: "quantize", names: [layerPrefix(shape(), "*")], bits: 4 }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); remember({ q4: true }); } }, check: (c) => !!c.data.q4 },
+      { text: "Now 3 bits (8 values). Quality falls off a cliff.", action: { label: "3-bit + generate", run: async () => { await act("/weights/edit", { op: "reset_all" }); await act("/weights/edit", { op: "quantize", names: [layerPrefix(shape(), "*")], bits: 3 }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); remember({ q3: true }); } }, check: (c) => !!c.data.q3 },
       { text: "Restore the original weights.", action: { label: "Reset all weight changes", run: async () => { await act("/weights/edit", { op: "reset_all" }); remember({ restored: true }); } }, check: (c) => !!c.data.restored && c.s.modified_weights.length === 0 },
       {
         text: (c) => <>Teach it a fact: 10 steps of Adam on one Q&A pair, changing only the MLPs. Watch the loss drop to almost zero in the <b>Training</b> tab.{c.data.train && <Hint>Loss {fmt(c.data.train.losses[0], 2)} → {fmt(c.data.train.losses.at(-1), 3)} in {fmt(c.data.train.seconds, 0)} s.</Hint>}</>,

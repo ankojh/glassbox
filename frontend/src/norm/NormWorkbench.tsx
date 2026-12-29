@@ -114,7 +114,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
     if (Array.isArray(initial.order) && initial.order.length) return initial.order as number[];
     return null;
   }, [state?.knobs?.layer_order, initial.order]);
-  const slotCount = layerOrder ? layerOrder.length : Number(info?.arch?.n_layers ?? 30);
+  const slotCount = layerOrder ? layerOrder.length : Number(info?.arch?.n_layers ?? 0);
   const layerForSlot = (slot: number) => (layerOrder && layerOrder[slot] !== undefined ? Number(layerOrder[slot]) : slot);
 
   const [tokenInput, setTokenInput] = useState(String(initial.token));
@@ -544,7 +544,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
                 aria-label="Slot index"
                 value={slotInput}
                 onChange={(e) => setSlotInput(e.target.value)}
-                title={`slot 0..${slotCount - 1}; preserves repeated layers and occurrence order`}
+                title={`slot 0..${Math.max(0, slotCount - 1)}; preserves repeated layers and occurrence order`}
               />
             </label>
             <label className="small">

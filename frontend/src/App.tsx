@@ -42,7 +42,7 @@ type MenuItem = { id: TabId; label: string; desc: string };
 const EXPLORE_ITEMS: MenuItem[] = [
   { id: "overview", label: "Overview", desc: "Architecture map, model stats, and 3D skyline" },
   { id: "tokens", label: "Tokens", desc: "How text splits into token pieces and IDs" },
-  { id: "embeddings", label: "Embeddings", desc: "The 576-number meaning vectors tokens start as" },
+  { id: "embeddings", label: "Embeddings", desc: "The meaning vectors tokens start as" },
   { id: "attention", label: "Attention", desc: "Which earlier words each word looks at" },
   { id: "mlp", label: "MLP", desc: "Per-token neurons that store and transform facts" },
   { id: "residual", label: "Residual", desc: "Watch each token’s guess evolve layer by layer" },
@@ -52,11 +52,14 @@ const EXPLORE_ITEMS: MenuItem[] = [
 
 const TINKER_ITEMS: MenuItem[] = [
   { id: "weights", label: "Weights", desc: "Inspect and edit the model’s learned matrices" },
-  { id: "surgery", label: "Surgery", desc: "Toggle norms, RoPE, causal mask, or layer order" },
+  { id: "surgery", label: "Surgery", desc: "Toggle norms, positions, causal mask, or layer order" },
   { id: "builder", label: "Model builder", desc: "Create, initialize, save and reload a tiny model from scratch" },
   { id: "training", label: "Training", desc: "Run live gradient steps and watch loss drop" },
   { id: "experiments", label: "Experiments", desc: "Compare edits, patch activations, and attribute tokens" },
 ];
+
+/** Tabs whose picks (a neuron, a tensor, a cache cell) only mean something on the model they were made on. */
+const READS_MODEL = new Set<TabId>(["embeddings", "attention", "mlp", "residual", "cache", "weights"]);
 
 function NavMenu({
   label,
@@ -332,6 +335,17 @@ export default function App() {
     return () => clearInterval(h);
   }, []);
 
+  // State can report a new model before its description is refetched; don't wait for the next poll.
+  const modelRevision = useLab((s) => s.modelRevision);
+  useEffect(() => {
+    const { info: known } = useLab.getState();
+    const described = known?.model_revision ?? known?.model?.model_revision;
+    if (!known || !modelRevision || Number(described) === modelRevision) return;
+    api.get("/info").then((next) => {
+      if (Number(next?.model_revision ?? next?.model?.model_revision) === useLab.getState().modelRevision) set({ info: next });
+    }).catch(() => {});
+  }, [modelRevision, set]);
+
   const view = {
     flow: <Flow />,
     debug: <Debug />,
@@ -495,7 +509,7 @@ export default function App() {
                   <ModelPicker />
                 </div>
               ) : (
-                <div key={tab} className="tab-stage">
+                <div key={READS_MODEL.has(tab) ? `${tab}@${modelRevision}` : tab} className="tab-stage">
                   {view}
                 </div>
               )}

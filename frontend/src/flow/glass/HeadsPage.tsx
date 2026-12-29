@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { api, staleDetail, decode, type Enc } from "../../api";
 import { fmt, pct } from "../../lib/color";
+import { repeatTestBlocked, useModelShape } from "../../model/shape";
 import { stepById } from "../journey/steps";
 import { percent } from "./moments";
 import { cleanWord, quotedWord, isBreak, namedWord } from "./partShared";
@@ -38,6 +39,7 @@ function statsOf(h: HeadsData, slot: number, T: number): HeadStats[] {
 /** The existing induction test: random tokens, twice in a row. */
 function RepeatCheck({ slot }: { slot: number }) {
   const { j } = useAttention();
+  const noTest = repeatTestBlocked(useModelShape());
   const [busy, setBusy] = useState(false);
   // The result belongs to the answer on screen: another model or an edit makes it out of date.
   const [kept, setKept] = useState<{ flow: unknown; test: RepeatTest } | null>(null);
@@ -56,7 +58,8 @@ function RepeatCheck({ slot }: { slot: number }) {
   const here = row.length ? row.indexOf(Math.max(...row)) : -1;
   return (
     <>
-      <button type="button" className="fi-pill-link" disabled={busy || j.locked} onClick={run}>{busy ? "Running…" : "Test every head on random tokens, said twice"}</button>
+      <button type="button" className="fi-pill-link" disabled={busy || j.locked || noTest !== null} onClick={run}>{busy ? "Running…" : "Test every head on random tokens, said twice"}</button>
+      {noTest && <p data-testid="repeat-test-unavailable">{noTest}</p>}
       {err && <p role="alert">{err}</p>}
       {got && a && (
         <p role="status">

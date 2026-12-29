@@ -4,6 +4,7 @@ import { useLab } from "../store";
 import { Card, Check, Explain, Field, Num, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
 import { vis } from "../lib/color";
+import { some, useModelShape } from "../model/shape";
 import { tokDisplay } from "../panels/ContextPanel";
 import { TextSandboxPanel } from "../text/TextSandboxPanel";
 
@@ -15,12 +16,13 @@ function hueFor(i: number) {
 function Playground() {
   const [text, setText] = useState("Tokenization splits unbelievably long words, emojis 🧪, code like x+=1 and numbers like 1234567.");
   const [toks, setToks] = useState<any[]>([]);
+  const modelRevision = useLab((s) => s.modelRevision);
   const theme = useLab((s) => s.theme);
   const act = useLab((s) => s.act);
   useEffect(() => {
     const h = setTimeout(() => api.post("/tokenize", { text }).then((d) => setToks(d.tokens)), 200);
     return () => clearTimeout(h);
-  }, [text]);
+  }, [text, modelRevision]);
   return (
     <Card title="Tokenizer playground" info="tokenizer" hint="type anything">
       <textarea className="input" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Text to tokenize" />
@@ -91,22 +93,27 @@ function Vocab() {
   const [start, setStart] = useState(0);
   const [res, setRes] = useState<any[]>([]);
   const act = useLab((s) => s.act);
+  const { vocab } = useModelShape();
+  const specials = useLab((s) => s.info?.special);
+  const special = Object.values(specials ?? {}).map(Number).sort((a, b) => a - b);
+  const modelRevision = useLab((s) => s.modelRevision);
+  useEffect(() => setStart(0), [modelRevision]);
   useEffect(() => {
     const h = setTimeout(() => {
       const p = q ? api.get("/vocab", { q, limit: 80 }) : api.get("/vocab", { start, limit: 80 });
       p.then((d) => setRes(d.tokens));
     }, 180);
     return () => clearTimeout(h);
-  }, [q, start]);
+  }, [q, start, modelRevision]);
   return (
-    <Card title="Vocabulary" info="vocabulary" hint="49,152 tokens · click one to append it to the context">
+    <Card title="Vocabulary" info="vocabulary" hint={`${some(vocab, "tokens")} · click one to append it to the context`}>
       <div className="row">
         <input className="input" placeholder="search text or #id" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vocabulary" style={{ flex: 1 }} />
         {!q && (
           <>
             <button className="btn sm" onClick={() => setStart(Math.max(0, start - 80))}>←</button>
-            <span className="faint num">ids {start}–{start + 79}</span>
-            <button className="btn sm" onClick={() => setStart(start + 80)}>→</button>
+            <span className="faint num">ids {start}–{vocab === null ? start + 79 : Math.min(start + 80, vocab) - 1}</span>
+            <button className="btn sm" disabled={vocab !== null && start + 80 >= vocab} onClick={() => setStart(start + 80)}>→</button>
           </>
         )}
       </div>
@@ -118,7 +125,12 @@ function Vocab() {
           </button>
         ))}
       </div>
-      <p className="faint">Ids 0–16 are special tokens <Info term="special_tokens" />. Lower ids were merged earlier, so they tend to be more common strings.</p>
+      <p className="faint">
+        {special.length > 0
+          ? <>This model has {special.length} special {special.length === 1 ? "token" : "tokens"} <Info term="special_tokens" />, {special.length === 1 ? `id ${special[0]}` : `ids ${special[0]} to ${special[special.length - 1]}`}.</>
+          : <>This model has no special tokens <Info term="special_tokens" />.</>}{" "}
+        When a tokenizer learns merges, lower ids were merged earlier, so they tend to be more common strings.
+      </p>
     </Card>
   );
 }
@@ -156,18 +168,24 @@ function Template() {
 function Positions() {
   const state = useLab((s) => s.state)!;
   const act = useLab((s) => s.act);
+  const { rope, positions } = useModelShape();
   const [off, setOff] = useState(state.pos_offset);
+  // A learned table has a fixed number of rows, so the last token still has to land on one.
+  const furthest = rope || positions === null ? null : Math.max(0, positions - Math.max(1, state.tokens.length));
+  const offFits = Number.isFinite(off) && (furthest === null || (Number.isInteger(off) && off >= 0 && off <= furthest));
   const [hideFrom, setHideFrom] = useState(0);
   const [hideTo, setHideTo] = useState(5);
   return (
     <Card title="Bulk context edits" info="position" hint="positions and attention masking for many tokens at once">
       <div className="row">
         <span className="label-row"><span className="label">Shift every position by</span><Info term="custom_position" /></span>
-        <Num value={off} onChange={setOff} label="Position offset" />
-        <button className="btn sm" onClick={() => act("/context", { op: "pos_offset", offset: off })}>Apply</button>
+        <Num value={off} onChange={setOff} label="Position offset" {...(furthest === null ? {} : { min: 0, max: furthest })} />
+        <button className="btn sm" disabled={!offFits} onClick={() => act("/context", { op: "pos_offset", offset: off })}>Apply</button>
         <button className="btn sm ghost" onClick={() => act("/context", { op: "reset_pos" })}>Reset custom positions</button>
       </div>
-      <p className="faint">With RoPE <Info term="rope" /> only distances between tokens should matter, so a uniform shift barely changes the output. Try a shift of 5000 and see whether that holds.</p>
+      {furthest !== null ? (
+        <p className="faint" data-testid="position-limit">This model learned one vector for each of its {positions!.toLocaleString()} positions, so with the text you have now you can shift by 0 to {furthest.toLocaleString()}. Each position has its own vector, so even a small shift changes what the model reads.</p>
+      ) : <p className="faint">With RoPE <Info term="rope" /> only distances between tokens should matter, so a uniform shift barely changes the output. Try a shift of 5000 and see whether that holds.</p>}
       <div className="row">
         <span className="label-row"><span className="label">Hide tokens</span><Info term="hide_token" /></span>
         <Num value={hideFrom} onChange={setHideFrom} label="from" />

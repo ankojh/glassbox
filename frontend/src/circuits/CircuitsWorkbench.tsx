@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Card } from "../components/ui";
 import { Heatmap } from "../components/Heatmap";
 import { useLab, viewportScopeKey } from "../store";
+import { layerPrefix, modelShape } from "../model/shape";
 import { refreshStatus, debugWorkspaceMounted } from "../debug/controller";
 import { Circuits3D } from "../three/Circuits3D";
 import { useViewportSelection } from "../three/viewport/selection";
@@ -421,7 +422,10 @@ export function CircuitsWorkbench({ height = 380 }: { height?: number }) {
     const li = Number(n.source_layer);
     const hook = String(n.hook || "");
     const isMlp = hook === "mlp_out" || hook === "act" || n.part === "mlp";
-    const tensor = isMlp ? `model.layers.${li}.mlp.down_proj.weight` : `model.layers.${li}.self_attn.o_proj.weight`;
+    const m = modelShape(useLab.getState().info);
+    const base = layerPrefix(m, li);
+    // GPT-2 style models store the same two output tables under other names.
+    const tensor = m.gated ? base + (isMlp ? "mlp.down_proj.weight" : "self_attn.o_proj.weight") : base + (isMlp ? "mlp.c_proj.weight" : "attn.c_proj.weight");
     requestEditorFocus({
       kind: "weights",
       tensor,

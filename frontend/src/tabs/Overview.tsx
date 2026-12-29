@@ -12,6 +12,7 @@ import { ContextWorkbench } from "../context/ContextWorkbench";
 import { CrossWorkbench } from "../cross/CrossWorkbench";
 import { StateWorkbench } from "../state/StateWorkbench";
 import { CompareWorkbench } from "../compare/CompareWorkbench";
+import { some, useModelShape } from "../model/shape";
 
 const Skyline3D = lazy(() => import("../three/Skyline3D"));
 
@@ -97,14 +98,17 @@ type PassSegment = {
 function ArchCard() {
   const info = useLab((s) => s.info);
   const a = info?.arch;
-  const nL = a?.n_layers ?? 30;
-  const dModel = a?.d_model ?? 576;
-  const vocab = a?.vocab ?? 49152;
-  const normLabel = a?.norm_kind === "layernorm" ? "LayerNorm" : "RMSNorm";
-  const positionLabel = a?.position_scheme === "learned_absolute_table" ? "learned absolute positions" : "RoPE";
+  const m = useModelShape();
+  const width = some(m.width, "numbers");
+  const layerCount = m.layers === 1 ? "1 layer" : some(m.layers, "layers");
+  const vocab = m.vocab === null ? "" : `${big(m.vocab)} `;
+  const normLabel = m.norm;
+  const positionLabel = m.rope ? "RoPE" : "learned positions";
+  const headLabel = m.heads === null ? "query heads · KV heads"
+    : m.kvHeads === m.heads ? `${m.heads} heads, each with its own KV` : `${m.heads} query heads · ${m.kvHeads} KV ${m.kvHeads === 1 ? "head" : "heads"}`;
   const mlpLabel = a?.moe?.enabled
     ? `MoE ${a.moe.num_experts} experts (top-${a.moe.top_k})`
-    : a?.mlp_formula === "plain" ? `MLP (${String(a?.activation || "GELU")})` : "MLP (SwiGLU)";
+    : !m.gated ? `MLP (${m.activation.toUpperCase().replace(/_.*/, "")}, no gate)` : m.activation === "silu" ? "MLP (SwiGLU)" : `MLP (gated ${m.activation.toUpperCase().replace(/_.*/, "")})`;
   const R = 130; // residual stream x
   const C = 350; // blocks x
 
@@ -120,21 +124,19 @@ function ArchCard() {
     },
     {
       active: ["embedding"],
-      caption: `Embedding lookup turns each ID into ${dModel} numbers and places it on the residual stream.`,
+      caption: `Embedding lookup turns each ID into ${width}${m.rope ? "" : ", adds the learned vector for its position,"} and places it on the residual stream.`,
     },
     {
       active: ["layers", "attn", "mlp"],
-      caption: `×${nL} layers: attention, then MLP, each adding to the stream.`,
+      caption: `${m.layers === null ? "Every layer" : `×${layerCount}`}: attention, then MLP, each adding to the stream.`,
     },
     {
       active: ["norm"],
-      caption: a?.position_scheme === "learned_absolute_table"
-        ? `Final ${normLabel} steadies the residual vector before scoring.`
-        : `Final RMSNorm steadies the residual vector before scoring.`,
+      caption: `Final ${normLabel} steadies the residual vector before scoring.`,
     },
     {
       active: ["unembed"],
-      caption: `Unembedding scores all ${vocab.toLocaleString()} tokens in the vocabulary.`,
+      caption: `Unembedding scores all ${some(m.vocab, "tokens")} in the vocabulary.`,
     },
     {
       active: ["sampler"],
@@ -172,9 +174,9 @@ function ArchCard() {
         </defs>
         <Box x={C} y={26} w={200} h={34} title="Text" sub="what you type" active={isOn("text")} />
         <Arrow d={`M${C},43V68`} active={isOn("text")} />
-        <Box x={C} y={90} w={260} h={40} title="Tokenizer" sub={`byte-level BPE · ${big(vocab)} vocab`} tab="tokens" accent active={isOn("tokenizer")} />
+        <Box x={C} y={90} w={260} h={40} title="Tokenizer" sub={`byte-level BPE · ${vocab}vocab`} tab="tokens" accent active={isOn("tokenizer")} />
         <Arrow d={`M${C},110V134`} active={isOn("tokenizer")} />
-        <Box x={C} y={156} w={260} h={40} title="Embedding lookup" sub={`${big(vocab)} × ${dModel} table`} tab="embeddings" accent active={isOn("embedding")} />
+        <Box x={C} y={156} w={260} h={40} title="Embedding lookup" sub={m.vocab === null || m.width === null ? "one row per token" : `${big(m.vocab)} × ${m.width} table${m.rope ? "" : " + learned positions"}`} tab="embeddings" accent active={isOn("embedding")} />
         <Arrow d={`M${C - 130},156H${R + 4}V206`} active={isOn("embedding")} />
 
         {/* layer block */}
@@ -191,11 +193,11 @@ function ArchCard() {
           strokeDasharray="5 4"
         />
         <text x={566} y={222} textAnchor="end" fontSize="12" fill={isOn("layers") ? "var(--accent)" : "var(--text-2)"} fontWeight={600}>
-          × {nL} layers
+          {m.layers === null ? "every layer" : `× ${layerCount}`}
         </text>
         <line x1={R} y1={200} x2={R} y2={560} stroke="var(--accent)" strokeWidth={4} strokeOpacity={isOn("layers") ? 0.7 : 0.35} />
         <text x={R - 12} y={380} textAnchor="middle" fontSize="11" fill="var(--accent)" transform={`rotate(-90 ${R - 12} 380)`}>
-          residual stream · {dModel} numbers per token
+          residual stream · {width} per token
         </text>
 
         {/* Hidden traversal path through one layer: stream -> Attn -> stream -> MLP -> stream */}
@@ -208,7 +210,7 @@ function ArchCard() {
         <Arrow d={`M${R},240H${C - 90}`} />
         <Box x={C} y={240} w={170} h={30} title={normLabel} tab="surgery" />
         <Arrow d={`M${C},255V280`} />
-        <Box x={C} y={305} w={250} h={46} title="Attention" sub={`${a?.n_heads ?? 9} query heads · ${a?.n_kv_heads ?? 3} KV heads · ${positionLabel}`} tab="attention" accent active={isOn("attn")} />
+        <Box x={C} y={305} w={250} h={46} title="Attention" sub={m.rope ? `${headLabel} · ${positionLabel}` : headLabel} tab="attention" accent active={isOn("attn")} />
         <Box x={530} y={305} w={80} h={40} title="KV cache" tab="cache" />
         <Arrow d={`M${C + 125},305H${488}`} dashed />
         <Arrow d={`M${C - 125},305H${R + 12}`} />
@@ -217,7 +219,7 @@ function ArchCard() {
         <Arrow d={`M${R},370H${C - 90}`} />
         <Box x={C} y={370} w={170} h={30} title={normLabel} tab="surgery" />
         <Arrow d={`M${C},385V412`} />
-        <Box x={C} y={438} w={250} h={46} title={mlpLabel} sub={a?.moe?.enabled ? `${a.moe.num_experts} routed experts · active ≤ top-${a.moe.top_k} · capacity ${a.moe.config?.capacity_factor}` : `${dModel} → ${a?.d_ff ?? 1536} neurons → ${dModel}`} tab={a?.moe?.enabled ? "builder" : "mlp"} accent active={isOn("mlp")} />
+        <Box x={C} y={438} w={250} h={46} title={mlpLabel} sub={a?.moe?.enabled ? m.layers !== null && m.expertLayers.length < m.layers ? `experts in ${m.expertLayers.length} of ${m.layers} layers, plain MLP in the rest` : `${a.moe.num_experts} routed experts · active ≤ top-${a.moe.top_k} · capacity ${a.moe.config?.capacity_factor}` : m.width === null || m.neurons === null ? "out to the neurons and back" : `${m.width} → ${m.neurons.toLocaleString()} neurons → ${m.width}`} tab={a?.moe?.enabled ? "builder" : "mlp"} accent active={isOn("mlp")} />
         <Arrow d={`M${C - 125},438H${R + 12}`} />
         <Plus x={R} y={438} />
         <text x={C} y={510} textAnchor="middle" fontSize="11" fill="var(--text-3)">each block reads the stream, then adds its result back</text>
@@ -225,7 +227,7 @@ function ArchCard() {
         <Arrow d={`M${R},560V585H${C - 90}`} active={isOn("norm")} />
         <Box x={C} y={590} w={180} h={30} title={`Final ${normLabel}`} tab="surgery" active={isOn("norm")} />
         <Arrow d={`M${C},605V628`} active={isOn("unembed")} />
-        <Box x={C} y={650} w={280} h={40} title="Unembedding → logits" sub={`tied to the embedding · ${big(vocab)} scores`} tab="residual" accent active={isOn("unembed")} />
+        <Box x={C} y={650} w={280} h={40} title="Unembedding → logits" sub={`${m.tied ? "tied to the embedding" : "its own table"} · ${m.vocab === null ? "one score per token" : `${vocab}scores`}`} tab="residual" accent active={isOn("unembed")} />
         <Arrow d={`M${C},670V694`} active={isOn("sampler")} />
         <Box x={C} y={716} w={280} h={40} title="Sampler → next token" sub="temperature · top-k/p · penalties · seed" tab="sampling" accent active={isOn("sampler")} />
         <Arrow d={`M${C + 140},716H585V90H${C + 134}`} dashed active={isOn("feedback")} />
@@ -237,7 +239,7 @@ function ArchCard() {
 
 
       <Explain title="How to read this diagram">
-        <p>Text becomes tokens, tokens become vectors, and the vectors flow down the <b>residual stream</b>. In each of the 30 layers, attention lets tokens exchange information and the MLP transforms each token on its own. Both add their output back into the stream.</p>
+        <p>Text becomes tokens, tokens become vectors, and the vectors flow down the <b>residual stream</b>. In {m.layers === 1 ? "its one layer" : m.layers === null ? "each layer" : `each of the ${m.layers} layers`}, attention lets tokens exchange information and the MLP transforms each token on its own. Both add their output back into the stream.</p>
         <p>At the end, the vector of the last token is compared against every vocabulary token to get scores (logits). The sampler picks one token, which is appended to the text, and the whole thing runs again. That loop is all that &quot;generation&quot; means.</p>
       </Explain>
     </Card>
@@ -392,6 +394,9 @@ function Numbers() {
   const p = a.params;
   const cross = !!a.cross?.enabled;
   const state = !!a.state?.enabled;
+  // Layers of different kinds (dense next to routed experts) differ in size, so say when it is a mean.
+  const each = p.layers_equal === false ? "average per layer" : "per layer";
+  const experts = !!a.moe?.enabled;
   const rows: [string, number][] = state ? [
     ["Embedding table", p.embedding],
     ["Output head (separate if untied)", p.unembedding],
@@ -411,11 +416,14 @@ function Numbers() {
     ["All layers", p.all_layers],
     ["Total", p.total],
   ] : [
-    ["Embedding table (shared with output)", p.embedding],
-    ["Attention, per layer", p.attention_per_layer],
-    ["MLP (including MoE) per layer", p.mlp_per_layer],
-    ["Norm gains, per layer", p.norms_per_layer],
-    [`All ${a.n_layers} layers`, p.all_layers],
+    [a.tied_embeddings === false ? "Embedding table" : "Embedding table (shared with output)", p.embedding],
+    ...(p.position_embedding ? [["Learned position table", p.position_embedding] as [string, number]] : []),
+    [`Attention, ${each}`, p.attention_per_layer],
+    [`MLP${a.moe?.enabled ? " and experts" : ""}, ${each}`, p.mlp_per_layer],
+    [`Norms, ${each}`, p.norms_per_layer],
+    [a.n_layers === 1 ? "The 1 layer" : `All ${a.n_layers} layers`, p.all_layers],
+    ["Final norm", p.final_norm],
+    ...(p.unembedding ? [["Output table (separate)", p.unembedding] as [string, number]] : []),
     ["Total", p.total],
   ];
   return (
@@ -424,7 +432,7 @@ function Numbers() {
         <Stat label="parameters" info="parameter" value={big(p.total)} />
         <Stat label="layers × heads" info="layer" value={cross ? `${a.n_encoder_layers ?? 0}E + ${a.n_decoder_layers ?? 0}D × ${a.n_heads}` : state ? `${a.n_layers}L · ${a.state.ssm_layer_count} SSM + ${a.state.attention_layer_count} attn × ${a.n_heads}` : `${a.n_layers} × ${a.n_heads}`} sub={state ? `SSM layers ${JSON.stringify(a.state.ssm_layers)} · attention ${JSON.stringify(a.state.attention_layers)}` : a.n_kv_heads === a.n_heads ? "ordinary multi-head (MHA)" : `${a.n_kv_heads} key/value heads (GQA)`} />
         <Stat label="width" info="dimensions" value={a.d_model} sub={`head size ${a.d_head}, MLP ${a.d_ff}`} />
-        <Stat label="compute per token" value={`${(a.flops_per_token / 1e6).toFixed(1)} MFLOP`} sub={cross ? "encoder + decoder + cross projections" : state ? "recurrent + optional attention projections" : "≈ 2 × parameters"} />
+        <Stat label={experts ? "compute per token, at most" : "compute per token, estimated"} value={`${a.flops_per_token >= 1e6 ? (a.flops_per_token / 1e6).toFixed(1) : (a.flops_per_token / 1e6).toPrecision(2)} MFLOP`} sub={cross ? "encoder + decoder + cross projections" : state ? "recurrent + optional attention projections" : experts ? `2 per weight, counting all ${a.moe.num_experts} experts; only ${a.moe.top_k} run for each token` : "2 per weight used; attention over earlier tokens adds more"} />
         <Stat label="KV cache per token" info="kv_cache" value={state ? bytes(a.kv_bytes_per_token_fp32) : bytes(a.kv_bytes_per_token_fp32)} sub={cross ? `separate: source ${bytes(a.kv_breakdown?.encoder_self_bytes ?? 0)} · cross ${bytes(a.kv_breakdown?.cross_source_kv_bytes ?? 0)} · target ${bytes(a.kv_breakdown?.decoder_self_bytes ?? 0)}` : state ? `attention layers only ${JSON.stringify(a.state.attention_layers)}; recurrent memory ${bytes(a.kv_breakdown?.recurrent_bytes_fp32 ?? 0)} fixed & distinct` : (a.n_kv_heads === a.n_heads ? "ordinary MHA (no GQA sharing)" : `would be ${bytes(a.kv_bytes_per_token_if_mha)} without GQA`)} />
         <Stat
           label="trained context"
@@ -437,7 +445,7 @@ function Numbers() {
         <thead><tr><th>Where the parameters live</th><th style={{ textAlign: "right" }}>count</th><th style={{ textAlign: "right" }}>share</th></tr></thead>
         <tbody>
           {rows.map(([k, v]) => (
-            <tr key={k}><td>{k}</td><td className="num" style={{ textAlign: "right" }}>{Number(v).toLocaleString()}</td><td className="num" style={{ textAlign: "right" }}>{((Number(v) / p.total) * 100).toFixed(1)}%</td></tr>
+            <tr key={k}><td>{k}</td><td className="num" style={{ textAlign: "right" }}>{Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 })}</td><td className="num" style={{ textAlign: "right" }}>{((Number(v) / p.total) * 100).toFixed(1)}%</td></tr>
           ))}
         </tbody>
       </table>

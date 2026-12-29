@@ -118,7 +118,7 @@ function ProfileMapping({ status }: { status: any }) {
     ["projection biases", biasText(p.biases || a.projection_biases)],
     ["tie policy", `${p.tie_policy || a.tie_policy || "—"}${p.tie_source ? ` (${p.tie_source})` : ""}`],
     ["local / global mask", `${lm.kind || "—"} · local layers [${(lm.local_layers || []).join(", ")}] · global layers [${(lm.global_layers || []).join(", ")}] · ${lm.local_mask_rule || "—"}`],
-    ["position scaling", `RoPE θ=${a.rope_theta ?? ps.rope_theta ?? "—"} · scale=${a.rope_scale ?? ps.rope_scale ?? 1} (positions ÷ scale) · rope_scaling=${JSON.stringify(a.rope_scaling ?? ps.rope_scaling ?? null)}`],
+    ["position scaling", (a.position_scheme ?? ps.scheme) === "learned_absolute_table" ? "learned position table, no RoPE and no scaling" : `RoPE θ=${a.rope_theta ?? ps.rope_theta ?? "—"} · scale=${a.rope_scale ?? ps.rope_scale ?? 1} (positions ÷ scale) · rope_scaling=${JSON.stringify(a.rope_scaling ?? ps.rope_scaling ?? null)}`],
     ["tokenizer template", `${tpl.selected || a.tokenizer_template?.selected || status?.architecture?.tokenizer_template?.selected || "—"} · preferred ${tpl.preferred || "—"}`],
   ];
   return (

@@ -1803,8 +1803,11 @@ class Model:
     def architecture(self) -> dict:
         d, H, Hkv, dh, ff, L, V = self.d, self.H, self.Hkv, self.dh, self.ff, self.L, self.V
         per_layer_keys = [k for k in self.W if k.startswith("model.layers.")]
+        # Totals over every stored layer; the *_per_layer fields below are their averages.
         attn = mlp = norms = 0
+        layer_sizes = []
         for i in range(L):
+            before = attn + mlp + norms
             for key in per_layer_keys:
                 if not key.startswith(f"model.layers.{i}."):
                     continue
@@ -1816,10 +1819,18 @@ class Model:
                     mlp += n
                 elif "norm" in tail:
                     norms += n
+            layer_sizes.append(attn + mlp + norms - before)
         embed = int(self.W["model.embed_tokens.weight"].numel()) if "model.embed_tokens.weight" in self.W else V * d
         head = sum(int(self.W[k].numel()) for k in self.W if k.startswith("lm_head."))
         final_norm = sum(int(v.numel()) for k, v in self.W.items() if k == "model.norm.weight" or k == "model.norm.bias")
-        per_layer = attn + mlp + norms
+        all_layers = attn + mlp + norms
+
+        def average(total: int) -> int | float:
+            """Mean per layer: a whole number when it divides evenly, never rounded otherwise."""
+            if not L:
+                return 0
+            return total // L if total % L == 0 else total / L
+
         variant = getattr(self, "variant_config", {}) if isinstance(getattr(self, "variant_config", None), Mapping) else {}
         moe_cfg = getattr(self, "moe_cfg", None)
         moe_summary = MOEMOD.moe_param_counts(moe_cfg, d, total_params=self.param_count()) if moe_cfg else {
@@ -1856,12 +1867,15 @@ class Model:
             tokenizer_template=variant.get("tokenizer_template") if isinstance(variant, Mapping) else None,
             effective_context_limit=getattr(self, "effective_position_limit", None),
             params=dict(
-                embedding=embed, unembedding=head, attention_per_layer=attn, mlp_per_layer=mlp,
-                norms_per_layer=norms, per_layer=per_layer, all_layers=per_layer * L,
+                embedding=embed, unembedding=head, attention_per_layer=average(attn), mlp_per_layer=average(mlp),
+                norms_per_layer=average(norms), per_layer=average(all_layers), all_layers=all_layers,
+                layers_equal=len(set(layer_sizes)) <= 1,
                 final_norm=final_norm, total=self.param_count(),
             ),
             moe=moe_summary,
-            flops_per_token=2 * (per_layer * L + V * d),
+            # Two operations per stored layer weight plus the output scores. With MoE this counts
+            # every resident expert, so it is an upper estimate rather than the routed compute.
+            flops_per_token=2 * (all_layers + V * d),
             kv_bytes_per_token_fp32=2 * L * Hkv * dh * 4,
             kv_bytes_per_token_if_mha=2 * L * H * dh * 4,
             max_position_embeddings=self.cfg.get("max_position_embeddings"),

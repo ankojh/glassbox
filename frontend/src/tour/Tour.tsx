@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useLab } from "../store";
 import { Card, TabHead } from "../components/ui";
-import { Ctx, LESSONS, Lesson, Step } from "./lessons";
+import { Ctx, isLessonModel, LESSON_MODEL, LESSONS, Lesson, Step } from "./lessons";
+import { useModelShape } from "../model/shape";
 import { leaveWithoutRestoring, lessonWait, openLesson, restoreLessonBaseline, savedWorkspace, useLessonWait } from "./actions";
 import { ChallengeBox, OpMath } from "../lessons/LessonUi";
 import { useLessons } from "../lessons/store";
@@ -12,8 +13,9 @@ import { useUi } from "../shell/store";
 function useCtx(): Ctx | null {
   const { state, selPos, selLayer, selHead, tourData } = useLab();
   const lessons = useLessons((s) => s.data);
+  const m = useModelShape();
   if (!state) return null;
-  return { s: state, selPos, selLayer, selHead, data: tourData, lessons };
+  return { s: state, selPos, selLayer, selHead, data: tourData, m, lessons };
 }
 
 function challengePassed(l: Lesson, i: number, c: Ctx): boolean {
@@ -273,6 +275,11 @@ export function TourPanel() {
       </div>
       <div className="tour-body">
         <p className="muted small">{l.goal}</p>
+        {c.m.layers !== null && !isLessonModel(c.m) && (
+          <p className="small" data-testid="lesson-other-model" style={{ margin: 0 }}>
+            The results this lesson describes were measured on {LESSON_MODEL}. You have {c.m.name} loaded, so expect different words and numbers.
+          </p>
+        )}
         <ol className="tour-steps">
           {l.steps.map((_, i) => <StepRow key={`${l.id}-${i}`} l={l} i={i} c={c} current={i === current} />)}
         </ol>
