@@ -1358,6 +1358,7 @@ export function parseFlowHash(rawHash: string): ParsedFlowHash | null {
   if (!segs.length) return null;
 
   const first = segs[0];
+  if (first === "walk" || first === "glass") return null;
   if (first === "transformer") return { partId: "transformer", layerNum: null };
   if (first === "model") return { partId: "model", layerNum: null };
 

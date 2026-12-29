@@ -68,7 +68,8 @@ function erf(x: number) {
   return x < 0 ? -y : y;
 }
 /** The curve this model uses. Only the drawing uses `f`; every number shown comes from the model. */
-export const curveOf = (activation: string) => CURVES[activation] ?? { name: activation, gated: "", f: null };
+export const curveOf = (activation: string): { name: string; gated: string; f: ((x: number) => number) | null } =>
+  CURVES[activation] ?? { name: activation, gated: "", f: null };
 
 /**
  * Decimals for a worked sum. Two are enough for most neurons, but rounding both factors can make the

@@ -294,6 +294,7 @@ export function InsideView({
   onOpenAz,
   onBackOut,
   onHome,
+  returnStep,
   returnTour,
   onReturnToTour,
   weights,
@@ -313,6 +314,7 @@ export function InsideView({
   onBackOut: () => void;
   /** Back to the start of the page: the glass with the reader’s words. */
   onHome: () => void;
+  returnStep?: string;
   returnTour?: ReturnTour | null;
   onReturnToTour?: () => void;
   weights: WeightsSummary | null;
@@ -440,6 +442,12 @@ export function InsideView({
       data-part-view={azOpen ? "a-z" : partId}
       aria-label={azOpen ? "A to Z" : partLabel(partId, layerTag)}
     >
+      {!returnTour && (returnStep || partId === "transformer") && (
+        <nav className="fi-tour-bar" aria-label="Flow views">
+          <a className="fi-pill-link tool" href={returnStep ?? "#flow"}>← Back to step by step</a>
+          <a className="fi-pill-link" href="#flow/glass">Glass</a>
+        </nav>
+      )}
       {returnTour && onReturnToTour && (
         <div className="fi-tour-bar" role="region" aria-label="Active tour">
           <span>

@@ -2,6 +2,7 @@
 
 Tiny models are built in memory with the builder, so the whole file runs in a few seconds.
 """
+import base64
 import math
 import sys
 from pathlib import Path
@@ -58,6 +59,18 @@ def test_tail_bins_reproduce_the_true_softmax_at_two_temperatures(gpt2):
         tail_p = sum(c * math.exp(m / T) for m, c in bins) / z
         true_tail = 1.0 - float(truth[lg["ids"]].sum())
         assert tail_p == pytest.approx(true_tail, abs=5e-3)
+
+
+def test_a_learned_place_is_part_of_the_starting_list(gpt2, moe):
+    s, an = gpt2
+    f, tr = an.flow(), s.ensure_trace()
+    start = tr.resid_pre[0].float()
+    assert not torch.allclose(start, tr.embed.float())
+    want = torch.nn.functional.adaptive_avg_pool1d(start.unsqueeze(1), 48).squeeze(1)
+    assert torch.allclose(torch.frombuffer(bytearray(base64.b64decode(f["embeddings"]["placed"]["b64"])), dtype=torch.float32).reshape(want.shape), want, atol=1e-5)
+    p = torch.softmax(an.m.final_logits(tr.resid_pre[0][-1:]).float(), -1)[0]
+    assert f["layers"][0]["guess"]["id"] == int(p.argmax())
+    assert moe[1].flow()["embeddings"]["placed"] is None
 
 
 def test_gpt2_trace_and_plain_mlp(gpt2):

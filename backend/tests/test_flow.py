@@ -97,7 +97,8 @@ def test_flow_response_shape(client):
 
     # ---- embeddings
     emb = body["embeddings"]
-    assert set(emb.keys()) == {"strips", "norms"}
+    assert set(emb.keys()) == {"strips", "norms", "placed"}
+    assert emb["placed"] is None  # only models with a learned place table have one
     strips = emb["strips"]
     assert set(strips.keys()) >= {"shape", "dtype", "b64"}
     assert strips["shape"] == [n_tokens, 48]

@@ -6,11 +6,11 @@
  *   node frontend/scripts/check-flow.mjs <server-url> [options]
  *
  * Options:
- *   --suite=<name>   One of: still, edges, walk, steps, layout, prompts, speed, models, all (default: all)
+ *   --suite=<name>   One of: still, edges, walk, steps, layout, prompts, speed, models, path, resilience, all (default: all)
  *   --allow-8800     Explicitly permit running against port 8800 (refused by default)
  *   --chrome=<path>  Path to Chrome/Chromium binary (auto-detected if omitted)
  *   --jobs=<1..4>    Max parallel browsers for multi-item suites (default: 2, capped at 4)
- *   --only=<names>   With --suite=edges: run only these cases, separated by commas
+ *   --only=<names>   With edges, prompts, path, or resilience: run only these comma-separated cases (fails if 0 match)
  *   --shots=<dir>    Optional directory to save layout PNGs (390 & 1440, light & dark)
  *
  * Exits 0 if all selected checks pass, 1 otherwise. Always deletes its temporary
@@ -47,7 +47,7 @@ const VIEWPORTS = [
 ];
 
 const LAYOUT_SCREENS = [
-  { id: "glass", hash: "#flow", waitSel: ".glass" },
+  { id: "glass", hash: "#flow/glass", waitSel: ".glass" },
   { id: "map", hash: "#flow/transformer", waitSel: '[data-part-view="transformer"]' },
   { id: "layer", hash: "#flow/layer-13", waitSel: '[data-part-view="layer"]' },
   { id: "attention", hash: "#flow/layer-13/attention", waitSel: '[data-part-view="attention"]' },
@@ -199,7 +199,7 @@ function parseArgs(argv) {
     else if (arg.startsWith("--only=")) only = arg.slice("--only=".length);
     else if (arg.startsWith("--shots=")) shotsDir = arg.slice("--shots=".length);
     else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: node frontend/scripts/check-flow.mjs <server-url> [--suite=still|edges|walk|steps|layout|prompts|speed|models|all] [--allow-8800] [--chrome=<path>] [--jobs=1..4] [--shots=<dir>]");
+      console.log("Usage: node frontend/scripts/check-flow.mjs <server-url> [--suite=still|edges|walk|steps|layout|prompts|speed|models|path|resilience|all] [--allow-8800] [--chrome=<path>] [--jobs=1..4] [--only=<names>] [--shots=<dir>]");
       process.exit(0);
     } else if (!arg.startsWith("-") && !url) {
       url = arg;
@@ -224,7 +224,7 @@ function parseArgs(argv) {
     throw new Error("Refusing to run against port 8800 by default. Point at a test server (e.g. :8899) or pass --allow-8800.");
   }
 
-  const validSuites = new Set(["still", "edges", "walk", "steps", "layout", "prompts", "speed", "models", "all"]);
+  const validSuites = new Set(["still", "edges", "walk", "steps", "layout", "prompts", "speed", "models", "path", "resilience", "all"]);
   if (!validSuites.has(suite)) {
     throw new Error(`Invalid --suite=${suite}. Expected one of: ${[...validSuites].join(", ")}`);
   }
@@ -786,11 +786,12 @@ async function makeModel(b, spec) {
 }
 
 /** A browser with a text and settings of its own, on the page asked for. */
-async function startCase(ctx, { hash, wait: sel, setup = [], model = null, w = 1440, h = 900 }) {
+async function startCase(ctx, { hash, wait: sel, setup = [], model = null, w = 1440, h = 900, scripts = [] }) {
   const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/transformer`, { w, h });
   try {
     await b.until(`document.querySelector('[data-part-view="transformer"]')`, 25000);
     await b.send("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_TOOLS });
+    for (const source of scripts) await b.send("Page.addScriptToEvaluateOnNewDocument", { source });
     await b.ev(PAGE_TOOLS);
     if (model) await makeModel(b, model);
     for (const [path, body] of setup) await b.ev(`__t.api(${JSON.stringify(path)}, ${JSON.stringify(body)}).then(() => 0)`);
@@ -1007,7 +1008,7 @@ const EDGE_CASES = {
 
   /** The totals of the model were asked for with the old text. The next text must ask for its own. */
   async "late-weights"(ctx, fail) {
-    const b = await startCase(ctx, { hash: "#flow", wait: '[data-action="open-transformer"]', setup: [raw("The capital of France is")] });
+    const b = await startCase(ctx, { hash: "#flow/glass", wait: '[data-action="open-transformer"]', setup: [raw("The capital of France is")] });
     try {
       const h = await b.ev(`__t.hold('/api/weights$', 1, { before: true })`);
       await b.ev(`location.hash = '#flow/model'`);
@@ -1197,7 +1198,7 @@ const EDGE_CASES = {
 
   /** The glass, the lists of layers and the attention page give one answer to “where does this layer look?”. */
   async "one-story"(ctx, fail) {
-    const b = await startCase(ctx, { hash: "", wait: ".glass" });
+    const b = await startCase(ctx, { hash: "#flow/glass", wait: ".glass" });
     try {
       const real = await b.ev(`__t.api('/flow').then((f) => {
         const raw = atob(f.looks.w.b64), bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0)), scale = f.looks.w.dtype === 'f32' ? 1 : 0;
@@ -1259,8 +1260,19 @@ const EDGE_CASES = {
   },
 };
 
+function selectOnly(items, only, getName, suiteName) {
+  if (!only) return items;
+  const wanted = only.split(",").map((s) => s.trim()).filter(Boolean);
+  if (!wanted.length) throw new Error(`--only was empty for suite "${suiteName}"`);
+  const picked = items.filter((item) => wanted.includes(getName(item)));
+  if (!picked.length) {
+    throw new Error(`--only=${only} matched 0 cases in suite "${suiteName}". Valid: ${items.map(getName).join(", ")}`);
+  }
+  return picked;
+}
+
 async function suiteEdges(ctx) {
-  const names = Object.keys(EDGE_CASES).filter((n) => !ctx.only || ctx.only.split(",").includes(n));
+  const names = selectOnly(Object.keys(EDGE_CASES), ctx.only, (n) => n, "edges");
   const failures = [], done = [];
   await runPool(names, ctx.jobs, async (name) => {
     const mine = [];
@@ -1402,7 +1414,7 @@ async function suiteWalk(ctx) {
 }
 
 async function suiteSteps(ctx) {
-  const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/`, { w: 1440, h: 900 });
+  const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/glass`, { w: 1440, h: 900 });
   const failures = [];
 
   try {
@@ -1612,7 +1624,8 @@ async function suitePrompts(ctx) {
   const checkViews = ["transformer", "tokenizer", "embedding", "layer", "attention", "scores", "mlp", "unembedding", "sampling", "next", "stopping"];
 
   // Each browser has its own workspace cookie; mutations stay isolated and are deleted on close.
-  await runPool(PROMPT_CASES.filter((c) => !ctx.only || ctx.only.split(",").includes(c.id)), Math.min(ctx.jobs, 4), async (pc) => {
+  const selectedPrompts = selectOnly(PROMPT_CASES, ctx.only, (c) => c.id, "prompts");
+  await runPool(selectedPrompts, Math.min(ctx.jobs, 4), async (pc) => {
     const mine = [];
     let b = null;
     try {
@@ -1832,6 +1845,1146 @@ async function suiteModels(ctx) {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// Suite: path (Ticket 8 — full Flow step-by-step walk verification)
+// ---------------------------------------------------------------------------
+
+const PATH_VIEWPORTS = [
+  { w: 390, h: 844 },
+  { w: 820, h: 1024 },
+  { w: 1440, h: 900 },
+  { w: 1920, h: 1080 },
+];
+
+// Only suppress the exact upstream Three.js/R3F Clock deprecation warning.
+const isKnownThreeWarn = (e) => /^CON\(warning\) THREE\.Clock: This module has been deprecated\./.test(e);
+const realErrs = (errs) => errs.filter((e) => !isKnownThreeWarn(e));
+
+const WEBGL_TRACK_SCRIPT = `(() => {
+  if (window.__glTrack) return;
+  const created = [];
+  window.__glTrack = {
+    created,
+    stats() {
+      const live = created.filter((x) => {
+        try { return x.canvas.isConnected && !x.gl.isContextLost(); } catch { return false; }
+      }).length;
+      const connectedLost = created.filter((x) => {
+        try { return x.canvas.isConnected && x.gl.isContextLost(); } catch { return false; }
+      }).length;
+      const detachedAlive = created.filter((x) => {
+        try { return !x.canvas.isConnected && !x.gl.isContextLost(); } catch { return false; }
+      }).length;
+      return { total: created.length, live, connectedLost, detachedAlive, canvases: document.querySelectorAll('canvas').length };
+    }
+  };
+  const orig = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+    const gl = orig.call(this, type, ...args);
+    if (gl && (type === 'webgl2' || type === 'webgl' || type === 'experimental-webgl')) {
+      created.push({ canvas: this, gl });
+    }
+    return gl;
+  };
+})();`;
+
+const WALK_STEP_ORDER = [
+  { id: "job", ch: "job" },
+  { id: "speakers", ch: "numbers", when: (h) => h.chat },
+  { id: "pieces", ch: "numbers" },
+  { id: "ids", ch: "numbers" },
+  { id: "only-a-place", ch: "numbers" },
+  { id: "row", ch: "numbers" },
+  { id: "space", ch: "numbers" },
+  { id: "places", ch: "numbers", when: (h) => h.learnedPlaces },
+  { id: "notes", ch: "numbers" },
+  { id: "alone", ch: "problem" },
+  { id: "needed", ch: "problem", when: (h) => h.several },
+  { id: "plan", ch: "problem" },
+  { id: "up-to-here", ch: "problem", when: (h) => h.attention },
+  { id: "level", ch: "look", when: (h) => h.norm },
+  { id: "equal", ch: "look", when: (h) => h.several },
+  { id: "alike", ch: "look", when: (h) => h.several },
+  { id: "query", ch: "look" },
+  { id: "key", ch: "look" },
+  { id: "value", ch: "look" },
+  { id: "tables", ch: "look" },
+  { id: "position", ch: "look", when: (h) => h.rope },
+  { id: "score", ch: "look" },
+  { id: "reach", ch: "look", when: (h) => h.several },
+  { id: "scores", ch: "look" },
+  { id: "mask", ch: "look", when: (h) => h.causal },
+  { id: "shares", ch: "look" },
+  { id: "take", ch: "look" },
+  { id: "heads", ch: "look", when: (h) => h.multiHead },
+  { id: "join", ch: "look" },
+  { id: "add", ch: "look" },
+  { id: "think", ch: "think" },
+  { id: "widen", ch: "think", when: (h) => h.neurons },
+  { id: "bend", ch: "think", when: (h) => h.neurons },
+  { id: "answers", ch: "think", when: (h) => h.neurons },
+  { id: "fold", ch: "think" },
+  { id: "why-more", ch: "layers", when: (h) => h.below || h.above },
+  { id: "the-rest", ch: "layers", when: (h) => h.above && h.attention },
+  { id: "whole-way", ch: "layers", when: (h) => h.attention },
+  { id: "one-list", ch: "choose" },
+  { id: "compare", ch: "choose" },
+  { id: "chances", ch: "choose" },
+  { id: "settings", ch: "choose" },
+  { id: "draw", ch: "choose" },
+  { id: "append", ch: "again" },
+  { id: "memory", ch: "again" },
+  { id: "stop", ch: "again" },
+  { id: "recap", ch: "again" },
+];
+
+function expectedWalkSteps(h) {
+  return WALK_STEP_ORDER
+    .filter((s) => (h.attention || !["problem", "look", "think", "layers"].includes(s.ch)) && (!s.when || s.when(h)))
+    .map((s) => s.id);
+}
+
+const WALK_FLAT_STEPS = new Set([
+  "job", "speakers", "pieces", "ids", "only-a-place",
+  "equal", "alike", "mask", "think", "why-more", "recap",
+]);
+const expectedCanvasCount = (id) => (WALK_FLAT_STEPS.has(id) ? 0 : id === "fold" ? 2 : 1);
+
+const WALK_SNAP_SCRIPT = `(() => {
+  const root = document.querySelector('.w-root');
+  if (!root) return { ok: false, reason: 'missing .w-root' };
+  const id = root.dataset.walk || '';
+  const h1 = root.querySelector('h1');
+  const sheet = root.querySelector('.w-sheet');
+  const copy = root.querySelector('.w-copy');
+  const main = document.querySelector('.main');
+  const txt = (root.innerText || '').trim();
+  const hasNaN = /\\bNaN\\b/.test(txt);
+  const hasUndefined = /\\bundefined\\b/.test(txt);
+  const hasInfinity = /\\bInfinity\\b/.test(txt);
+  const hasObj = /\\[object Object\\]/.test(txt);
+  const overflowDoc = document.documentElement.scrollWidth > window.innerWidth + 1;
+  const overflowMain = main ? main.scrollWidth > main.clientWidth + 1 : false;
+  const overflowSheet = sheet ? sheet.scrollWidth > sheet.clientWidth + 1 : false;
+  const docDiff = document.documentElement.scrollWidth - window.innerWidth;
+  const mainDiff = main ? main.scrollWidth - main.clientWidth : 0;
+  const sheetDiff = sheet ? sheet.scrollWidth - sheet.clientWidth : 0;
+  return {
+    ok: Boolean(h1 && h1.innerText.trim() && sheet && sheet.innerText.trim() && copy && copy.innerText.trim()),
+    id,
+    hasNaN,
+    hasUndefined,
+    hasInfinity,
+    hasObj,
+    overflowDoc,
+    overflowMain,
+    overflowSheet,
+    docDiff,
+    mainDiff,
+    sheetDiff,
+    canvases: document.querySelectorAll('canvas').length,
+    scenes: [...document.querySelectorAll('.w-scene')].map((x) => ({
+      mode: x.dataset['3d'] || '',
+      hasCanvas: Boolean(x.querySelector('canvas')),
+      hasTable: Boolean(x.querySelector('.w-scene-list table tbody tr')),
+    })),
+    text: txt,
+    h1: h1 ? h1.innerText.trim().replace(/\\s+/g, ' ') : '',
+    next: root.querySelector('.w-next')?.textContent?.trim().replace(/\\s+/g, ' ') || '',
+    exact: [...root.querySelectorAll('.w-copy details')].map((d) => ({
+      sum: d.querySelector('summary')?.textContent?.trim() || '',
+      body: d.querySelector('div')?.textContent?.trim().replace(/\\s+/g, ' ') || '',
+    })),
+  };
+})()`;
+
+const WALK_STILL_SCRIPT = `(doc) => {
+  const main = doc.querySelector('.main');
+  const active = doc.activeElement;
+  const focus = active && active !== doc.body ? active.tagName + ' ' + (active.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 32) : active?.tagName || 'none';
+  const blocks = [...doc.querySelectorAll('.w-step > *, .w-sheet > *, .w-copy > *')].filter((e) => e.offsetParent);
+  const heights = blocks.map((e) => Math.round(e.getBoundingClientRect().height)).join(',');
+  return { at: Math.round(main ? main.scrollTop : 0), focus, heights };
+}`;
+
+async function setTheme(b, theme) {
+  const res = await b.ev(`(() => {
+    const want = ${JSON.stringify(theme)};
+    const cur = document.documentElement.dataset.theme || 'light';
+    if (cur === want) return { ok: true, clicked: false, now: cur };
+    const btn = document.querySelector('[aria-label="Toggle theme"]');
+    if (!btn) return { ok: false, reason: 'missing [aria-label="Toggle theme"] button', now: cur };
+    btn.click();
+    return { ok: true, clicked: true, before: cur };
+  })()`);
+  if (!res.ok) throw new Error(`setTheme(${theme}): ${res.reason}`);
+  if (res.clicked) {
+    await b.until(`document.documentElement.dataset.theme === ${JSON.stringify(theme)}`, 5000).catch(() => {
+      throw new Error(`setTheme(${theme}): clicking Toggle theme did not switch data-theme to "${theme}"`);
+    });
+  }
+  await wait(45);
+  return b.ev(`getComputedStyle(document.body).backgroundColor`);
+}
+
+async function computeWalkHas(b, slot) {
+  return b.ev(`(async () => {
+    const [flow, info] = await Promise.all([__t.api('/flow'), __t.api('/info')]);
+    const nLayers = Math.max(0, (flow.layers?.length ?? 1) - 1);
+    const model = info.model || {};
+    const cfg = model.config || {};
+    const attention = !flow.empty && nLayers > 0 && Array.isArray(flow.layers) && flow.layers.length > 1;
+    let ins = null;
+    if (attention) {
+      ins = await __t.api('/flow/inside?slot=' + ${slot === null ? "Math.floor(nLayers / 2)" : slot} + '&head=0').catch(() => null);
+    }
+    const T = flow.tokens?.length ?? 0;
+    const chat = (flow.tokens || []).some((t) => t.special && /^<\\|im_start\\|>$|^<start_of_turn>$|^<\\|start_header_id\\|>$|^<\\|user\\|>$/.test(t.text)) ||
+      (flow.chat?.turns?.length ?? 0) > 1 || Boolean(info.chat_template && flow.mode === 'chat');
+    const vocab = Number(cfg.vocab_size || flow.vocab_size || model.vocab_size || 0);
+    const posScheme = String(cfg.position_scheme || info.position_scheme || model.position_scheme || '').toLowerCase();
+    const learnedPlaces = posScheme.includes('learned') || posScheme.includes('absolute') || Boolean(info.family === 'gpt2' && !posScheme.includes('rope'));
+    const rope = Boolean(ins?.rope?.speeds?.length) && ins?.rope?.enabled !== false && !learnedPlaces;
+    const norm = ins ? ins.norm1?.enabled !== false : true;
+    const causal = ins ? ins.mask?.causal !== false : true;
+    const multiHead = (ins?.dims?.heads ?? cfg.num_attention_heads ?? 1) > 1;
+    const neurons = ins ? ins.mlp?.kind !== 'other' : Boolean(nLayers > 0);
+    const tied = flow.tied ?? cfg.tie_word_embeddings ?? true;
+    return {
+      nLayers,
+      T,
+      vocab,
+      heads: Number(ins?.dims?.heads ?? cfg.num_attention_heads ?? 1),
+      flowMode: flow.mode,
+      has: {
+        attention,
+        chat: Boolean(flow.turns?.length > 0 || (flow.chat?.turns?.length ?? 0) > 0),
+        several: T > 1,
+        vocab,
+        learnedPlaces,
+        rope,
+        norm,
+        causal,
+        multiHead,
+        neurons,
+        below: (${slot === null ? "Math.floor(nLayers / 2)" : slot}) > 0,
+        above: (${slot === null ? "Math.floor(nLayers / 2)" : slot}) < nLayers - 1,
+      },
+      tied,
+      posScheme,
+    };
+  })()`);
+}
+
+async function waitWalkReady(b, expectedId = null) {
+  const expr = expectedId
+    ? `document.querySelector('[data-walk="${expectedId}"] .w-step') && !document.querySelector('.w-waiting')`
+    : `document.querySelector('.w-step') && !document.querySelector('.w-waiting')`;
+  await b.until(expr, 20000).catch(() => {});
+  await wait(220);
+}
+
+async function checkWalkStep(b, failures, label, viewports, themes, checkCanvases = false) {
+  const snap = await b.ev(WALK_SNAP_SCRIPT);
+  if (!snap.ok) failures.push(`${label}/${snap.id}: blank step or missing heading/sheet/copy`);
+  if (snap.hasNaN) failures.push(`${label}/${snap.id}: contains NaN`);
+  if (snap.hasUndefined) failures.push(`${label}/${snap.id}: contains undefined`);
+  if (snap.hasInfinity) failures.push(`${label}/${snap.id}: contains Infinity`);
+  if (snap.hasObj) failures.push(`${label}/${snap.id}: contains [object Object]`);
+
+  const themeBgs = {};
+  for (const theme of themes) {
+    themeBgs[theme] = await setTheme(b, theme);
+    for (const vp of viewports) {
+      await b.size(vp.w, vp.h);
+      await wait(45);
+      const ov = await b.ev(`(() => {
+        const s = document.querySelector('.w-sheet'), m = document.querySelector('.main');
+        return {
+          doc: document.documentElement.scrollWidth - window.innerWidth,
+          main: m ? m.scrollWidth - m.clientWidth : 0,
+          sheet: s ? s.scrollWidth - s.clientWidth : 0,
+        };
+      })()`);
+      if (ov.doc > 1) failures.push(`${label}/${snap.id} ${vp.w}px ${theme}: doc overflow +${Math.round(ov.doc)}px`);
+      if (ov.main > 1) failures.push(`${label}/${snap.id} ${vp.w}px ${theme}: .main overflow +${Math.round(ov.main)}px`);
+      if (ov.sheet > 1) failures.push(`${label}/${snap.id} ${vp.w}px ${theme}: .w-sheet overflow +${Math.round(ov.sheet)}px`);
+    }
+  }
+  if (themes.includes("light") && themes.includes("dark") && themeBgs.light === themeBgs.dark) {
+    failures.push(`${label}/${snap.id}: light and dark themes rendered the same body background (${themeBgs.light})`);
+  }
+  await setTheme(b, themes[0]);
+  await b.size(1440, 900);
+  if (checkCanvases) {
+    const st = await b.ev(`window.__glTrack?.stats() ?? null`);
+    if (st && st.detachedAlive > 0) failures.push(`${label}/${snap.id}: ${st.detachedAlive} detached WebGL context(s) still alive`);
+  }
+  return snap;
+}
+
+async function runWalkCase(ctx, failures, label, { setup = [], model = null, viewports = [{ w: 390, h: 844 }, { w: 1440, h: 900 }], themes = ["light", "dark"], fullDefault = false } = {}) {
+  const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/transformer`, { w: 1440, h: 900 });
+  try {
+    await b.until(`document.querySelector('[data-part-view="transformer"]')`, 25000);
+    await b.send("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_TOOLS });
+    await b.send("Page.addScriptToEvaluateOnNewDocument", { source: WEBGL_TRACK_SCRIPT });
+    await b.ev(PAGE_TOOLS);
+    if (model) await makeModel(b, model);
+    for (const [apiPath, body] of setup) {
+      await b.ev(`__t.api(${JSON.stringify(apiPath)}, ${JSON.stringify(body)}).then(() => 0)`);
+    }
+    await b.ev(`localStorage.setItem('lab-theme', 'light'); location.hash = '#flow/walk/job';`);
+    await b.send("Page.reload", {});
+    await wait(300);
+    await b.until(`window.__t && document.querySelector('[data-walk="job"] .w-job')`, 25000);
+    await wait(300);
+    b.errs.length = 0;
+
+    // Ask the page for the actual active layer/head chosen for this run (via #flow/walk/up-to-here or flow info).
+    const visited = [];
+    const seen = new Set();
+    let attnMeta = null;
+    let maxCanvasesSeen = 0;
+    let threeNonZero = 0;
+    const lookSnaps = {};
+
+    for (let i = 0; i < 65; i++) {
+      await waitWalkReady(b);
+      const stepNow = await b.ev(`document.querySelector('.w-root')?.dataset.walk || ''`);
+      const wantCanvases = expectedCanvasCount(stepNow);
+      if (wantCanvases > 0) {
+        // Allow async scene mount/data fetch to settle before reading canvas count.
+        await b.until(`document.querySelectorAll('.w-scene[data-3d="on"] canvas').length >= ${wantCanvases} || document.querySelectorAll('.w-scene[data-3d="list"]').length > 0`, 12000).catch(() => {});
+        await wait(120);
+      }
+      const snap = await checkWalkStep(b, failures, label, viewports, themes, true);
+      visited.push(snap.id);
+      if (snap.canvases > maxCanvasesSeen) maxCanvasesSeen = snap.canvases;
+      if (snap.canvases > 0) threeNonZero++;
+      if (["level", "position", "score", "reach", "scores", "shares", "take", "heads", "join", "add"].includes(snap.id)) {
+        lookSnaps[snap.id] = snap;
+      }
+      if (snap.id === "up-to-here") {
+        // Record the layer and head picked by clearestLook so meta flags and attention math match the exact opened layer/head.
+        attnMeta = await b.ev(`(() => {
+          const sels = [...document.querySelectorAll('.w-picker select')];
+          return { slot: sels[0] ? Number(sels[0].value) : null, head: sels[1] ? Number(sels[1].value) : null };
+        })()`);
+      }
+      if (WALK_FLAT_STEPS.has(snap.id)) {
+        if (snap.canvases !== 0) {
+          failures.push(`${label}/${snap.id}: unexpected ${snap.canvases} canvas(es) on flat step`);
+        }
+      } else {
+        const expCount = expectedCanvasCount(snap.id);
+        const listFallback = snap.scenes.some((s) => s.mode === "list" && s.hasTable);
+        if (snap.canvases !== expCount && !listFallback) {
+          failures.push(`${label}/${snap.id}: expected ${expCount} 3D canvas(es), got ${snap.canvases} (scenes=${JSON.stringify(snap.scenes)})`);
+        }
+        if (listFallback) {
+          failures.push(`${label}/${snap.id}: fell back to list instead of rendering 3D (${JSON.stringify(snap.scenes)})`);
+        }
+      }
+      if (seen.has(snap.id)) {
+        failures.push(`${label}: Next loop detected at ${snap.id}`);
+        break;
+      }
+      seen.add(snap.id);
+      if (snap.id === "recap") break;
+      await b.ev(`document.querySelector('.w-next').click()`);
+      await b.until(`document.querySelector('.w-root')?.dataset.walk !== ${JSON.stringify(snap.id)}`, 15000);
+    }
+
+    if (visited[visited.length - 1] !== "recap") {
+      failures.push(`${label}: Next walk ended at "${visited[visited.length - 1]}" instead of "recap"`);
+    } else if (!fullDefault) {
+      // Check live=0 and detachedAlive=0 while still on recap (before model-specific checks navigate to compare/bend).
+      const recapGl = await b.ev(`window.__glTrack?.stats() ?? null`);
+      if (!recapGl || recapGl.total === 0) failures.push(`${label}: WebGL tracker recorded 0 contexts`);
+      else if (recapGl.live > 0 || recapGl.detachedAlive > 0) {
+        failures.push(`${label}: WebGL context leaked at recap: ${JSON.stringify(recapGl)}`);
+      }
+    }
+
+    // Confirm no duplicates.
+    if (new Set(visited).size !== visited.length) {
+      failures.push(`${label}: visited duplicate steps: ${visited.join(",")}`);
+    }
+
+    // Confirm order matches expectedWalkSteps() computed from server metadata.
+    const meta = await computeWalkHas(b, attnMeta?.slot ?? null);
+    // Double-check `chat` directly from whether `speakers` appears in DOM / API chat_template.
+    if (label === "default" || model) {
+      // On plain_continuation tiny models, speakers must NOT appear.
+      if (model?.tokenizer_template === "plain_continuation" && visited.includes("speakers")) {
+        failures.push(`${label}: plain_continuation model should skip "speakers"`);
+      }
+      if (model?.position_scheme === "learned_absolute_table") {
+        if (!visited.includes("places")) failures.push(`${label}: GPT-2 learned positions must include "places"`);
+        if (visited.includes("position")) failures.push(`${label}: GPT-2 learned positions must skip RoPE "position"`);
+      }
+      if (model?.position_scheme === "rope") {
+        if (visited.includes("places")) failures.push(`${label}: RoPE model must skip "places"`);
+        if (!visited.includes("position")) failures.push(`${label}: RoPE model must include "position"`);
+      }
+      if (model?.tie_word_embeddings === false) {
+        await b.ev(`location.hash = '#flow/walk/compare'`);
+        await waitWalkReady(b, "compare");
+        const cmpTxt = await b.ev(`document.querySelector('.w-copy')?.innerText || ''`);
+        if (/same table as at the start/i.test(cmpTxt)) {
+          failures.push(`${label}: untied model compare step falsely says "same table as at the start"`);
+        }
+      }
+      if (model?.activation === "gelu_new") {
+        await b.ev(`location.hash = '#flow/walk/bend'`);
+        await waitWalkReady(b, "bend");
+        const bendH1 = await b.ev(`document.querySelector('h1')?.innerText || ''`);
+        if (/gate/i.test(bendH1)) failures.push(`${label}: non-gated model bend headline mentions gate: "${bendH1}"`);
+      }
+    }
+    if (label === "plain-text" && visited.includes("speakers")) {
+      failures.push(`${label}: raw plain text should skip "speakers"`);
+    }
+
+    // Compare full step order against model's computed steps (using visited chat flag if backend /flow omits turns).
+    const h = { ...meta.has, chat: visited.includes("speakers") };
+    if (attnMeta?.slot !== null && attnMeta?.slot !== undefined) {
+      h.below = attnMeta.slot > 0;
+      h.above = attnMeta.slot < meta.nLayers - 1;
+    }
+    // Check that we match exact order for non-slot-dependent steps and full order when slot is known.
+    if (attnMeta?.slot !== null && attnMeta?.slot !== undefined) {
+      const exp = expectedWalkSteps(h);
+      if (JSON.stringify(visited) !== JSON.stringify(exp)) {
+        failures.push(`${label}: Next step order mismatch.\n    got: ${visited.join(",")}\n    exp: ${exp.join(",")}`);
+      }
+    } else {
+      const exp = expectedWalkSteps(h);
+      if (JSON.stringify(visited) !== JSON.stringify(exp)) {
+        failures.push(`${label}: Next step order mismatch.\n    got: ${visited.join(",")}\n    exp: ${exp.join(",")}`);
+      }
+    }
+
+    // Full checks on default text
+    if (fullDefault) {
+      // 1) WebGL context check
+      const glStats = await b.ev(`window.__glTrack?.stats() ?? null`);
+      if (!glStats || glStats.total === 0) failures.push(`${label}: WebGL tracker recorded 0 contexts (3D check unproven)`);
+      else if (glStats.live > 0 || glStats.detachedAlive > 0) {
+        failures.push(`${label}: WebGL context leaked at recap: ${JSON.stringify(glStats)}`);
+      }
+      if (threeNonZero === 0) failures.push(`${label}: saw 0 canvases across the whole path`);
+
+      // 2) Attention chapter numbers agree with /api/flow/inside, /api/flow/walk, /api/flow/match
+      if (attnMeta && attnMeta.slot !== null && attnMeta.head !== null) {
+        const srv = await b.ev(`(async () => {
+          const ins = await __t.api('/flow/inside?slot=${attnMeta.slot}&head=${attnMeta.head}');
+          const wk = await __t.api('/flow/walk?slot=${attnMeta.slot}&head=${attnMeta.head}');
+          const best = ins.query.keys.reduce((a, b) => (b.allowed && b.w > a.w ? b : a), ins.query.keys.find((k) => k.allowed) || ins.query.keys[0]);
+          const mt = await __t.api('/flow/match?slot=${attnMeta.slot}&head=${attnMeta.head}&i=' + best.i);
+          return {
+            normBefore: ins.norm1.before,
+            normAfter: ins.norm1.after,
+            heads: ins.dims.heads,
+            bestDot: best.dot,
+            bestScore: best.score,
+            bestW: best.w,
+            matchDot: mt.dot,
+            reachBest: wk.reach?.keys?.[best.i]?.[0] ?? null,
+            reachSize: wk.reach?.size ?? null,
+          };
+        })()`);
+        const numClose = (txt, target, tol, name) => {
+          const matches = [...String(txt).replace(/−/g, "-").matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+          if (!matches.some((v) => Math.abs(v - target) <= tol)) {
+            failures.push(`${label}: attention math mismatch on ${name}: expected ~${target.toFixed(4)} in "${String(txt).slice(0, 180)}"`);
+          }
+        };
+        if (lookSnaps.level) {
+          numClose(lookSnaps.level.text, srv.normBefore, 0.2, "level.normBefore");
+          numClose(lookSnaps.level.text, srv.normAfter, 0.2, "level.normAfter");
+        }
+        if (lookSnaps.score) numClose(lookSnaps.score.text, srv.bestDot, 0.2, "score.bestDot");
+        if (lookSnaps.reach && srv.reachBest !== null) {
+          numClose(lookSnaps.reach.text, srv.reachBest, 0.1, "reach.height");
+          numClose(lookSnaps.reach.text, srv.reachSize, 0.2, "reach.size");
+        }
+        if (lookSnaps.scores) numClose(lookSnaps.scores.text, srv.bestScore, 0.05, "scores.bestScore");
+        if (lookSnaps.shares) numClose(lookSnaps.shares.text, srv.bestW * 100, 1, "shares.bestPct");
+        if (lookSnaps.heads) numClose(lookSnaps.heads.text, srv.heads, 0, "heads.count");
+        if (Math.abs(srv.bestDot - srv.matchDot) > 0.05) {
+          failures.push(`${label}: server mismatch /inside dot (${srv.bestDot}) vs /match dot (${srv.matchDot})`);
+        }
+      } else {
+        failures.push(`${label}: could not read opened layer/head from up-to-here picker`);
+      }
+
+      // 3) Back returns to previous step (within chapter and across chapter boundary)
+      for (const [from, expectBack] of [["shares", "mask"], ["level", "up-to-here"]]) {
+        await b.ev(`location.hash = ${JSON.stringify("#flow/walk/" + from)}`);
+        await waitWalkReady(b, from);
+        await b.ev(`document.querySelector('.w-back').click()`);
+        await b.until(`document.querySelector('[data-walk="${expectBack}"]')`, 15000);
+        const gotBack = await b.ev(`document.querySelector('.w-root')?.dataset.walk`);
+        if (gotBack !== expectBack) failures.push(`${label}: Back from ${from} landed on ${gotBack}, expected ${expectBack}`);
+      }
+
+      // 4) Full page ("Everything about … ›") returns to exact step
+      for (const stepId of ["ids", "shares", "compare"]) {
+        await b.ev(`location.hash = ${JSON.stringify("#flow/walk/" + stepId)}`);
+        await waitWalkReady(b, stepId);
+        await b.ev(`document.querySelector('.w-about').click()`);
+        await b.until(`document.querySelector('[data-part-view]')`, 15000);
+        await wait(200);
+        const backHref = await b.ev(`document.querySelector('.fi-tour-bar a')?.getAttribute('href') || ''`);
+        if (backHref !== `#flow/walk/${stepId}`) {
+          failures.push(`${label}: full page from ${stepId} has back href "${backHref}", expected "#flow/walk/${stepId}"`);
+        }
+        await b.ev(`document.querySelector('.fi-tour-bar a')?.click()`);
+        await b.until(`document.querySelector('[data-walk="${stepId}"]')`, 15000);
+      }
+
+      // 5) Every layer can be reached via the layer picker on up-to-here
+      await b.ev(`location.hash = '#flow/walk/up-to-here'`);
+      await waitWalkReady(b, "up-to-here");
+      await b.ev(`(() => { const d = document.querySelector('details.w-picker'); if (d) d.open = true; })()`);
+      const layerCount = await b.ev(`document.querySelectorAll('details.w-picker select')[0]?.options.length ?? 0`);
+      if (layerCount < meta.nLayers) {
+        failures.push(`${label}: layer picker has ${layerCount} options, expected ${meta.nLayers}`);
+      }
+      for (let slot = 0; slot < layerCount; slot++) {
+        await b.ev(`(() => {
+          const s = document.querySelectorAll('details.w-picker select')[0];
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(String(slot))});
+          s.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await b.until(`document.querySelector('.w-next')?.textContent?.includes('layer ${slot}?')`, 15000);
+      }
+      await b.ev(`(() => {
+        const btn = [...document.querySelectorAll('details.w-picker button')].find((e) => /clearest/i.test(e.textContent || ''));
+        if (btn) btn.click();
+      })()`);
+      await wait(150);
+
+      // 6) 25-second stillness check across 2D step (ids), async step (compare), and 3D step (up-to-here)
+      const stillSteps = ["ids", "compare", "up-to-here"];
+      await b.ev(`(() => {
+        const box = document.createElement('div');
+        box.id = 'gb-still-box';
+        box.style.cssText = 'position:fixed;inset:0;overflow:hidden;z-index:9999;background:#fff';
+        for (const s of ${JSON.stringify(stillSteps)}) {
+          const f = document.createElement('iframe');
+          f.dataset.step = s;
+          f.style.cssText = 'position:absolute;left:0;top:0;border:0;width:1440px;height:900px';
+          f.src = '/#flow/walk/' + s;
+          box.append(f);
+        }
+        document.body.append(box);
+      })()`);
+      const each = (body) => b.ev(`[...document.querySelectorAll('#gb-still-box iframe')].map((f) => { const doc = f.contentDocument, step = f.dataset.step; ${body} })`);
+      await b.until(`[...document.querySelectorAll('#gb-still-box iframe')].every((f) => f.contentDocument?.querySelector('.w-step') && !f.contentDocument?.querySelector('.w-waiting'))`, 30000);
+      await wait(2500);
+      await each(`const m = doc.querySelector('.main'); if (m) m.scrollTop = Math.min(200, Math.max(0, m.scrollHeight - m.clientHeight)); return 0;`);
+      await wait(200);
+      await each(`
+        const can = [...doc.querySelectorAll('.w-step summary, .w-step button, .w-step a')].filter((e) => !e.disabled && e.offsetParent);
+        can[0]?.focus({ preventScroll: true });
+        return 0;`);
+      await wait(250);
+      const first = await each(`return (${WALK_STILL_SCRIPT})(doc)`);
+      const t0 = Date.now();
+      const moved = new Set();
+      while (Date.now() - t0 < 25200) {
+        await wait(2500);
+        const now = await each(`return (${WALK_STILL_SCRIPT})(doc)`);
+        now.forEach((cur, idx) => {
+          const s = stillSteps[idx], was = first[idx], sec = ((Date.now() - t0) / 1000).toFixed(1);
+          const flag = (what, a, z) => {
+            const k = `${s}:${what}`;
+            if (!moved.has(k)) { moved.add(k); failures.push(`${label}: stillness ${s} ${what} moved after ${sec}s: ${a} -> ${z}`); }
+          };
+          if (cur.at !== was.at) flag("scroll", was.at, cur.at);
+          if (cur.focus !== was.focus) flag("focus", was.focus, cur.focus);
+          if (cur.heights !== was.heights) {
+            const a = was.heights.split(","), z = cur.heights.split(",");
+            const n = z.findIndex((x, k) => x !== a[k]);
+            flag(`height[${n}]`, a[n], z[n]);
+          }
+        });
+      }
+      await b.ev(`document.querySelector('#gb-still-box')?.remove()`);
+    }
+
+    const endGl = await b.ev(`window.__glTrack?.stats() ?? null`);
+    if (endGl && endGl.detachedAlive > 0) {
+      failures.push(`${label}: ${endGl.detachedAlive} detached WebGL context(s) alive at end of case: ${JSON.stringify(endGl)}`);
+    }
+    const errs = realErrs(b.errs);
+    if (errs.length) failures.push(`${label}: browser errors: ${errs.slice(0, 5).join(" | ")}`);
+    return `${label}=${visited.length}steps`;
+  } finally {
+    await b.close();
+  }
+}
+
+async function suitePath(ctx) {
+  const failures = [];
+  const summaryParts = [];
+
+  const cases = [
+    { label: "default", opts: { viewports: PATH_VIEWPORTS, themes: ["light", "dark"], fullDefault: true } },
+    { label: "plain-text", opts: { setup: [["/compose", { mode: "raw", raw: "The deep blue ocean stretches past the horizon." }]] } },
+    { label: "one-word", opts: { setup: [["/compose", { mode: "chat", messages: [{ role: "user", content: "Ocean" }] }]] } },
+    {
+      label: "long-text",
+      opts: {
+        setup: [["/compose", {
+          mode: "chat",
+          messages: [{
+            role: "user",
+            content: Array.from(
+              { length: 24 },
+              (_, i) => `Sentence ${i + 1}: gentle waves roll across the dark blue ocean under quiet northern stars tonight.`
+            ).join(" "),
+          }],
+        }]],
+      },
+    },
+    { label: "other-script", opts: { setup: [["/compose", { mode: "chat", messages: [{ role: "user", content: "Hello 🌍 こんにちは مرحبا café 🚀 naïve" }] }]] } },
+    {
+      label: "model-no-gate-no-rot-no-chat",
+      opts: {
+        model: tiny("gpt2", {
+          position_scheme: "learned_absolute_table",
+          activation: "gelu_new",
+          norm_type: "layernorm",
+          tokenizer_template: "plain_continuation",
+          tie_word_embeddings: true,
+        }),
+      },
+    },
+    {
+      label: "model-no-chat-untied",
+      opts: {
+        model: tiny("llama", {
+          position_scheme: "rope",
+          activation: "silu",
+          norm_type: "rmsnorm",
+          tokenizer_template: "plain_continuation",
+          tie_word_embeddings: false,
+        }),
+      },
+    },
+  ];
+
+  const selectedCases = selectOnly(cases, ctx.only, (c) => c.label, "path");
+  await runPool(selectedCases, Math.min(ctx.jobs, 3), async (c) => {
+    try {
+      const part = await runWalkCase(ctx, failures, c.label, c.opts);
+      summaryParts.push(part);
+    } catch (err) {
+      failures.push(`${c.label}: ${err.message}`);
+    }
+  });
+
+  return {
+    suite: "path",
+    pass: failures.length === 0,
+    summary: `${summaryParts.join(", ")} (390/820/1440/1920 light+dark on default; 390/1440 on variants; attention math, layers, Back, full-page round-trip, 25s stillness, WebGL cleanup)`,
+    failures,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Walk resilience: no WebGL, keyboard, reset, touch, context loss, stale picks, slow/lost answers,
+// quizzes, exact folds, deep links, Back and the return from a full part.
+// ---------------------------------------------------------------------------
+
+const NO_WEBGL_SCRIPT = `(() => {
+  const o = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/i.test(String(t)) ? null : o.call(this, t, ...a); };
+})()`;
+/** Only suppress the narrow upstream Three.js Clock deprecation warning globally; scope intentional loss messages to their own checks. */
+const isExpectedContextLossMsg = (e) => /context lost|webglcontextlost|WEBGL_lose_context extension not supported|Automatic fallback/i.test(e);
+const isExpectedLostMlpMsg = (e) => /503|lost on the way|Failed to load resource.*\/flow\/mlp/i.test(e);
+const realErrors = (b) => realErrs(b.errs);
+const walkHashNow = (b) => b.ev(`location.hash`);
+
+async function goStep(b, id) {
+  await b.ev(`location.hash = '#flow/walk/${id}'`);
+  await b.until(`document.querySelector('[data-walk="${id}"] .w-step')`, 20000).catch(() => {});
+  await waitWalkReady(b, id);
+}
+async function pressKey(b, key, vk, text) {
+  const base = { key, code: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", ...base, ...(text ? { text } : {}) });
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  await wait(120);
+}
+const KEYS = { left: ["ArrowLeft", 37], right: ["ArrowRight", 39], enter: ["Enter", 13, "\r"], esc: ["Escape", 27], tab: ["Tab", 9] };
+const press = (b, name) => pressKey(b, ...KEYS[name]);
+const currentStep = (b) => b.ev(`document.querySelector('.w-root')?.dataset.walk || ''`);
+
+async function checkNoWebgl(ctx, failures) {
+  const b = await startCase(ctx, { hash: "#flow/walk/job", wait: '[data-walk="job"] .w-job', scripts: [NO_WEBGL_SCRIPT, WEBGL_TRACK_SCRIPT] });
+  try {
+    const steps = ["pieces", "space", "notes", "query", "scores", "mask", "shares", "take", "heads", "join", "think", "widen", "answers", "one-list", "chances", "settings", "draw", "memory", "stop"];
+    for (const id of steps) {
+      await goStep(b, id);
+      const got = await currentStep(b);
+      if (got !== id) continue; // a step this model does not have gives way to the next one: nothing to check
+      const s = await b.ev(`(() => {
+        const scenes = [...document.querySelectorAll('.w-scene')];
+        return {
+          scenes: scenes.length,
+          on: scenes.filter((x) => x.dataset['3d'] === 'on').length,
+          lists: scenes.filter((x) => x.querySelector('.w-scene-list table tbody tr')).length,
+          canvases: document.querySelectorAll('canvas').length,
+          hint: scenes.map((x) => x.querySelector('.w-scene-hint')?.textContent || '').join('|'),
+          toggle: [...document.querySelectorAll('.w-scene-actions button')].some((x) => /show in 3d/i.test(x.textContent)),
+          turn: document.querySelectorAll('.w-view-pad').length,
+        };
+      })()`);
+      const snap = await b.ev(WALK_SNAP_SCRIPT);
+      if (!snap.ok) failures.push(`no-webgl/${id}: blank step`);
+      if (snap.hasNaN || snap.hasUndefined || snap.hasInfinity || snap.hasObj) failures.push(`no-webgl/${id}: broken text`);
+      if (s.on > 0 || s.canvases > 0) failures.push(`no-webgl/${id}: drew a 3D canvas without WebGL (${s.canvases})`);
+      if (s.scenes > 0 && s.lists < s.scenes) failures.push(`no-webgl/${id}: ${s.scenes - s.lists} scene(s) have no list alternative`);
+      if (s.scenes > 0 && s.turn > 0) failures.push(`no-webgl/${id}: turn controls shown with no 3D view`);
+      if (s.scenes > 0 && !/3D unavailable/i.test(s.hint)) failures.push(`no-webgl/${id}: hint does not say 3D is unavailable (“${s.hint}”)`);
+      if (s.toggle) failures.push(`no-webgl/${id}: offers "Show in 3D" although WebGL is missing`);
+      if (snap.docDiff > 1) failures.push(`no-webgl/${id}: page overflows by ${Math.round(snap.docDiff)}px`);
+    }
+    const errs = realErrors(b);
+    if (errs.length) failures.push(`no-webgl: console errors: ${errs.slice(0, 3).join(" | ")}`);
+  } finally { await b.close(); }
+}
+
+async function checkKeyboard(ctx, failures) {
+  const b = await startCase(ctx, { hash: "#flow/walk/pieces", wait: '[data-walk="pieces"] .w-step' });
+  try {
+    await waitWalkReady(b, "pieces");
+    await b.ev(`document.activeElement && document.activeElement.blur()`);
+    const order = await b.ev(`[...document.querySelectorAll('.w-steps a')].map((a) => a.getAttribute('href'))`);
+    await press(b, "right");
+    const afterRight = await currentStep(b);
+    if (afterRight === "pieces") failures.push("keyboard: ArrowRight on the page did not move to the next step");
+    await waitWalkReady(b, afterRight);
+    await press(b, "left");
+    if ((await currentStep(b)) !== "pieces") failures.push("keyboard: ArrowLeft did not return to the previous step");
+    void order;
+
+    // Arrow keys belong to the control that has focus: a select, a text field and a 3D scene never change the step.
+    await goStep(b, "up-to-here");
+    await b.ev(`document.querySelector('.w-picker')?.setAttribute('open', '')`);
+    const hasSelect = await b.ev(`Boolean(document.querySelector('.w-picker select'))`);
+    if (hasSelect) {
+      await b.ev(`document.querySelector('.w-picker select').focus()`);
+      await press(b, "right"); await press(b, "left");
+      if ((await currentStep(b)) !== "up-to-here") failures.push("keyboard: arrow keys in the layer select moved the step");
+    }
+    await goStep(b, "query");
+    const sceneFocus = await b.ev(`(() => { const e = document.querySelector('.w-canvas, .w-scene-list'); if (!e) return false; e.focus(); return document.activeElement === e; })()`);
+    if (sceneFocus) {
+      await press(b, "right"); await press(b, "left");
+      if ((await currentStep(b)) !== "query") failures.push("keyboard: arrow keys inside a scene moved the step instead of turning the view");
+    }
+    // Modifier keys never navigate.
+    await b.ev(`document.activeElement && document.activeElement.blur()`);
+    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39, modifiers: 8 });
+    await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39, modifiers: 8 });
+    await wait(150);
+    if ((await currentStep(b)) !== "query") failures.push("keyboard: Shift+ArrowRight navigated");
+
+    // Details open and close from the keyboard, and the summary keeps focus.
+    const folded = await b.ev(`(() => {
+      const s = [...document.querySelectorAll('.w-copy details > summary')][0];
+      if (!s) return null; s.focus(); return { before: s.parentElement.open, text: s.textContent.trim() };
+    })()`);
+    if (folded) {
+      await press(b, "enter");
+      const opened = await b.ev(`document.querySelector('.w-copy details > summary')?.parentElement.open`);
+      if (opened === folded.before) failures.push(`keyboard: Enter did not toggle “${folded.text}”`);
+      const kept = await b.ev(`document.activeElement?.tagName`);
+      if (kept !== "SUMMARY") failures.push(`keyboard: focus left the summary after toggling (${kept})`);
+    }
+    // Tab reaches the next-step link, and Enter on it moves on.
+    await b.ev(`document.querySelector('.w-actions a.w-back, .w-actions a')?.focus()`);
+    await b.ev(`document.querySelector('.w-next').focus()`);
+    const before = await currentStep(b);
+    await press(b, "enter");
+    await wait(200);
+    if ((await currentStep(b)) === before) failures.push("keyboard: Enter on the focused Next link did not move on");
+    // A new step puts the reader at its heading, not at the old scroll position.
+    await waitWalkReady(b);
+    const top = await b.ev(`document.querySelector('.main').scrollTop`);
+    if (top > 80) failures.push(`keyboard: next step opened scrolled down (${top}px)`);
+    const errs = realErrors(b);
+    if (errs.length) failures.push(`keyboard: console errors: ${errs.slice(0, 3).join(" | ")}`);
+  } finally { await b.close(); }
+}
+
+async function checkResets(ctx, failures) {
+  const b = await startCase(ctx, { hash: "#flow/walk/up-to-here", wait: '[data-walk="up-to-here"] .w-step' });
+  try {
+    await waitWalkReady(b, "up-to-here");
+    const read = () => b.ev(`[...document.querySelectorAll('.w-picker select')].map((s) => s.value)`);
+    const start = await read();
+    const nOpts = await b.ev(`[...document.querySelectorAll('.w-picker select')].map((s) => s.options.length)`);
+    if (start.length === 2 && nOpts[0] > 1) {
+      await b.ev(`document.querySelector('.w-picker').open = true`);
+      const other = String((Number(start[0]) + 1) % nOpts[0]);
+      await b.ev(`__t.type('.w-picker select', ${JSON.stringify(other)})`);
+      await wait(400);
+      const moved = await read();
+      if (moved[0] !== other) failures.push(`reset: choosing layer ${other} left the picker on ${moved[0]}`);
+      const hasBtn = await b.ev(`[...document.querySelectorAll('.w-picker button')].some((x) => /clearest look/i.test(x.textContent))`);
+      if (!hasBtn) failures.push("reset: no “Use the clearest look” after choosing another layer");
+      else {
+        await b.ev(`__t.press('clearest look', document.querySelector('.w-picker'))`);
+        await wait(500);
+        const back = await read();
+        if (back.join() !== start.join()) failures.push(`reset: “Use the clearest look” returned ${back} not ${start}`);
+        const still = await b.ev(`[...document.querySelectorAll('.w-picker button')].some((x) => /clearest look/i.test(x.textContent))`);
+        if (still) failures.push("reset: the button stays after the clearest look is back");
+      }
+    }
+    // Start again returns to the first step and keeps the page usable.
+    await goStep(b, "scores");
+    await b.ev(`__t.press('^Start again$', document.querySelector('.w-top'))`).catch(() => failures.push("reset: no “Start again” link away from the first step"));
+    await wait(300);
+    if ((await currentStep(b)) !== "job") failures.push(`reset: “Start again” went to ${await currentStep(b)}`);
+    const none = await b.ev(`[...document.querySelectorAll('.w-top a')].some((a) => /^start again$/i.test(a.textContent.trim()))`);
+    if (none) failures.push("reset: “Start again” still shown on the first step");
+    const errs = realErrors(b);
+    if (errs.length) failures.push(`reset: console errors: ${errs.slice(0, 3).join(" | ")}`);
+  } finally { await b.close(); }
+}
+
+async function checkTouch(ctx, failures) {
+  const b = await startCase(ctx, { hash: "#flow/walk/query", wait: '[data-walk="query"] .w-step', w: 390, h: 844 });
+  try {
+    await b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await b.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    for (const id of ["notes", "query", "scores", "shares", "widen", "compare", "draw"]) {
+      await goStep(b, id);
+      if ((await currentStep(b)) !== id) continue;
+      await b.until(`document.querySelector('.w-canvas canvas') || document.querySelector('.w-scene-list')`, 15000).catch(() => {});
+      await wait(300);
+      const s = await b.ev(`(() => {
+        const c = document.querySelector('.w-canvas');
+        const l = document.querySelector('.w-scene-list');
+        const target = c || l;
+        if (target) target.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const main = document.querySelector('.main');
+        const r = target?.getBoundingClientRect();
+        const cx = r ? Math.round(r.left + r.width / 2) : 0;
+        const cy = r ? Math.round(r.top + r.height / 2) : 0;
+        const hit = r ? document.elementFromPoint(cx, cy) : null;
+        return {
+          hasCanvas: Boolean(c?.querySelector('canvas')),
+          hitTag: hit?.tagName || '',
+          hitInsideScene: Boolean(hit && c && c.contains(hit)),
+          touch: c ? getComputedStyle(c).touchAction : null,
+          canvasTouch: c?.querySelector('canvas') ? getComputedStyle(c.querySelector('canvas')).touchAction : null,
+          hitTouch: hit ? getComputedStyle(hit).touchAction : null,
+          docOver: document.documentElement.scrollWidth - innerWidth,
+          mainOver: main.scrollWidth - main.clientWidth,
+          cx, cy,
+          scrollable: main.scrollHeight - main.clientHeight,
+          top: main.scrollTop,
+        };
+      })()`);
+      if (s.touch && /none/.test(s.touch)) failures.push(`touch/${id}: scene has touch-action none, so a finger on it cannot scroll the page`);
+      if (s.canvasTouch && /none/.test(s.canvasTouch)) failures.push(`touch/${id}: canvas has touch-action none`);
+      if (s.docOver > 1 || s.mainOver > 1) failures.push(`touch/${id}: 390px layout overflows (${s.docOver}/${s.mainOver}px)`);
+      if (s.hasCanvas) {
+        if (!s.hitInsideScene) {
+          failures.push(`touch/${id}: centered point (${s.cx},${s.cy}) hit <${s.hitTag}> instead of the 3D scene`);
+        } else if (s.scrollable > 120) {
+          await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: s.cx, y: s.cy + 40, id: 1 }] });
+          for (let step = 1; step <= 8; step++) {
+            await b.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: s.cx, y: s.cy + 40 - step * 25, id: 1 }] });
+            await wait(20);
+          }
+          await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await wait(350);
+          const after = await b.ev(`document.querySelector('.main').scrollTop`);
+          if (after <= s.top) failures.push(`touch/${id}: a real touch swipe starting on the scene did not scroll .main (${s.top} -> ${after})`);
+        }
+      } else {
+        failures.push(`touch/${id}: no 3D canvas present to test touch scrolling`);
+      }
+    }
+    const errs = realErrors(b);
+    if (errs.length) failures.push(`touch: console errors: ${errs.slice(0, 3).join(" | ")}`);
+  } finally { await b.close(); }
+}
+
+async function checkContextLoss(ctx, failures) {
+  const b = await startCase(ctx, { hash: "#flow/walk/query", wait: '[data-walk="query"] .w-step', scripts: [WEBGL_TRACK_SCRIPT] });
+  try {
+    for (const id of ["query", "shares", "draw"]) {
+      await goStep(b, id);
+      if ((await currentStep(b)) !== id) continue;
+      await b.until(`document.querySelector('.w-scene[data-3d="on"] canvas') || document.querySelector('.w-scene[data-3d="list"]')`, 15000).catch(() => {});
+      const had3d = await b.ev(`Boolean(document.querySelector('.w-scene[data-3d="on"] canvas'))`);
+      if (!had3d) continue; // this machine drew a list already: the no-WebGL check covers it
+      const lost = await b.ev(`(() => {
+        let n = 0;
+        for (const x of window.__glTrack.created) {
+          if (!x.canvas.isConnected) continue;
+          const e = x.gl.getExtension('WEBGL_lose_context');
+          if (e) { e.loseContext(); n++; }
+        }
+        return n;
+      })()`);
+      if (!lost) { failures.push(`context-loss/${id}: could not take the graphics context away`); continue; }
+      const ok = await b.until(`document.querySelector('.w-scene[data-3d="list"] .w-scene-list tbody tr')`, 8000).then(() => true).catch(() => false);
+      if (!ok) failures.push(`context-loss/${id}: scene did not fall back to its list after the context was lost`);
+      const said = await b.ev(`document.querySelector('.w-scene .w-sr')?.textContent || ''`);
+      if (ok && !/lost|table|unavailable/i.test(said)) failures.push(`context-loss/${id}: the loss is not announced (“${said}”)`);
+      const snap = await b.ev(WALK_SNAP_SCRIPT);
+      if (!snap.ok || snap.hasNaN || snap.hasUndefined) failures.push(`context-loss/${id}: step is blank or broken afterwards`);
+      const blank = await b.ev(`[...document.querySelectorAll('.w-scene')].filter((x) => !x.querySelector('canvas, table')).length`);
+      if (blank) failures.push(`context-loss/${id}: ${blank} scene(s) are empty`);
+    }
+    // Moving on after a loss must still show something for the next picture.
+    await goStep(b, "scores");
+    const snap = await b.ev(WALK_SNAP_SCRIPT);
+    if (!snap.ok) failures.push("context-loss: the next step is blank after a loss");
+    const glStats = await b.ev(`window.__glTrack?.stats() ?? null`);
+    if (glStats && glStats.detachedAlive > 0) failures.push(`context-loss: ${glStats.detachedAlive} detached WebGL context(s) still alive`);
+    const errs = realErrors(b).filter((e) => !isExpectedContextLossMsg(e));
+    if (errs.length) failures.push(`context-loss: console errors: ${errs.slice(0, 3).join(" | ")}`);
+  } finally { await b.close(); }
+}
+
+async function checkStaleSelection(ctx, failures) {
+  const b = await startCase(ctx, {
+    hash: "#flow/walk/up-to-here", wait: '[data-walk="up-to-here"] .w-step',
+    setup: [raw("The deep blue ocean stretches past the horizon, calm and wide.")],
+  });
+  try {
+    await waitWalkReady(b, "up-to-here");
+    const n = await b.ev(`[...document.querySelectorAll('.w-picker select')].map((s) => s.options.length)`);
+    if (n.length === 2) {
+      await b.ev(`document.querySelector('.w-picker').open = true`);
+      await b.ev(`__t.type('.w-picker select', String(${n[0]} - 1))`);
+      await wait(300);
+    }
+    // Shrink the text and reload under the same address: whatever was picked must still be a real layer, head and piece.
+    await b.ev(`__t.api('/compose', { mode: 'raw', raw: 'Hi' }).then(() => 0)`);
+    await b.send("Page.reload", {});
+    await b.until(`window.__t && document.querySelector('.w-root')`, 25000).catch(() => {});
+    await waitWalkReady(b);
+    for (const id of ["up-to-here", "query", "scores", "heads", "take", "think", "answers", "whole-way"]) {
+      await goStep(b, id);
+      const snap = await b.ev(WALK_SNAP_SCRIPT);
+      if (!snap.ok) failures.push(`stale/${id}: blank after the text changed`);
+      if (snap.hasNaN || snap.hasUndefined || snap.hasInfinity || snap.hasObj) failures.push(`stale/${id}: broken numbers after the text changed`);
+      const sel = await b.ev(`[...document.querySelectorAll('.w-picker select')].map((s) => [...s.options].some((o) => o.value === s.value))`);
+      if (sel.some((x) => !x)) failures.push(`stale/${id}: a picker shows a value that is not one of its options`);
+    }
+    // Then a longer text: the single-piece answer must not leave stale rows behind.
+    await b.ev(`__t.api('/compose', { mode: 'raw', raw: 'The deep blue ocean stretches past the horizon, calm and wide today.' }).then(() => 0)`);
+    await b.send("Page.reload", {});
+    await b.until(`window.__t && document.querySelector('.w-root')`, 25000).catch(() => {});
+    await waitWalkReady(b);
+    await goStep(b, "scores");
+    const snap = await b.ev(WALK_SNAP_SCRIPT);
+    if (!snap.ok || snap.hasNaN) failures.push("stale/scores: broken after the text grew back");
+    const errs = realErrors(b);
+    if (errs.length) failures.push(`stale: console errors: ${errs.slice(0, 3).join(" | ")}`);
+  } finally { await b.close(); }
+}
+
+async function checkSlowAndLost(ctx, failures) {
+  const b = await startCase(ctx, { hash: "#flow/walk/fold", wait: '[data-walk="fold"] .w-step' });
+  try {
+    await waitWalkReady(b, "fold");
+    // 1. A slow answer: the page says it is waiting, then shows the real picture with no stale numbers between.
+    const i = await b.ev(`__t.hold('/flow/mlp', 1, { before: true })`);
+    await b.ev(`location.hash = '#flow/walk/think'`);
+    await wait(500);
+    const hit = await b.ev(`__t.hit(${i})`);
+    if (hit > 0) {
+      const mid = await b.ev(`(() => ({ waiting: Boolean(document.querySelector('.w-waiting')), nan: /\\bNaN\\b|undefined|Infinity/.test(document.querySelector('.w-root')?.innerText || '') }))()`);
+      if (mid.nan) failures.push("slow: the waiting state shows NaN/undefined");
+      if (!mid.waiting) failures.push("slow: no waiting message while the MLP answer is held back");
+    }
+    await b.ev(`__t.free(${i})`);
+    await b.until(`!document.querySelector('.w-waiting') && document.querySelector('.w-sheet')`, 20000).catch(() => failures.push("slow: still waiting after the answer arrived"));
+    await waitWalkReady(b, "think");
+    let snap = await b.ev(WALK_SNAP_SCRIPT);
+    if (!snap.ok || snap.hasNaN || snap.hasUndefined) failures.push("slow: the step is broken after the held answer arrived");
+
+    // 2. Leave while it is still on its way, then come back: the late answer must not draw on another step.
+    const j = await b.ev(`__t.hold('/flow/mlp', 3, { before: true })`);
+    await b.ev(`location.hash = '#flow/walk/fold'`);
+    await waitWalkReady(b, "fold");
+    await b.ev(`location.hash = '#flow/walk/think'`);
+    await wait(300);
+    await b.ev(`location.hash = '#flow/walk/one-list'`);
+    await waitWalkReady(b, "one-list");
+    await b.ev(`__t.free(${j})`);
+    await wait(700);
+    if ((await currentStep(b)) !== "one-list") failures.push(`slow: a late answer moved the reader off “one-list” (${await currentStep(b)})`);
+    snap = await b.ev(WALK_SNAP_SCRIPT);
+    if (!snap.ok || snap.hasNaN || snap.hasUndefined) failures.push("slow: broken step after a late answer for a step already left");
+
+    // 3. The MLP request fails (the same as a layer with no neuron data): a message, no blank, and a way back in.
+    const k = await b.ev(`__t.hold('/flow/mlp', 1, { lose: true })`);
+    await goStep(b, "think");
+    await wait(600);
+    snap = await b.ev(WALK_SNAP_SCRIPT);
+    if (!snap.ok) failures.push("lost: the think step is blank when the neuron data could not be loaded");
+    if (snap.hasNaN || snap.hasUndefined || snap.hasInfinity || snap.hasObj) failures.push("lost: broken numbers when the neuron data could not be loaded");
+    const hitLost = await b.ev(`__t.hit(${k})`);
+    if (hitLost) {
+      const msg = await b.ev(`Boolean(document.querySelector('.w-root [role="alert"], .w-root .w-note'))`);
+      if (!msg) failures.push("lost: no message explains the missing neuron data");
+    }
+    // Away and back again: an earlier failure must not be cached as the answer for ever.
+    await goStep(b, "fold");
+    await goStep(b, "think");
+    snap = await b.ev(WALK_SNAP_SCRIPT);
+    if (!snap.ok) failures.push("lost: think is blank when revisited after a failed load");
+    await goStep(b, "answers");
+    snap = await b.ev(WALK_SNAP_SCRIPT);
+    if (!snap.ok || snap.hasNaN) failures.push("lost: answers is blank or broken after a failed load");
+    const errs = realErrors(b).filter((e) => !isExpectedLostMlpMsg(e));
+    if (errs.length) failures.push(`slow/lost: console errors: ${errs.slice(0, 3).join(" | ")}`);
+  } finally { await b.close(); }
+}
+
+async function checkQuizFoldLinks(ctx, failures) {
+  // Deep link into the middle of the path, in a fresh page.
+  const b = await startCase(ctx, { hash: "#flow/walk/shares", wait: '[data-walk="shares"] .w-step' });
+  try {
+    await waitWalkReady(b, "shares");
+    if ((await currentStep(b)) !== "shares") failures.push("links: a deep link did not open its own step");
+    // Exact numbers fold: closed at first, opens to real text on every step that has one.
+    for (const id of ["pieces", "ids", "scores", "shares", "take", "fold", "chances", "draw"]) {
+      await goStep(b, id);
+      if ((await currentStep(b)) !== id) continue;
+      const f = await b.ev(`(() => {
+        const d = [...document.querySelectorAll('.w-copy details')].find((x) => /exact numbers/i.test(x.querySelector('summary')?.textContent || ''));
+        if (!d) return null;
+        const was = d.open; d.querySelector('summary').click(); return { was, now: d.open, body: (d.querySelector('div')?.innerText || '').trim().slice(0, 400) };
+      })()`);
+      if (!f) continue;
+      if (f.was) failures.push(`links/${id}: “The exact numbers” starts open`);
+      if (!f.now) failures.push(`links/${id}: clicking “The exact numbers” did not open it`);
+      if (!f.body) failures.push(`links/${id}: “The exact numbers” is empty`);
+      if (/\bNaN\b|undefined|Infinity|\[object/.test(f.body)) failures.push(`links/${id}: “The exact numbers” has broken numbers`);
+    }
+    // Quick check: opens, offers choices and answers one without an error.
+    for (const id of ["pieces", "shares", "settings"]) {
+      await goStep(b, id);
+      if ((await currentStep(b)) !== id) continue;
+      const q = await b.ev(`(() => {
+        const d = [...document.querySelectorAll('.w-copy details')].find((x) => /quick check/i.test(x.querySelector('summary')?.textContent || ''));
+        if (!d) return null;
+        d.open = true;
+        const opts = [...d.querySelectorAll('button, input[type=radio], label')];
+        return { opts: opts.length, text: (d.innerText || '').trim().length };
+      })()`);
+      if (!q) continue;
+      if (!q.opts || q.text < 20) failures.push(`links/${id}: the quick check has no question or choices`);
+      await b.ev(`(() => { const d = [...document.querySelectorAll('.w-copy details')].find((x) => /quick check/i.test(x.querySelector('summary')?.textContent || '')); const o = d.querySelector('button, input[type=radio]'); if (o) o.click(); })()`);
+      await wait(150);
+      const after = await b.ev(`(() => { const d = [...document.querySelectorAll('.w-copy details')].find((x) => /quick check/i.test(x.querySelector('summary')?.textContent || '')); return (d?.innerText || '').trim().length; })()`);
+      if (after < q.text) failures.push(`links/${id}: answering the quick check removed its text`);
+    }
+    // Back moves through steps in the order they were opened.
+    await goStep(b, "pieces");
+    await b.ev(`__t.press('^Next|→', document.querySelector('.w-actions'))`).catch(() => b.ev(`document.querySelector('.w-next').click()`));
+    await wait(300);
+    const second = await currentStep(b);
+    await b.ev(`history.back()`);
+    await wait(400);
+    if ((await currentStep(b)) !== "pieces" && second !== "pieces") failures.push(`links: browser Back from ${second} did not return to “pieces” (${await currentStep(b)})`);
+    // The Back link in the step itself goes to the previous step.
+    await goStep(b, "scores");
+    const prev = await b.ev(`document.querySelector('.w-back')?.getAttribute('href') || ''`);
+    await b.ev(`document.querySelector('.w-back')?.click()`);
+    await wait(300);
+    if (prev && !prev.endsWith(await currentStep(b))) failures.push(`links: the Back link goes to ${prev} but the page shows ${await currentStep(b)}`);
+    // Full part and back: “Everything about … ›” opens the part page, and returning lands on the same step.
+    await goStep(b, "scores");
+    const id = await currentStep(b);
+    const open = await b.ev(`(() => { const x = document.querySelector('.w-about'); if (!x) return ''; const t = x.textContent; x.click(); return t; })()`);
+    if (!open) failures.push("links: no “Everything about … ›” button on a step with a part");
+    else {
+      await b.until(`document.querySelector('[data-part-view]') && !document.querySelector('.w-root')`, 12000).catch(() => failures.push(`links: “${open.trim()}” did not open the full part page`));
+      const emptyPart = await b.ev(`(document.querySelector('[data-part-view]')?.innerText || '').trim().length < 40`);
+      if (emptyPart) failures.push("links: the full part page is empty");
+      await b.ev(`history.back()`);
+      await b.until(`document.querySelector('.w-root')`, 12000).catch(() => failures.push("links: Back from a full part did not return to the walk"));
+      if ((await currentStep(b)) !== id) failures.push(`links: returned to “${await currentStep(b)}” instead of “${id}” after a full part`);
+      const snap = await b.ev(WALK_SNAP_SCRIPT);
+      if (!snap.ok) failures.push("links: the walk is blank after returning from a full part");
+    }
+    // An address with a step that does not exist still opens something useful.
+    await b.ev(`location.hash = '#flow/walk/not-a-step'`);
+    await wait(500);
+    const known = await b.ev(`Boolean(document.querySelector('.w-root')) || Boolean(document.querySelector('[data-part-view]'))`);
+    if (!known) failures.push("links: an unknown step address leaves the page empty");
+    const errs = realErrors(b);
+    if (errs.length) failures.push(`links: console errors: ${errs.slice(0, 3).join(" | ")}`);
+  } finally { await b.close(); }
+}
+
+async function checkLayouts(ctx, failures) {
+  const b = await startCase(ctx, { hash: "#flow/walk/scores", wait: '[data-walk="scores"] .w-step' });
+  try {
+    const themeBgs = {};
+    for (const theme of ["light", "dark"]) {
+      themeBgs[theme] = await setTheme(b, theme);
+      for (const w of [390, 820, 1440, 1920]) {
+        await b.size(w, w < 500 ? 844 : 900);
+        for (const id of ["notes", "scores", "shares", "think", "draw"]) {
+          await goStep(b, id);
+          const o = await b.ev(`(() => ({ id: document.querySelector('.w-root')?.dataset.walk, doc: document.documentElement.scrollWidth - innerWidth, main: document.querySelector('.main').scrollWidth - document.querySelector('.main').clientWidth, sheet: (document.querySelector('.w-sheet')?.scrollWidth || 0) - (document.querySelector('.w-sheet')?.clientWidth || 0) }))()`);
+          if (o.doc > 1 || o.main > 1 || o.sheet > 1) failures.push(`layout/${o.id} ${w}px ${theme}: overflow doc ${o.doc} main ${o.main} sheet ${o.sheet}`);
+        }
+      }
+    }
+    if (themeBgs.light === themeBgs.dark) {
+      failures.push(`layout: light and dark themes rendered the same body background (${themeBgs.light})`);
+    }
+    const errs = realErrors(b);
+    if (errs.length) failures.push(`layout: console errors: ${errs.slice(0, 3).join(" | ")}`);
+    await setTheme(b, "light");
+  } finally { await b.close(); }
+}
+
+async function suiteResilience(ctx) {
+  const failures = [];
+  const parts = [
+    ["no-webgl", checkNoWebgl], ["keyboard", checkKeyboard], ["resets", checkResets], ["touch", checkTouch],
+    ["context-loss", checkContextLoss], ["stale-selection", checkStaleSelection], ["slow-and-lost", checkSlowAndLost],
+    ["quiz-fold-links", checkQuizFoldLinks], ["layouts", checkLayouts],
+  ];
+  const selectedParts = selectOnly(parts, ctx.only, ([name]) => name, "resilience");
+  const ran = [];
+  // One at a time: each makes its own browser and workspace, and each is closed (and its models removed) in its own finally.
+  for (const [name, fn] of selectedParts) {
+    try { await fn(ctx, failures); ran.push(name); }
+    catch (err) { failures.push(`${name}: ${err.message}`); }
+  }
+  return {
+    suite: "resilience",
+    pass: failures.length === 0,
+    summary: `${ran.join(", ")} (no WebGL, keys, resets, touch, context loss, stale picks, slow/failed answers, quizzes/folds/links, 4 widths × 2 themes)`,
+    failures,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Main runner
 // ---------------------------------------------------------------------------
@@ -1858,6 +3011,8 @@ async function main() {
     prompts: suitePrompts,
     speed: suiteSpeed,
     models: suiteModels,
+    path: suitePath,
+    resilience: suiteResilience,
   };
 
   const toRun = opts.suite === "all" ? Object.keys(registry) : [opts.suite];

@@ -17,6 +17,8 @@ import {
   SamplerPreview,
   summarizeShift,
 } from "../flow/samplerPreview";
+import { FlowModes, WalkPage, useReader } from "../flow/walk/Walk";
+import { GLASS_HASH, startFromHash } from "../flow/walk/plan";
 import { JourneyProvider, parseTurns, matchesFlow, useJourneyData } from "../flow/journey/data";
 import { layerName, timeOf } from "../flow/layerOrder";
 import { STEPS, Step, numberOf, stepById } from "../flow/journey/steps";
@@ -183,6 +185,10 @@ export function Flow() {
   const [at, setAt] = useState(0);
   const closer = useCloser();
   const [toursShown, setToursShown] = useState(false);
+  const [start, setStart] = useState(() => startFromHash(window.location.hash));
+  const [returnStep, setReturnStep] = useState<string | undefined>(() => history.state?.returnStep);
+  const reader = useReader(flow);
+  const walking = start?.view === "walk";
   const initialAz = useMemo(() => isAzHash(window.location.hash), []);
   const initialHash = useMemo(() => parseFlowHash(window.location.hash), []);
   const [azOpen, setAzOpen] = useState<boolean>(initialAz);
@@ -195,7 +201,12 @@ export function Flow() {
   const pressing = useRef(false);
   const setHash = (hash: string) => {
     pressing.current = true;
+    const step = walking ? window.location.hash : returnStep;
     window.location.hash = hash;
+    // A full page keeps its way back even across tabs and browser history.
+    if (step) window.history.replaceState({ returnStep: step }, "", hash);
+    setReturnStep(step);
+    setStart(null);
     pressing.current = false;
   };
   const pendingHashLayerRef = useRef<{ layerNum: number; time?: number } | null>(initialHash && initialHash.layerNum !== null ? { layerNum: initialHash.layerNum, time: initialHash.time } : null);
@@ -490,7 +501,7 @@ export function Flow() {
   };
   const pickedHead = journey?.head ?? null;
   // Back on the glass, or with a new text on it: its layer has a head of its own again.
-  const onLayerGlass = insidePart === null && kindOf(at, layerCount) === "layer" && journey !== null;
+  const onLayerGlass = !walking && insidePart === null && kindOf(at, layerCount) === "layer" && journey !== null;
   useEffect(() => {
     if (!onLayerGlass) return;
     fromGlass.current = glassHead(at - 3);
@@ -504,7 +515,7 @@ export function Flow() {
     if (!insidePart || !isHeadScoped(insidePart) || !flow || flow.empty || !journey) return;
     const nextHash = hashAt(insidePart, journey.slot, head);
     if (window.location.hash !== nextHash) {
-      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${nextHash}`);
     }
   }, [journey, flow, insidePart, hashAt]);
   const pickedNeuron = journey?.neuron ?? null;
@@ -514,7 +525,7 @@ export function Flow() {
     if (!insidePart || !isNeuronScoped(insidePart) || !flow || flow.empty || !journey) return;
     const nextHash = hashAt(insidePart, journey.slot, null, n);
     if (window.location.hash !== nextHash) {
-      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${nextHash}`);
     }
   }, [journey, flow, insidePart, hashAt]);
   const pickedWord = journey?.word ?? null;
@@ -524,7 +535,7 @@ export function Flow() {
     if (!insidePart || !isWordScoped(insidePart)) return;
     const nextHash = partToHash(insidePart, 0, null, null, id);
     if (window.location.hash !== nextHash) {
-      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${nextHash}`);
     }
   }, [journey, insidePart]);
   /** A layer picked inside a step moves the glass and keeps layer-scoped hash URLs in sync. */
@@ -541,7 +552,7 @@ export function Flow() {
       if (insidePart && isLayerScoped(insidePart)) {
         const nextHash = hashAt(insidePart, slot, pickedHead);
         if (window.location.hash !== nextHash) {
-          window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${nextHash}`);
         }
       }
     }
@@ -570,7 +581,7 @@ export function Flow() {
     setFlowState({ selLayerNum: layer, selLayerTime: timeOf(flow.layers, slot) });
     if (insidePart && isLayerScoped(insidePart) && layer !== reqLayer.layerNum) {
       const clampedHash = hashAt(insidePart, slot, pickedHead);
-      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${clampedHash}`);
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${clampedHash}`);
     }
   }, [flow, journey, insidePart, setFlowState, hashAt]);
 
@@ -578,6 +589,17 @@ export function Flow() {
   // Keep a single stable listener pair via ref so re-renders never detach listeners mid-dispatch.
   const syncFromHashRef = useRef<() => void>(() => {});
   syncFromHashRef.current = () => {
+    const landing = startFromHash(window.location.hash);
+    setStart(landing);
+    if (!pressing.current) setReturnStep(history.state?.returnStep);
+    if (landing?.view === "walk") {
+      tutorial.close();
+      setToursShown(false);
+      setReturnTour(null);
+      setInsidePart(null);
+      setAzOpen(false);
+      return;
+    }
     if (isAzHash(window.location.hash)) {
       if (!azOpen) { rememberPlace(); setReturning(!pressing.current); }
       tutorial.close();
@@ -634,7 +656,7 @@ export function Flow() {
         if (was.selLayerNum !== layer || was.selLayerTime !== time) setFlowState({ selLayerNum: layer, selLayerTime: time });
         if (isLayerScoped(parsed.partId) && layer !== parsed.layerNum) {
           const clampedHash = hashAt(parsed.partId, slot, pickedHead);
-          window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${clampedHash}`);
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${clampedHash}`);
         }
       } else {
         pendingHashLayerRef.current = { layerNum: parsed.layerNum, time: parsed.time };
@@ -665,14 +687,14 @@ export function Flow() {
       lastInsidePartRef.current = null;
     }
     // The map and the layer pages start on the strongest head of all again.
-    const drop = pickedHead !== null && pickedHead === fromGlass.current && !isHeadScoped(id);
+    const drop = !walking && pickedHead !== null && pickedHead === fromGlass.current && !isHeadScoped(id);
     if (drop) { journey?.setHead(null); fromGlass.current = null; }
     const nextHash = hashAt(id, journey?.slot ?? 0, drop ? null : pickedHead, pickedNeuron, pickedWord);
     setInsidePart(id);
     if (window.location.hash !== nextHash) {
       setHash(nextHash);
     }
-  }, [journey, insidePart, pickedHead, pickedNeuron, pickedWord, tutorial, hashAt]);
+  }, [journey, insidePart, pickedHead, pickedNeuron, pickedWord, tutorial, hashAt, walking, returnStep]);
 
   const openAz = useCallback(() => {
     rememberPlace();
@@ -684,7 +706,7 @@ export function Flow() {
     if (window.location.hash !== "#flow/a-z") {
       setHash("#flow/a-z");
     }
-  }, [tutorial]);
+  }, [tutorial, returnStep]);
 
   /** The start of the page: the reader's words on the glass. Nothing they wrote or set is touched. */
   const goHome = useCallback(() => {
@@ -697,16 +719,16 @@ export function Flow() {
     lastInsidePartRef.current = null;
     if (insidePart === null) glass.current?.go(0);
     setInsidePart(null);
-    if (window.location.hash) {
-      window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
-    }
+    setStart({ view: "glass", step: null });
+    setReturnStep(undefined);
+    if (window.location.hash !== GLASS_HASH) window.history.pushState(null, "", GLASS_HASH);
     document.querySelector(".main")?.scrollTo(0, 0);
   }, [insidePart, tutorial]);
-  // Pressing the Flow tab while already here means "take me to the start".
   useEffect(() => {
-    window.addEventListener(FLOW_HOME, goHome);
-    return () => window.removeEventListener(FLOW_HOME, goHome);
-  }, [goHome]);
+    const resume = () => { if (!walking) window.location.hash = "#flow"; };
+    window.addEventListener(FLOW_HOME, resume);
+    return () => window.removeEventListener(FLOW_HOME, resume);
+  }, [walking]);
 
   const openPartFromTour = useCallback((id: PartId) => {
     if (tutorial.open) {
@@ -726,9 +748,9 @@ export function Flow() {
     setReturnTour(null);
     setAzOpen(false);
     setInsidePart(null);
-    if (window.location.hash) {
-      window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
-    }
+    setStart({ view: "glass", step: null });
+    setReturnStep(undefined);
+    if (window.location.hash !== GLASS_HASH) window.history.pushState(null, "", GLASS_HASH);
     tutorial.resume(rt.id, rt.at);
   }, [returnTour, tutorial]);
 
@@ -747,15 +769,19 @@ export function Flow() {
       returnToTour();
       return;
     }
+    if (returnStep) {
+      window.location.hash = returnStep;
+      return;
+    }
     const returnPart = lastInsidePartRef.current;
     if (returnPart && journey) {
       setAt(momentForPart(returnPart, journey.slot, layerCount));
     }
     setInsidePart(null);
-    if (window.location.hash) {
-      window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
-    }
-  }, [azOpen, insidePart, openPart, returnTour, returnToTour, journey, layerCount]);
+    setStart({ view: "glass", step: null });
+    setReturnStep(undefined);
+    if (window.location.hash !== GLASS_HASH) window.history.pushState(null, "", GLASS_HASH);
+  }, [azOpen, insidePart, openPart, returnTour, returnToTour, journey, layerCount, returnStep]);
   useEffect(() => {
     if (selLayerNum === null || selLayerNum < 0 || !flow || flow.empty || !journey || !layerCount) return;
     const slot = journey.slot;
@@ -773,7 +799,7 @@ export function Flow() {
     if (insidePart && isLayerScoped(insidePart)) {
       const nextHash = hashAt(insidePart, slot, pickedHead, journey?.slot === slot ? pickedNeuron : null);
       if (window.location.hash !== nextHash) {
-        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${nextHash}`);
       }
     }
     // Only a new choice of layer moves the glass; the glass moving is handled above.
@@ -1337,6 +1363,9 @@ export function Flow() {
       )}
 
       <ErrorBox error={error} />
+      {walking && error && staleFrom === null && (
+        <button className="btn" disabled={loading} onClick={() => void fetchFlow({ keepChanges: true })}>Try again</button>
+      )}
 
       {!state && <Loading on kind="bars" rows={4} label="connecting to the backend…" />}
 
@@ -2012,7 +2041,7 @@ export function Flow() {
 
         return (
           <JourneyProvider value={{ ...journey, setSlot: showLayer, setHead: showHead, setNeuron: showNeuron, setWord: showWord }}>
-            {flow.fresh && staleFrom === null && (insidePart === null ? momentKind === "layer" || momentKind === "answer" : !azOpen && showsRun(insidePart)) && <FreshNote flow={flow} />}
+            {flow.fresh && staleFrom === null && (insidePart === null ? walking || momentKind === "layer" || momentKind === "answer" : !azOpen && showsRun(insidePart)) && <FreshNote flow={flow} />}
             {insidePart !== null ? (
               <InsideView
                 partId={insidePart}
@@ -2024,6 +2053,7 @@ export function Flow() {
                 onOpenAz={openAz}
                 onBackOut={backOut}
                 onHome={goHome}
+                returnStep={returnStep}
                 returnTour={returnTour}
                 onReturnToTour={returnToTour}
                 weights={modelWeights}
@@ -2032,8 +2062,12 @@ export function Flow() {
                 stations={stations}
                 acts={flowActs}
               />
+            ) : walking ? (
+              <WalkPage requested={start.step} reader={reader} acts={flowActs} prompt={promptText}
+                write={writePrompt} openPart={openPart} retry={() => void fetchFlow({ keepChanges: true })} />
             ) : (
               <>
+                <FlowModes glass openMap={() => openPart("transformer")} />
                 <Glass
                   ref={glass}
                   j={journey}

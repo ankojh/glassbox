@@ -56,7 +56,7 @@ export type FlowData = {
   final: { before: number; after: number; winner: { id: number; text: string } };
   compose: { mode: "chat" | "raw"; rendered: string; template_used: boolean };
   tokens: FlowToken[];
-  embeddings: { strips: Enc; norms: number[] };
+  embeddings: { strips: Enc; norms: number[]; /** With the learned place added; null when the model has no place table. */ placed?: Enc | null };
   layers: FlowLayer[];
   /** Per layer: the most attention any one head gives each token, which head, and how many neurons respond. */
   looks?: { w: Enc; head: number[][]; heads: number; busy: (number | null)[]; width: number | null } | null;

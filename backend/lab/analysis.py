@@ -64,18 +64,24 @@ class Analysis:
 
         # Embeddings averaged in blocks of 12 -> 48 values per token
         emb = tr.embed.float()
-        if emb.shape[-1] % 48 == 0:
-            strips = emb.reshape(T, 48, -1).mean(-1)
-        else:
-            strips = F.adaptive_avg_pool1d(emb.unsqueeze(1), 48).squeeze(1)
+
+        def in_48(rows):
+            if rows.shape[-1] % 48 == 0:
+                return rows.reshape(T, 48, -1).mean(-1)
+            return F.adaptive_avg_pool1d(rows.unsqueeze(1), 48).squeeze(1)
+
+        strips = in_48(emb)
+        # Models with a learned place table add it before the first layer; what enters that layer is the real start.
+        learned = bool(tr.order) and not getattr(self.m, "supports_rope", True)
+        start = tr.resid_pre[0] if learned else tr.embed
         emb_norms = emb.norm(dim=-1).tolist()
 
         # Logit lens at the last position only (single batched matmul over embed + all layers)
         with torch.no_grad():
             if len(tr.order) > 0:
-                H = torch.cat([tr.embed[pos:pos + 1], tr.resid_post[:, pos]], dim=0)
+                H = torch.cat([start[pos:pos + 1], tr.resid_post[:, pos]], dim=0)
             else:
-                H = tr.embed[pos:pos + 1]
+                H = start[pos:pos + 1]
             lens_probs = torch.softmax(self.m.final_logits(H).float(), -1)
             lens_v, lens_i = torch.topk(lens_probs, 3, -1)
             winner = int(lens_probs[-1].argmax())
@@ -236,7 +242,8 @@ class Analysis:
                 "template_used": s.compose["mode"] == "chat",
             },
             "tokens": tokens,
-            "embeddings": {"strips": enc(strips, "f32"), "norms": emb_norms},
+            "embeddings": {"strips": enc(strips, "f32"), "norms": emb_norms,
+                           "placed": enc(in_48(start.float()), "f32") if learned else None},
             "layers": layers,
             "looks": looks,
             "fresh": fresh,
@@ -605,6 +612,167 @@ class Analysis:
                 "products": (q * k).tolist(), "dot": float(q @ k),
                 "score": float(q @ k) * float(m.knobs["attn_scale"]) / math.sqrt(m.dh),
                 "w": float(tr.pattern[slot, head, T - 1, i]),
+            }
+
+    def flow_walk(self, slot: int | None = None, head: int | None = None, n: int | None = None):
+        """What the step-by-step path tells about attention beyond ``flow_inside``, for the last token.
+
+        Everything is worked out from the captured lists and the raw tables. Directions in space keep one exact
+        axis (reach along the query, or along the result), so a height read off the picture is a real number.
+        """
+        tr = self.s.ensure_trace()
+        if tr is None or not tr.order:
+            return {"empty": True}
+        m, kn = self.m, self.m.knobs
+        n_slots, T, dh = len(tr.order), len(tr.ids), m.dh
+        slot, head = int(slot or 0), int(head or 0)
+        if not 0 <= slot < n_slots:
+            raise ValueError(f"slot must be between 0 and {n_slots - 1}")
+        if not 0 <= head < m.H:
+            raise ValueError(f"head must be between 0 and {m.H - 1}")
+        if n is not None and not 0 <= int(n) < dh:
+            raise ValueError(f"n must be between 0 and {dh - 1}")
+        pos, li, sc = T - 1, int(tr.order[slot]), m.graph_plan()[slot]
+        kvh = head // (m.H // m.Hkv)
+        norms_on = sc.get("input_norm", "inherit")
+        norms_on = bool(kn["layer_norms"]) if norms_on == "inherit" else bool(norms_on)
+
+        def spread(vectors, axis, keep):
+            """Points with one exact axis; the other two are the widest directions left. No sign is meaningful there."""
+            unit = axis / axis.norm().clamp_min(1e-12)
+            along = vectors @ unit
+            rest = vectors - along[:, None] * unit
+            basis = rest - rest.mean(0) if keep == "place" else rest
+            _, _, vh = torch.linalg.svd(basis, full_matrices=False)
+            two = basis @ vh[:2].T
+            if two.shape[1] < 2:
+                two = F.pad(two, (0, 2 - two.shape[1]))
+            return torch.stack([along, two[:, 0], two[:, 1]], -1).tolist()
+
+        with torch.no_grad():
+            pre = tr.resid_pre[slot].float()
+            x = m.norm_forward(pre, m.lw(li, "input_layernorm") if norms_on else None, m.norm_bias(li, "input_layernorm"),
+                               kind=m.norm_kind(), eps=self._norm_eps("pre", slot, li), enabled=norms_on).float()
+            size = x.norm(dim=-1)
+            alike = (x @ x[pos]) / (size * size[pos]).clamp_min(1e-12)
+
+            q, K, V = tr.q[slot, pos, head].float(), tr.k[slot, :, kvh].float(), tr.v[slot, :, kvh].float()
+            scale = float(kn["attn_scale"]) / math.sqrt(dh)
+            allowed = torch.tensor([i == pos or not t["hidden"] for i, t in enumerate(tr.ctx)])
+            window = m.effective_layer_window(li, kn)
+            at = torch.tensor([float(p) for p in tr.pos])
+            if window:
+                allowed &= (at >= at[pos] - (int(window) - 1)) & (at <= at[pos])
+                allowed[pos] = True
+
+            # ---- position: turn the captured lists back
+            policy = str(sc.get("rope", "inherit"))
+            use_rope = bool(getattr(m, "supports_rope", True)) and (bool(kn.get("use_rope", True)) if policy == "inherit" else policy == "on")
+            q0, K0 = q, K
+            if use_rope:
+                rk = dict(kn)
+                for key in ("rope_theta", "rope_scale"):
+                    if sc.get(key) is not None:
+                        rk[key] = float(sc[key])
+                cos, sin = m.rope(at, rk)
+                q0 = m.apply_rope(q[None, None, None], cos[pos:pos + 1], -sin[pos:pos + 1])[0, 0, 0]
+                K0 = m.apply_rope(K[None, :, None], cos, -sin)[0, :, 0]
+            unplaced = torch.softmax(((K0 @ q0) * scale).masked_fill(~allowed, float("-inf")), -1)
+
+            # ---- one number of the query, worked out
+            made, Wq = None, _layer_w(m, li, "self_attn.q_proj")
+            if Wq is not None and tuple(Wq.shape) == (m.H * dh, m.d):
+                n = int(q0.abs().argmax()) if n is None else int(n)
+                row = Wq[head * dh + n].float()
+                products = row * x[pos]
+                b = m.W.get(m.layer_bias_key(li, "self_attn.q_proj") or "")
+                bias = float(b[head * dh + n]) if b is not None else 0.0
+                top = torch.topk(products.abs(), min(5, m.d)).indices
+                total = float(products.double().sum()) + bias
+                made = {"n": n, "parts": [{"i": i, "x": float(x[pos, i]), "w": float(row[i]), "product": float(products[i])} for i in top.tolist()],
+                        "rest": float(products.double().sum() - products[top].double().sum()), "rest_n": m.d - int(top.numel()),
+                        "bias": bias, "total": total, "matches": abs(total - float(q0[n])) <= 2e-3 * max(1.0, float(q0.abs().max()))}
+
+            # ---- the weighted sum as arrows
+            weights = tr.pattern[slot, head, pos].float()
+            given = weights[:, None] * V
+            most = torch.topk(weights * V.norm(dim=-1), min(5, T)).indices.tolist()
+            left = torch.ones(T, dtype=torch.bool)
+            left[most] = False
+            arrows = torch.cat([given[most], given[left].sum(0, keepdim=True)])
+            mixed = weights @ V
+            return {
+                "slot": slot, "layer": li, "head": head, "pos": pos,
+                "levels": {"before": pre.norm(dim=-1).tolist(), "after": size.tolist()},
+                "alike": alike.tolist(),
+                "query": q0.tolist(), "notes": F.adaptive_avg_pool1d(x[pos].reshape(1, 1, -1), 48).reshape(-1).tolist(),
+                "made": made, "unplaced": unplaced.tolist() if use_rope else None,
+                "reach": {"size": float(q.norm()), "keys": spread(K, q, "place")},
+                "arrows": {"size": float(mixed.norm()), "tokens": most, "parts": spread(arrows, mixed, "arrow")},
+            }
+
+    def flow_space(self, i: int | None = None, also: list[int] | None = None):
+        """Where a token of the text sits among other words, in 3D.
+
+        ``also`` names other places in the text to show with it. Each comes with its nearest words; other
+        spellings of a word already there (" Ocean", "oceans") are passed over, so the reader meets new words.
+        """
+        ctx = self.s.ctx
+        if not ctx:
+            return {"empty": True}
+        i = len(ctx) - 1 if i is None else int(i)
+        also = [int(a) for a in also or []][:6]
+        if any(not 0 <= a < len(ctx) for a in [i, *also]):
+            raise ValueError(f"token index must be between 0 and {len(ctx) - 1}")
+        E, tid = self.m.E, int(ctx[i]["id"])
+        size = min(int(E.shape[0]), self.tok.size)
+
+        def stem(t):
+            bare = self.tok.text(t).strip().lower()
+            return bare[:-1] if len(bare) > 3 and bare.endswith("s") else bare
+
+        with torch.no_grad():
+            unit = F.normalize(E[:size].float(), dim=-1)
+
+            def nearest(t, k):
+                s = unit @ unit[t]
+                s[t] = -2.0
+                v, idx = torch.topk(s, min(80, size - 1))
+                seen, out = {stem(t)}, []
+                for a, w in zip(idx.tolist(), v.tolist()):
+                    name = stem(a)
+                    if name in seen or len(out) == k:
+                        continue
+                    seen.add(name)
+                    out.append((a, w))
+                return out
+
+            owns = [tid]
+            for a in also:
+                if int(ctx[a]["id"]) not in owns:
+                    owns.append(int(ctx[a]["id"]))
+            groups = [(t, nearest(t, 7 if g == 0 else 4)) for g, t in enumerate(owns)]
+            ids = list(owns)
+            group = list(range(len(owns)))
+            for g, (_, near) in enumerate(groups):
+                for t, _ in near:
+                    if t not in ids:
+                        ids.append(t)
+                        group.append(g)
+            points = unit[ids]
+            centred = points - points.mean(0)
+            _, s, vh = torch.linalg.svd(centred, full_matrices=False)
+            xyz = centred @ vh[:3].T
+            xyz = F.pad(xyz, (0, 3 - xyz.shape[1]))
+            alike = points @ unit[tid]
+            beside = [t for t in (tid - 2, tid - 1, tid + 1, tid + 2) if 0 <= t < size]
+            return {
+                "i": i, "id": tid, "text": self.tok.text(tid),
+                "points": [{"id": t, "text": self.tok.text(t), "group": g, "own": n < len(owns), "at": p, "alike": a}
+                           for n, (t, g, p, a) in enumerate(zip(ids, group, xyz.tolist(), alike.tolist()))],
+                "kept": float((s[:3] ** 2).sum() / (s ** 2).sum().clamp_min(1e-12)),
+                "near": [{"id": a, "text": self.tok.text(a), "alike": v} for a, v in groups[0][1][:4]],
+                "beside": [{"id": t, "text": self.tok.text(t), "alike": float(unit[t] @ unit[tid])} for t in beside],
             }
 
     def flow_mlp(self, slot: int, n: int | None = None):

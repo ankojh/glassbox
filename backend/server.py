@@ -7914,6 +7914,18 @@ def flow_match(request: Request, slot: int, head: int, i: int):
     return _flow_detail(request, lambda: A.flow_match(slot, head, i))
 
 
+@app.get("/api/flow/walk")
+def flow_walk(request: Request, slot: int | None = None, head: int | None = None, n: int | None = None):
+    """What the step-by-step path shows of attention: sizes, likeness, one number worked out, and lists as directions."""
+    return _flow_detail(request, lambda: A.flow_walk(slot, head, n))
+
+
+@app.get("/api/flow/space")
+def flow_space(request: Request, i: int | None = None, also: str | None = None):
+    """A token's place among other words, in three dimensions. `also`: more places in the text, separated by commas."""
+    return _flow_detail(request, lambda: A.flow_space(i, [int(a) for a in also.split(",") if a.strip()] if also else None))
+
+
 @app.get("/api/flow/mlp")
 def flow_mlp(request: Request, slot: int, n: int | None = None):
     """Every neuron of one layer for the last token, and one neuron from its gate to what it writes."""

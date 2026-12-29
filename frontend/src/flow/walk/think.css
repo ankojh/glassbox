@@ -1,0 +1,268 @@
+.wt-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--fi-mute); font-size: 15px; flex-wrap: wrap; }
+.wt-heading > * { min-width: 0; }
+.wt-heading > span:last-child { text-align: right; }
+.wt-heading b, .wt-title { font-size: clamp(18px, 4cqi, 24px); font-weight: 600; letter-spacing: -.03em; line-height: 1.22; color: var(--fi-ink); }
+.wt-heading .wt-blue, .wt-blue { color: var(--fi-link); }
+.wt-warm, .wt-readout b { color: var(--fi-spark-ink); }
+.wt-compare svg, .wt-curve { display: block; width: 100%; }
+.wt-pieces { display: flex; text-align: center; font-weight: 600; font-size: clamp(15px, 4cqi, 22px); }
+.wt-pieces span { flex: 1; min-width: 0; align-self: end; }
+.wt-compare .wt-heading { margin-bottom: 14px; }
+.wt-result { color: var(--fi-spark-ink); font-weight: 600; text-align: right; padding-bottom: 22px; margin-bottom: 22px; border-bottom: 1px solid var(--fi-edge); }
+.wt-compare svg + .wt-pieces span { align-self: start; }
+
+/* Honest empty / MoE fallback */
+.wt-empty {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--fi-tile);
+  box-shadow: inset 0 0 0 1px var(--fi-edge);
+  color: var(--fi-ink);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.wt-compare .wt-empty { margin-top: 16px; }
+
+/* Shared accessible neuron picker */
+.wt-picker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--fi-tile);
+  box-shadow: inset 0 0 0 1px var(--fi-edge);
+  font-size: 14px;
+}
+.wt-picker-bar .w-word-picker { font-size: 14px; }
+.wt-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wt-jump input {
+  width: 6.4em;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--fi-edge);
+  background: var(--fi-sheet);
+  color: var(--fi-ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.wt-jump button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  background: var(--fi-fill);
+  font-size: 13px;
+  font-weight: 500;
+}
+.wt-jump button:hover:not(:disabled) { background: var(--fi-fill-on); }
+.wt-jump-err {
+  color: var(--fi-spark-ink);
+  font-size: 13px;
+}
+.wt-trace-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  width: 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--fi-edge);
+  color: var(--fi-mute);
+  font-size: 13px;
+}
+.wt-trace-note b { color: var(--fi-ink); }
+.wt-trace-note button { font-size: 13px; min-height: 28px; }
+
+/* 3D neuron field */
+.wt-field { --scene-height: clamp(220px, 58cqi, 360px); }
+.wt-field .w-scene-foot { font-size: 13.5px; }
+.wt-readout { font-size: clamp(16px, 3.6cqi, 21px); text-align: center; text-wrap: balance; font-variant-numeric: tabular-nums; }
+
+/* Activation curve & equation */
+.wt-curve text { font-size: 18px; fill: var(--fi-mute); }
+.wt-equation {
+  display: flex;
+  justify-content: space-evenly;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px 10px;
+  font-size: clamp(18px, 4.8cqi, 28px);
+  color: var(--fi-mute);
+  font-variant-numeric: tabular-nums;
+}
+.wt-equation i { font-style: normal; }
+.wt-equation span { display: grid; gap: 3px; text-align: center; font-weight: 600; }
+.wt-equation span:not(.wt-warm) { color: var(--fi-ink); }
+.wt-equation small { font-size: 13px; color: var(--fi-mute); font-weight: 400; }
+.wt-bend-note {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: light-dark(#fff8ef, #2e2316);
+  color: var(--fi-spark-ink);
+  font-size: 13.5px;
+}
+
+/* Bend before/after 3D comparison */
+.wt-pair3d, .wt-writers3d {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.wt-pair3d .w-scene { --scene-height: clamp(220px, 54cqi, 340px); }
+.wt-writers3d .w-scene { --scene-height: clamp(250px, 60cqi, 370px); }
+.wt-pair-head, .wt-writers-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.wt-pair-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fi-ink);
+}
+.wt-sum-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--fi-fill);
+  color: var(--fi-mute);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.wt-sum-chip.is-warn {
+  background: light-dark(#fff3e3, #3c2c18);
+  color: var(--fi-spark-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fi-spark) 45%, transparent);
+}
+
+/* Ranked neuron answers list */
+.wt-answers { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.wt-answers > * {
+  display: grid;
+  grid-template-columns: 20% 24% 1fr;
+  gap: 6px;
+  text-align: left;
+  width: 100%;
+  align-items: baseline;
+}
+.wt-answers > :is(button, div) { padding: 7px 10px; border-radius: 10px; }
+.wt-answers button:hover:not(:disabled) { background: var(--fi-fill); }
+.wt-answers button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--fi-spark) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fi-spark) 45%, transparent);
+  color: var(--fi-spark-ink);
+}
+
+/* Fold signed writer bars */
+.wt-writer-bars {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fi-tile);
+  box-shadow: inset 0 0 0 1px var(--fi-edge);
+  font-variant-numeric: tabular-nums;
+}
+.wt-writer-bars-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 12.5px;
+  color: var(--fi-mute);
+  padding-bottom: 4px;
+}
+.wt-wb-row {
+  display: grid;
+  grid-template-columns: minmax(0, 7.6em) minmax(0, 1fr) minmax(0, 7.2em);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  text-align: left;
+  color: var(--fi-ink);
+}
+button.wt-wb-row:hover:not(:disabled) { background: var(--fi-fill); }
+button.wt-wb-row[aria-pressed=true] {
+  background: color-mix(in srgb, var(--fi-spark) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fi-spark) 55%, transparent);
+  color: var(--fi-spark-ink);
+  font-weight: 600;
+}
+.wt-wb-row.is-total {
+  margin-top: 3px;
+  padding-top: 8px;
+  border-top: 1px solid var(--fi-edge);
+  border-radius: 0 0 9px 9px;
+  font-weight: 600;
+}
+.wt-wb-label { min-width: 0; overflow-wrap: anywhere; }
+.wt-wb-track {
+  position: relative;
+  height: 11px;
+  border-radius: 7px;
+  background: linear-gradient(
+    to right,
+    var(--fi-fill) 49.4%,
+    var(--fi-mute) 49.4% 50.6%,
+    var(--fi-fill) 50.6%
+  );
+}
+.wt-wb-track > i {
+  display: block;
+  height: 100%;
+  border-radius: 7px;
+  background: var(--fi-blue);
+}
+.wt-wb-track > i.is-neg { background: light-dark(#6b8ec8, #5f86c9); }
+.wt-wb-track > i.is-total { background: var(--fi-ink); }
+button.wt-wb-row[aria-pressed=true] .wt-wb-track > i { background: var(--fi-spark); }
+.wt-wb-val { text-align: right; font-size: 13px; color: var(--fi-mute); white-space: nowrap; }
+.wt-wb-val b { color: var(--fi-ink); font-weight: 600; }
+
+/* Before/after guess strip inside ResidualAddition on fold */
+.wt-fold-guesses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--fi-edge);
+  font-variant-numeric: tabular-nums;
+}
+.wt-fold-guesses > div { display: grid; gap: 2px; min-width: 0; }
+.wt-fold-guesses > div:last-child { text-align: right; }
+.wt-fold-guesses small { font-size: 12.5px; color: var(--fi-mute); }
+.wt-fold-guesses b { font-size: clamp(15px, 3.6cqi, 20px); color: var(--fi-ink); overflow-wrap: anywhere; }
+
+/* Existing residual / chart styles retained */
+.wt-add { border-block: 1px solid var(--fi-edge); padding: 18px 0; text-align: center; font-variant-numeric: tabular-nums; }
+.wt-add .w-note { margin-top: 8px; }
+.wt-chart { display: flex; height: clamp(145px, 41cqi, 224px); border-block: 1px solid var(--fi-edge); }
+.wt-chart button { position: relative; flex: 1; min-width: 0; }
+.wt-chart button:hover, .wt-chart [aria-pressed=true] { background: var(--accent-soft); box-shadow: 0 3px var(--fi-blue); }
+.wt-chart i { position: absolute; inset: auto 15% 0; border-radius: 5px 5px 0 0; background: var(--fi-line); }
+.wt-chart i + i { background: var(--fi-blue); }
+
+@container sheet (max-width: 430px) {
+  .wt-picker-bar { padding: 8px 9px; gap: 6px 8px; }
+  .wt-equation { gap: 4px 6px; font-size: clamp(17px, 5cqi, 24px); }
+  .wt-equation small { font-size: 12px; }
+  .wt-answers > :is(button, div) { font-size: 13.5px; padding: 7px 4px; grid-template-columns: 20% 27% 1fr; }
+  .wt-curve text { font-size: 21px; }
+  .wt-heading { gap: 5px; font-size: 14px; }
+  .wt-writer-bars { padding: 10px; }
+  .wt-wb-row { grid-template-columns: minmax(0, 6.2em) minmax(0, 1fr) minmax(0, 6.2em); gap: 5px; font-size: 12.5px; padding: 5px 4px; }
+  .wt-wb-val { font-size: 11.5px; white-space: normal; }
+}

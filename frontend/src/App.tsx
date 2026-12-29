@@ -4,6 +4,7 @@ import { useLab, TabId } from "./store";
 import { ContextPanel } from "./panels/ContextPanel";
 import { ModelPicker } from "./model/ModelPicker";
 import { Flow } from "./tabs/Flow";
+import { startFromHash } from "./flow/walk/plan";
 import { FLOW_HOME, isAzHash, parseFlowHash } from "./flow/glass/parts";
 import { Debug } from "./tabs/Debug";
 import { refreshStatus as refreshControlStatus } from "./debug/controller";
@@ -206,10 +207,15 @@ export default function App() {
     try { localStorage.setItem("lab-theme", theme); } catch {}
   }, [theme]);
 
+  const isFlowAddress = () => {
+    const { hash } = window.location;
+    return hash && (startFromHash(hash) || parseFlowHash(hash) || isAzHash(hash));
+  };
+
   // Open the Flow tab whenever a `#flow/...` part link is loaded or navigated to from another tab.
   useEffect(() => {
     const syncHashTab = () => {
-      if ((parseFlowHash(window.location.hash) || isAzHash(window.location.hash)) && useLab.getState().tab !== "flow") {
+      if (isFlowAddress() && useLab.getState().tab !== "flow") {
         useLab.getState().setTab("flow");
       }
     };
@@ -225,7 +231,7 @@ export default function App() {
   // Leaving Flow for another tab clears any `#flow/...` hash via pushState so Back returns to that part.
   const prevTabRef = useRef<TabId>(tab);
   useEffect(() => {
-    if (prevTabRef.current === "flow" && tab !== "flow" && (parseFlowHash(window.location.hash) || isAzHash(window.location.hash))) {
+    if (prevTabRef.current === "flow" && tab !== "flow" && isFlowAddress()) {
       window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
     }
     prevTabRef.current = tab;
