@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef } from "react";
+import { useEscape } from "./escape";
 
 export function Resizer({
   orientation,
@@ -71,6 +72,7 @@ export function Resizer({
 /** Trap Tab focus inside a dialog and close with Escape; restores the opener focus. */
 export function useDialogFocus(open: boolean, onClose: () => void, ref: React.RefObject<HTMLElement | null>) {
   const opener = useRef<HTMLElement | null>(null);
+  useEscape(open, onClose);
   useLayoutEffect(() => {
     if (!open) return;
     opener.current = document.activeElement as HTMLElement | null;
@@ -85,12 +87,6 @@ export function useDialogFocus(open: boolean, onClose: () => void, ref: React.Re
     };
     focusFirst();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-        return;
-      }
       if (e.key !== "Tab" || !node) return;
       const focusables = Array.from(
         node.querySelectorAll<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'),
@@ -112,7 +108,7 @@ export function useDialogFocus(open: boolean, onClose: () => void, ref: React.Re
       const prev = opener.current;
       if (prev && document.contains(prev)) window.setTimeout(() => prev.focus(), 0);
     };
-  }, [open, onClose, ref]);
+  }, [open, ref]);
 }
 
 export function DialogShell({

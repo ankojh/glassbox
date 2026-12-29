@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "reac
 import { createPortal } from "react-dom";
 import { GLOSSARY } from "../glossary";
 import { useLab } from "../store";
+import { useEscape } from "../shell/escape";
 
 // Singleton coordination: only one info popover is open at a time.
 let activeCloser: (() => void) | null = null;
@@ -119,27 +120,20 @@ export function Info({ term }: { term: string }) {
     }
   }, [open, pos.ready]);
 
-  // Escape & outside click handlers
+  useEscape(open, () => {
+    closeStable();
+    btnRef.current?.focus();
+  });
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        closeStable();
-        btnRef.current?.focus();
-      }
-    };
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node | null;
       if (!t) return;
       if (btnRef.current?.contains(t) || popRef.current?.contains(t)) return;
       closeStable();
     };
-    document.addEventListener("keydown", onKey, true);
     document.addEventListener("mousedown", onDown, true);
     return () => {
-      document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("mousedown", onDown, true);
     };
   }, [open, closeStable]);

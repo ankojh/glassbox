@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLab } from "../store";
 import { useUi } from "../shell/store";
+import { useLessonWait } from "../tour/actions";
 import { useLessons } from "./store";
 import type { ChallengeStatus, ChallengeInputSpec, LessonOperation } from "./api";
 
@@ -149,7 +150,8 @@ function defaultInputs(meta: ChallengeStatus): Record<string, any> {
 export function ChallengeBox({ challengeId }: { challengeId: string }) {
   const data = useLessons((s) => s.data);
   const busy = useLessons((s) => s.busy);
-  const error = useLessons((s) => s.error);
+  const error = useLessons((s) => (s.change ? null : s.error));
+  const wait = useLessonWait();
   const challenge = data?.challenges?.find((c) => c.id === challengeId) || null;
   const [inputs, setInputs] = useState<Record<string, any>>({});
   useEffect(() => {
@@ -212,15 +214,15 @@ export function ChallengeBox({ challengeId }: { challengeId: string }) {
       ) : null}
       <div className="row challenge-actions">
         {challenge.kind === "inputs" ? (
-          <button type="button" className="btn sm primary" disabled={isBusy} data-testid={`challenge-run-${challengeId}`} onClick={() => void call("run")}>
+          <button type="button" className="btn sm primary" disabled={wait !== null} data-testid={`challenge-run-${challengeId}`} onClick={() => void call("run")}>
             {isBusy ? "computing…" : "Run computed check"}
           </button>
         ) : (
-          <button type="button" className="btn sm primary" disabled={isBusy} data-testid={`challenge-check-${challengeId}`} onClick={() => void call("check")}>
+          <button type="button" className="btn sm primary" disabled={wait !== null} data-testid={`challenge-check-${challengeId}`} onClick={() => void call("check")}>
             {isBusy ? "checking…" : "Check computed state"}
           </button>
         )}
-        <button type="button" className="btn sm" disabled={isBusy} data-testid={`challenge-reset-${challengeId}`} onClick={() => void call("reset")}>
+        <button type="button" className="btn sm" disabled={wait !== null} data-testid={`challenge-reset-${challengeId}`} onClick={() => void call("reset")}>
           {challenge.reset_label || "Reset challenge"}
         </button>
         <span className="small faint">Computed from {challenge.computed_from || "Python state"}; wrong edits stay retryable.</span>

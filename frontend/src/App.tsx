@@ -22,13 +22,13 @@ import { Experiments } from "./tabs/Experiments";
 import { Learn } from "./tabs/Learn";
 import { Builder } from "./tabs/Builder";
 import { TourIndex, TourPanel } from "./tour/Tour";
-import { restoreLessonBaseline } from "./tour/actions";
+import { restoreLessonBaseline, savedWorkspace } from "./tour/actions";
 import { Skeleton } from "./components/ui";
 import { useLayout } from "./layout/store";
-import { useLessons } from "./lessons/store";
 import { useLessonsSync } from "./lessons/LessonUi";
 import { useUi } from "./shell/store";
 import { Resizer } from "./shell/Resizer";
+import { useEscape } from "./shell/escape";
 import { CommandPalette } from "./shell/CommandPalette";
 import { LayoutDialog } from "./shell/LayoutDialog";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog";
@@ -86,20 +86,13 @@ function NavMenu({
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setOpen(false);
-        btnRef.current?.focus();
-      }
-    };
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
+  useEscape(open, () => {
+    setOpen(false);
+    btnRef.current?.focus();
+  });
 
   const openAndFocus = (idx: number) => {
     focusIndexRef.current = idx;
@@ -238,12 +231,14 @@ export default function App() {
   }, [tab]);
 
   // Global keyboard shortcuts: command search, shortcut list and Escape baseline restore.
+  // On window, so everything on the page has had its chance to use the key first.
   useEffect(() => {
     const isTypingTarget = (t: EventTarget | null) => {
       const el = t as HTMLElement | null;
       if (!el) return false;
       const tag = el.tagName;
-      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true;
+      if (tag === "INPUT") return !["checkbox", "radio", "range", "button"].includes((el as HTMLInputElement).type);
+      return tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true;
     };
     const onKey = (e: KeyboardEvent) => {
       const ui = useUi.getState();
@@ -262,18 +257,16 @@ export default function App() {
         }
         return;
       }
-      if (e.key === "Escape" && !ui.paletteOpen && !ui.layoutOpen && !ui.shortcutsOpen) {
-        const st = useLab.getState() as any;
-        const ls = useLessons.getState();
-        if (ls.busy || useUi.getState().lessonActionBusy) return;
-        if (st.lesson !== null && ls.data?.baseline?.active) {
+      // Held keys, and Escape used by a field, a chart selection or a Flow part, never end a lesson.
+      if (e.key === "Escape" && !e.repeat && !e.isComposing && !e.defaultPrevented && !isTypingTarget(e.target)) {
+        if (useLab.getState().lesson !== null && savedWorkspace()) {
           e.preventDefault();
           void restoreLessonBaseline();
         }
       }
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   useEffect(() => {

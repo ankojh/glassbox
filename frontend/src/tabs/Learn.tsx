@@ -7,7 +7,7 @@ import { Info } from "../components/Info";
 import { useLessons } from "../lessons/store";
 import { ChallengeBox, OpMath } from "../lessons/LessonUi";
 import { LESSONS } from "../tour/lessons";
-import { openLesson } from "../tour/actions";
+import { openLesson, useLessonWait } from "../tour/actions";
 import { useUi } from "../shell/store";
 
 type Filter = "all" | "operations" | "glossary" | "concepts" | "lessons";
@@ -33,6 +33,7 @@ export function Learn() {
   const learnFocus = useUi((s) => s.learnFocus);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const wait = useLessonWait();
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -190,7 +191,7 @@ export function Learn() {
           <div className="grid2">
             {lessonHits.map(({ l, i }) => (
               <Card key={l.id} title={l.title} hint={`${l.tab} · ${l.steps.length} steps · ~${l.minutes} min`}
-                actions={<button type="button" className="btn sm primary" data-testid={`learn-start-lesson-${l.id}`} onClick={() => void openLesson(i)}>Start lesson</button>}>
+                actions={<button type="button" className="btn sm primary" disabled={wait !== null} data-testid={`learn-start-lesson-${l.id}`} onClick={() => void openLesson(i)}>Start lesson</button>}>
                 <p className="small muted">{l.goal}</p>
                 <p className="small faint">{l.takeaway}</p>
               </Card>

@@ -54,6 +54,12 @@
 .tour-panel .op-math { margin: 4px 0; }
 .tour-panel .challenge-box { margin: 4px 0; }
 
+/* saving, restoring and recovering the workspace around a lesson */
+.lesson-note { display: grid; gap: 4px; margin: 10px 14px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); font-size: 13.5px; line-height: 1.45; }
+.lesson-note.failed { background: var(--danger-soft); }
+.lesson-note.failed > b { color: var(--danger); }
+.lesson-note .row { gap: 6px; margin-top: 4px; }
+
 /* operation math */
 .op-math { display: grid; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--surface-2); min-width: 0; }
 .op-math.compact { padding: 7px 9px; gap: 5px; }

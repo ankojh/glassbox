@@ -2,7 +2,11 @@ import { create } from "zustand";
 import { useLab } from "../store";
 import { lessonsApi, type ChallengeStatus, type LessonsState } from "./api";
 
+/** A lesson being opened or left. `error` is null while the server is still working on it. */
+export type LessonChange = { kind: "start" | "leave"; lesson: number | null; error: string | null };
+
 type LessonsStore = {
+  change: LessonChange | null;
   data: LessonsState | null;
   loading: boolean;
   error: string | null;
@@ -26,7 +30,7 @@ function stripState(res: any): { data: LessonsState | null; state: any } {
   return { data: null, state: state || null };
 }
 
-function errText(e: any): string {
+export function errText(e: any): string {
   return String(e?.data?.detail || e?.data?.error?.message || e?.message || e);
 }
 
@@ -43,8 +47,10 @@ export const useLessons = create<LessonsStore>((set, get) => {
     set({ busy, error: null });
     try {
       const res = await path();
+      // A read that began during the mutation may still answer with the state from before it.
+      fetchSeq++;
       const data = apply(res);
-      set({ busy: null });
+      set({ busy: null, loading: false });
       return data;
     } catch (e: any) {
       const msg = errText(e);
@@ -53,6 +59,7 @@ export const useLessons = create<LessonsStore>((set, get) => {
     }
   };
   return {
+    change: null,
     data: null,
     loading: false,
     error: null,

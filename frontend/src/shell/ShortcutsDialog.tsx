@@ -7,7 +7,7 @@ type ShortcutRow = { keys: string[]; what: string };
 export const SHORTCUTS: ShortcutRow[] = [
   { keys: ["Ctrl/⌘", "K"], what: "Open command search (tabs, lessons, operations, glossary, layout presets)" },
   { keys: ["?"], what: "Open this shortcut list (when not typing in a field)" },
-  { keys: ["Esc"], what: "Close the active dialog, or restore the pre-lesson baseline and leave the lesson" },
+  { keys: ["Esc"], what: "Close the open menu, popover or dialog. With none open, leave the lesson and restore the workspace you had before it" },
   { keys: ["Tab"], what: "Move focus forward; Shift+Tab moves back (focus stays inside dialogs)" },
   { keys: ["Enter"], what: "Activate the focused button or run the selected command search result" },
   { keys: ["↑", "↓"], what: "Move between command search results or adjust a focused dock resizer" },
@@ -18,7 +18,7 @@ export const SHORTCUTS: ShortcutRow[] = [
 export function ShortcutsDialog() {
   const open = useUi();
   const ref = React.useRef<HTMLDivElement>(null);
-  const close = useCallback(() => open.setShortcutsOpen(false), [open]);
+  const close = useCallback(() => useUi.getState().setShortcutsOpen(false), []);
   useDialogFocus(open.shortcutsOpen, close, ref);
   if (!open.shortcutsOpen) return null;
   return (

@@ -298,6 +298,7 @@ export function Viewport(props: ViewportProps) {
     if (key === "c" || key === "C") { e.preventDefault(); setCrosshairOn((v) => !v); return; }
     if (key === "i" || key === "I") { e.preventDefault(); if (selectedIdsRef.current.length) setIsolate((v) => !v); return; }
     if (key === "x" || key === "X") { e.preventDefault(); toggleClip(); return; }
+    if (key === "Escape" && !selectedIdsRef.current.length) return;
     if (key === "Escape" || key === "Delete" || key === "Backspace") { e.preventDefault(); onClearSelection?.(); return; }
   };
 

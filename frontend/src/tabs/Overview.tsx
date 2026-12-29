@@ -5,6 +5,7 @@ import { Card, Empty, Explain, Seg, Skeleton, Stat, TabHead, Loading } from "../
 import { Info } from "../components/Info";
 import { Narrator } from "../components/Narrator";
 import { big, bytes, fmt } from "../lib/color";
+import { openLesson, useLessonWait } from "../tour/actions";
 import { WorkspaceCard } from "../workspace/WorkspaceCard";
 import { ModelPicker } from "../model/ModelPicker";
 import { ContextWorkbench } from "../context/ContextWorkbench";
@@ -487,6 +488,7 @@ function Skyline() {
 }
 
 export function Overview() {
+  const wait = useLessonWait();
   const state = useLab((s) => s.state);
   const info = useLab((s) => s.info);
   const modelUnloaded = !!info && (info.model_state === "unloaded" || info.model?.loaded === false);
@@ -497,7 +499,7 @@ export function Overview() {
         sub="Click any block in the architecture diagram to inspect and edit that part of the active local model."
         analogy="Like a cutaway blueprint of an engine: every part you can inspect or tweak is wired together on one conveyor belt."
       >
-        <button type="button" className="btn primary" onClick={() => { useLab.getState().set({ lesson: 0, tourOpen: true }); useLab.getState().setTab("sampling"); }}>Start the guided tour</button>
+        <button type="button" className="btn primary" disabled={wait !== null} onClick={() => void openLesson(0)}>Start the guided tour</button>
       </TabHead>
       <ModelPicker />
       {!modelUnloaded && info?.model?.untrained && (

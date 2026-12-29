@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useLab } from "../store";
 import { useLessons } from "../lessons/store";
 import { useLayout } from "../layout/store";
@@ -264,7 +265,8 @@ export function CommandPalette() {
 
   const choose = (item: Item | undefined) => {
     if (!item) return;
-    close();
+    // Close first, so focus is back on the opener before the command runs and may move it.
+    flushSync(close);
     window.setTimeout(() => { void item.run(); }, 0);
   };
 
@@ -318,7 +320,6 @@ export function CommandPalette() {
           aria-autocomplete="list"
           placeholder="Search parts, terms, lessons, tabs… (e.g. logits, RoPE, why does it stop)"
           value={query}
-          autoFocus
           data-autofocus
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}

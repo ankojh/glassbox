@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLab } from "../store";
 import { Card, TabHead } from "../components/ui";
 import { Ctx, LESSONS, Lesson, Step } from "./lessons";
-import { openLesson, restoreLessonBaseline } from "./actions";
+import { leaveWithoutRestoring, lessonWait, openLesson, restoreLessonBaseline, savedWorkspace, useLessonWait } from "./actions";
 import { ChallengeBox, OpMath } from "../lessons/LessonUi";
 import { useLessons } from "../lessons/store";
 import { useLayout } from "../layout/store";
@@ -38,8 +38,8 @@ export function lessonProgress(l: Lesson, c: Ctx | null, done: Record<string, bo
 }
 
 function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: boolean }) {
-  const { tourDone, tickStep, setTab, tab, generating } = useLab();
-  const busy = useLessons((s) => s.busy);
+  const { tourDone, tickStep, setTab, tab } = useLab();
+  const wait = useLessonWait();
   const actionBusy = useUi((s) => s.lessonActionBusy);
   const [err, setErr] = useState<string | null>(null);
   const st: Step = l.steps[i];
@@ -51,9 +51,7 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
   const skipped = !!(support && support.skipped);
   const firstChallenge = st.challenge && l.steps.findIndex((x) => x.challenge === st.challenge) === i;
   const ch = st.challenge ? c.lessons?.challenges?.find((x: any) => x.id === st.challenge) : null;
-  const isBusy = busy === `challenge:${st.challenge}` || busy === "start" || busy === "skip";
   const isActing = actionBusy === key;
-  const anyActing = actionBusy !== null;
   return (
     <li className={`tour-step ${isDone ? "done" : ""} ${current ? "current" : ""}`} data-testid={`lesson-step-${l.id}-${i}`}>
       <label className="tour-check">
@@ -90,7 +88,7 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
             <button
               type="button"
               className="btn sm"
-              disabled={isBusy || skipped}
+              disabled={wait !== null || skipped}
               data-testid={`skip-step-${l.id}-${i}`}
               onClick={async () => {
                 setErr(null);
@@ -111,9 +109,10 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
               <button
                 type="button"
                 className={`btn sm ${current ? "primary" : ""}`}
-                disabled={anyActing || isBusy || generating}
+                disabled={wait !== null || !savedWorkspace()}
                 data-testid={`step-action-${l.id}-${i}`}
                 onClick={async () => {
+                  if (lessonWait() || !savedWorkspace()) return;
                   setErr(null);
                   useUi.getState().setLessonActionBusy(key);
                   try {
@@ -126,7 +125,7 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
                   }
                 }}
               >
-                {isActing || busy === "start" ? "working…" : st.action.label}
+                {isActing ? "working…" : st.action.label}
               </button>
             )}
             {st.tab && st.tab !== tab && (
@@ -142,12 +141,66 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
   );
 }
 
+/** What the server is doing with the saved workspace, or what went wrong and the ways on from there. */
+function LessonNote() {
+  const change = useLessons((s) => s.change);
+  const lesson = useLab((s) => s.lesson);
+  const wait = useLessonWait();
+  const first = useRef<HTMLButtonElement>(null);
+  const failed = !!change?.error;
+  // The button that was pressed is disabled while waiting, which drops its focus.
+  useEffect(() => {
+    if (failed && document.activeElement === document.body) first.current?.focus();
+  }, [failed]);
+  if (change && !change.error) {
+    return (
+      <div className="lesson-note" role="status" data-testid="lesson-note">
+        <b>{wait}</b>
+        <span>{change.kind === "start"
+          ? `“${LESSONS[change.lesson!].title}” opens once a copy is saved, so you can get everything back when you leave.`
+          : "The lesson closes once your saved copy is back."}</span>
+      </div>
+    );
+  }
+  if (change) {
+    const start = change.kind === "start";
+    return (
+      <div className="lesson-note failed" role="alert" data-testid="lesson-note">
+        <b>{start ? `“${LESSONS[change.lesson!].title}” did not start` : "Your workspace was not restored"}</b>
+        <span>{start
+          ? lesson === null ? "Your workspace could not be saved first, so the lesson has changed nothing." : "The lesson below is still open, and nothing was changed."
+          : `${lesson === null ? "" : "The lesson is still open. "}Try again to get back the workspace you had before it.`}</span>
+        <span className="small">Reason: {change.error}</span>
+        <div className="row">
+          <button ref={first} type="button" className="btn sm primary" disabled={wait !== null} data-testid="lesson-retry"
+            onClick={() => void (start ? openLesson(change.lesson!) : restoreLessonBaseline())}>Try again</button>
+          <button type="button" className="btn sm" onClick={() => useLessons.setState({ change: null })}>
+            {lesson === null ? "Close" : "Keep working"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (lesson === null || savedWorkspace()) return null;
+  return (
+    <div className="lesson-note failed" role="alert" data-testid="lesson-note">
+      <b>The copy saved before this lesson is gone</b>
+      <span>The model or the server session has changed since then. Steps are paused, because there is nothing to go back to. Your workspace stays as it is now.</span>
+      <div className="row">
+        <button type="button" className="btn sm primary" disabled={wait !== null} onClick={() => void openLesson(lesson)}>Save a new copy and continue</button>
+        <button type="button" className="btn sm" disabled={wait !== null} onClick={leaveWithoutRestoring}>Leave lesson</button>
+      </div>
+    </div>
+  );
+}
+
 /** The floating or docked lesson card that follows you across tabs. */
 export function TourPanel() {
   const { lesson, tourOpen, set, setTab, tourDone, tickStep } = useLab();
   const c = useCtx();
   const lessonsData = useLessons((s) => s.data);
-  const busy = useLessons((s) => s.busy);
+  const change = useLessons((s) => s.change);
+  const wait = useLessonWait();
   const layout = useLayout((s) => s.config);
   const updateLayout = useLayout((s) => s.update);
 
@@ -163,18 +216,23 @@ export function TourPanel() {
     });
   });
 
-  if (lesson === null || !c) return null;
+  if (lesson === null || !c) {
+    return change && (
+      <aside className={`tour-panel tour-dock-${layout.tourDock}`} aria-label="Guided lesson"><LessonNote /></aside>
+    );
+  }
   const l = LESSONS[lesson];
   const n = lessonProgress(l, c, tourDone);
   const current = l.steps.findIndex((_, i) => !stepDone(l, i, c, tourDone));
   const finished = n === l.steps.length;
   const go = (k: number) => { void openLesson(k); };
-  const baseline = lessonsData?.baseline;
+  const baseline = savedWorkspace();
+  const leave = () => { if (baseline) void restoreLessonBaseline(); else leaveWithoutRestoring(); };
   const skippedCount = l.steps.filter((_, i) => c.lessons?.step_support?.[l.id]?.[i]?.skipped).length;
   if (!tourOpen) {
     return (
       <button type="button" className="tour-pill" onClick={() => set({ tourOpen: true })} aria-label="Open lesson">
-        <span className="pill accent">Lesson {lesson + 1}/{LESSONS.length}</span> {l.title} · {n}/{l.steps.length}
+        <span className="pill accent">Lesson {lesson + 1}/{LESSONS.length}</span> {change && !change.error ? wait : `${l.title} · ${n}/${l.steps.length}`}
       </button>
     );
   }
@@ -199,17 +257,20 @@ export function TourPanel() {
           </span>
           <h3>{l.title}</h3>
           <span className="small faint" data-testid="lesson-baseline-status">
-            {baseline?.active
+            {baseline
               ? `baseline saved · rev ${baseline.model_revision} · ${baseline.token_count} tokens`
-              : "no baseline active for this workspace"}
+              : "no saved copy of this workspace"}
           </span>
         </div>
         <div className="row" style={{ gap: 2 }}>
           <button type="button" className="btn ghost sm" onClick={() => set({ tourOpen: false })} aria-label="Minimise lesson panel">–</button>
-          <button type="button" className="btn ghost sm" onClick={() => void restoreLessonBaseline()} aria-label="Leave lesson and restore baseline">✕</button>
+          <button type="button" className="btn ghost sm" disabled={wait !== null} onClick={leave} aria-label={baseline ? "Leave lesson and restore baseline" : "Leave lesson"}>✕</button>
         </div>
       </div>
-      <div className="tour-bar"><span style={{ transform: `scaleX(${n / l.steps.length})` }} /></div>
+      <div>
+        <div className="tour-bar"><span style={{ transform: `scaleX(${n / l.steps.length})` }} /></div>
+        <LessonNote />
+      </div>
       <div className="tour-body">
         <p className="muted small">{l.goal}</p>
         <ol className="tour-steps">
@@ -226,13 +287,13 @@ export function TourPanel() {
         </div>
       </div>
       <div className="tour-foot">
-        <button type="button" className="btn sm" disabled={lesson === 0 || !!busy} onClick={() => go(lesson - 1)}>← Previous</button>
+        <button type="button" className="btn sm" disabled={lesson === 0 || wait !== null} onClick={() => go(lesson - 1)}>← Previous</button>
         <button type="button" className="btn sm ghost" onClick={() => setTab("tour")}>All lessons</button>
         <span className="spacer" />
         <button
           type="button"
           className="btn sm"
-          disabled={!!busy || !baseline?.active}
+          disabled={wait !== null || !baseline}
           data-testid="lesson-restore-baseline"
           onClick={() => void restoreLessonBaseline()}
           title="Restore the pre-lesson workspace baseline (Esc)"
@@ -240,8 +301,8 @@ export function TourPanel() {
           Restore baseline (Esc)
         </button>
         {lesson < LESSONS.length - 1
-          ? <button type="button" className={`btn sm ${finished ? "primary" : ""}`} disabled={!!busy} onClick={() => go(lesson + 1)}>Next lesson →</button>
-          : <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void restoreLessonBaseline()}>Finish tour</button>}
+          ? <button type="button" className={`btn sm ${finished ? "primary" : ""}`} disabled={wait !== null} onClick={() => go(lesson + 1)}>Next lesson →</button>
+          : <button type="button" className="btn sm primary" disabled={wait !== null} onClick={leave}>Finish tour</button>}
       </div>
     </aside>
   );
@@ -253,6 +314,8 @@ export function TourIndex() {
   const c = useCtx();
   const lessonsData = useLessons((s) => s.data);
   const start = (k: number) => { void openLesson(k); };
+  const wait = useLessonWait();
+  const starting = useLessons((s) => (s.change?.kind === "start" && !s.change.error ? s.change.lesson : null));
   const total = LESSONS.reduce((a, l) => a + l.steps.length, 0);
   const doneSteps = LESSONS.reduce((a, l) => a + lessonProgress(l, c, tourDone), 0);
   const skipped = Object.keys(lessonsData?.skipped || {}).length;
@@ -283,7 +346,7 @@ export function TourIndex() {
           const hasOp = l.steps.some((s) => s.op);
           return (
             <Card key={l.id} interactive title={<><span className="num faint">{k + 1}</span> {l.title}</>} hint={`${l.tab} · ~${l.minutes} min · ${l.steps.length} steps`}
-              actions={<button type="button" className={`btn sm ${finished ? "" : "primary"}`} data-testid={`start-lesson-${l.id}`} onClick={() => start(k)}>{finished ? "Redo" : n > 0 ? "Resume" : "Start"}</button>}>
+              actions={<button type="button" className={`btn sm ${finished ? "" : "primary"}`} data-testid={`start-lesson-${l.id}`} disabled={wait !== null} onClick={() => start(k)}>{starting === k ? "Saving…" : finished ? "Redo" : n > 0 ? "Resume" : "Start"}</button>}>
               <p className="muted">{l.goal}</p>
               <div className="row" style={{ gap: 8 }}>
                 <div className="tour-bar" style={{ flex: 1 }}><span style={{ transform: `scaleX(${n / l.steps.length})` }} /></div>

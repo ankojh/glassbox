@@ -87,11 +87,14 @@ export function TableView({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const len = filtered.length;
-    if (!len) {
-      if (e.key === "Escape") onClearSelection?.();
+    if (e.key === "Escape") {
+      if (!selectedIds.length) return;
+      e.preventDefault();
+      onClearSelection?.();
       return;
     }
+    const len = filtered.length;
+    if (!len) return;
     const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     const base = primaryIdx >= 0 ? primaryIdx : 0;
     switch (e.key) {
@@ -132,10 +135,6 @@ export function TableView({
         e.preventDefault();
         if (primaryIdx >= 0) onFocusPrimary?.(filtered[primaryIdx].id);
         else chooseRow(0, false);
-        break;
-      case "Escape":
-        e.preventDefault();
-        onClearSelection?.();
         break;
       default:
         break;
