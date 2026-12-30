@@ -48,3 +48,20 @@ export function moveCell(at: Cell, key: string, ctrl: boolean, size: Extent): Ce
     default: return null;
   }
 }
+
+/** Where a key leads in chips that wrap over several lines, or null when it leads nowhere. Up and down go to the nearest chip on the next line. */
+export function moveChip(at: number, key: string, ctrl: boolean, boxes: readonly { left: number; top: number; width: number }[]): number | null {
+  if (!ctrl && (key === "ArrowUp" || key === "ArrowDown")) {
+    const down = key === "ArrowDown", here = boxes[at], middle = (b: { left: number; width: number }) => b.left + b.width / 2;
+    const beyond = boxes.filter((b) => (down ? b.top > here.top + 1 : b.top < here.top - 1)).map((b) => b.top);
+    const line = down ? Math.min(...beyond) : Math.max(...beyond);
+    let best = at, off = Infinity;
+    boxes.forEach((b, i) => {
+      const d = Math.abs(middle(b) - middle(here));
+      if (Math.abs(b.top - line) <= 1 && d < off) { best = i; off = d; }
+    });
+    return best;
+  }
+  if (key === "PageUp" || key === "PageDown") return null;
+  return moveCell({ r: 0, c: at }, key, ctrl, { rows: 1, cols: boxes.length, rowHeads: false, colHeads: false })?.c ?? null;
+}

@@ -34,9 +34,10 @@ export function followSection(id: SectionId, done: () => void): () => void {
     const box = main.querySelector<HTMLElement>(`[data-section="${id}"]`);
     if (!box) {
       // It is inside a fold that was never opened. Opening it makes its content, and this looks again.
-      const fold = main.querySelector<HTMLDetailsElement>(`[data-holds~="${id}"]`);
-      if (fold && !fold.open) fold.open = true;
-      if (fold) return;
+      // With one fold in another, the inner one appears when the outer one opens, and is opened then.
+      const fold = `[data-holds~="${id}"]`, shut = main.querySelector<HTMLDetailsElement>(`${fold}:not([open])`);
+      if (shut) shut.open = true;
+      if (shut || main.querySelector(fold)) return;
       const h1 = main.querySelector<HTMLElement>("h1");
       if (info?.model_state === "unloaded" || info?.model?.loaded === false) {
         if (section.tab === "builder") return; // The one page that works without a model. It is still loading.

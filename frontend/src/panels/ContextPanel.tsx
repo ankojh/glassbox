@@ -1,12 +1,14 @@
 import { ResetWeightsButton } from "../weights/ResetWeights";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { generate } from "../gen";
 import { useLab, type LabState, Token, Intervention, layerName } from "../store";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { Seg, Skeleton, Switch } from "../components/ui";
 import { Info } from "../components/Info";
+import { moveChip, tokenName } from "../components/cellMoves";
 import { ownText, withOwnText } from "../lib/ownText";
+import { sendText, useDraft, usePromptWait, type Draft } from "../lib/promptDraft";
 import { Fold } from "../shell/Page";
 import { openSection } from "../shell/sections";
 import { TextSandboxPanel } from "../text/TextSandboxPanel";
@@ -44,42 +46,37 @@ export function TokenPicker({ onPick, placeholder }: { onPick: (id: number) => v
   );
 }
 
-type Draft = { c: LabState["compose"]; setC: (c: LabState["compose"]) => void; dirty: boolean; apply: () => Promise<unknown> };
-
-/** What the reader is writing. The text box and the roles below it change the same draft. */
-function useDraft(state: LabState): Draft {
-  const act = useLab((s) => s.act);
-  const [c, setC] = useState(state.compose);
-  const kept = JSON.stringify(state.compose);
-  useEffect(() => setC(state.compose), [kept]);
-  return { c, setC, dirty: JSON.stringify(c) !== kept, apply: () => act("/compose", c) };
-}
-
-function YourText({ draft: { c, setC, dirty, apply }, onCollapse }: { draft: Draft; onCollapse?: () => void }) {
-  const state = useLab((s) => s.state)!;
+function YourText({ draft: { c, setC, dirty, apply, discard }, onCollapse }: { draft: Draft; onCollapse?: () => void }) {
+  const wait = usePromptWait();
+  const [open, setOpen] = useState(true);
   return (
     <div className="side-section">
       <h2 className="side-title">
         <span className="title-with-info">Your text <Info term="prompt" /></span>
-        {onCollapse && (
-          <button
-            type="button"
-            className="btn ghost sm"
-            data-panel-toggle
-            aria-label="Close the Prompt panel"
-            title="Close the Prompt panel"
-            onClick={onCollapse}
-          >
-            «
-          </button>
-        )}
+        <span className="row" style={{ gap: 4 }}>
+          <button type="button" className="btn ghost sm" aria-expanded={open} aria-controls="your-text"
+            aria-label={open ? "Hide your text" : "Show your text"} onClick={() => setOpen(!open)}>{open ? "Hide" : "Show"}</button>
+          {onCollapse && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              data-panel-toggle
+              aria-label="Close the Prompt panel"
+              title="Close the Prompt panel"
+              onClick={onCollapse}
+            >
+              «
+            </button>
+          )}
+        </span>
       </h2>
-      <textarea className="input" rows={3} value={ownText(c)} onChange={(e) => setC(withOwnText(c, e.target.value))}
+      <textarea id="your-text" hidden={!open} className="input" rows={3} value={ownText(c)} onChange={(e) => setC(withOwnText(c, e.target.value))}
         aria-label={c.mode === "raw" ? "Raw prompt" : "Your text"} />
       {dirty && (
         <div className="row">
-          <button type="button" className="btn" onClick={() => void apply().catch(() => {})}>Apply prompt</button>
-          <button type="button" className="btn ghost" onClick={() => setC(state.compose)}>discard</button>
+          <button type="button" className="btn" disabled={!!wait} onClick={() => void apply()}>Apply prompt</button>
+          <button type="button" className="btn ghost" onClick={discard}>discard</button>
+          <span className="faint" role="status">{wait}</span>
         </div>
       )}
     </div>
@@ -88,7 +85,7 @@ function YourText({ draft: { c, setC, dirty, apply }, onCollapse }: { draft: Dra
 
 function Roles({ draft: { c, setC, dirty, apply } }: { draft: Draft }) {
   const state = useLab((s) => s.state)!;
-  const act = useLab((s) => s.act);
+  const wait = usePromptWait();
   const [reply, setReply] = useState("");
   const endsWithAssistant = state.text.trimEnd().endsWith("<|im_end|>");
   return (
@@ -129,7 +126,7 @@ function Roles({ draft: { c, setC, dirty, apply } }: { draft: Draft }) {
         </div>
       ) : <p className="faint">Write the raw text in the box at the top of this panel.</p>}
       <div className="row">
-        <button type="button" className="btn" disabled={!dirty} onClick={() => void apply().catch(() => {})}>Apply roles and format</button>
+        <button type="button" className="btn" disabled={!dirty || !!wait} onClick={() => void apply()}>Apply roles and format</button>
         <span className="faint">Unchanged leading tokens keep their cache (prefix reuse).</span>
       </div>
       {state.compose.mode === "chat" && (
@@ -138,11 +135,12 @@ function Roles({ draft: { c, setC, dirty, apply } }: { draft: Draft }) {
             onKeyDown={async (e) => {
               if (e.key === "Enter" && reply.trim()) {
                 const pre = endsWithAssistant ? "\n" : "<|im_end|>\n";
-                await act("/context", { op: "append_text", text: `${pre}<|im_start|>user\n${reply}<|im_end|>\n<|im_start|>assistant\n` });
-                setReply("");
+                try {
+                  if (await sendText("/context", { op: "append_text", text: `${pre}<|im_start|>user\n${reply}<|im_end|>\n<|im_start|>assistant\n` })) setReply((typed) => (typed === reply ? "" : typed));
+                } catch { /* The reason shows at the top of the page, and the reply stays here. */ }
               }
             }} />
-          <span className="faint">↵ appends, keeps cache</span>
+          <span className="faint" role="status">{wait ?? "↵ appends, keeps cache"}</span>
         </div>
       )}
     </>
@@ -195,6 +193,18 @@ function TokenStrip({ onPick }: { onPick: () => void }) {
   const rev = useLab((s) => s.rev);
   const generating = useLab((s) => s.generating);
   const [attn, setAttn] = useState<number[] | null>(null);
+  // One Tab stop for all tokens, as in CellGrid: the arrow keys move, and Enter chooses.
+  const strip = useRef<HTMLDivElement>(null), focused = useRef(false);
+  const [place, setPlace] = useState(selPos ?? 0);
+  const at = Math.max(0, Math.min(place, state.tokens.length - 1));
+  const chips = () => [...strip.current!.querySelectorAll<HTMLElement>("button.tk")];
+  useEffect(() => {
+    if (selPos !== null && !strip.current?.contains(document.activeElement)) setPlace(selPos);
+  }, [selPos]);
+  // When the focused token is removed, the focus goes to the nearest one that is left.
+  useLayoutEffect(() => {
+    if (focused.current && document.activeElement === document.body) chips()[at]?.focus();
+  }, [state.tokens]);
   useEffect(() => {
     if (colorBy !== "attention" || selPos === null || generating) return;
     api.get("/attention", { slot: selLayer, head: selHead }).then((d) => {
@@ -209,7 +219,17 @@ function TokenStrip({ onPick }: { onPick: () => void }) {
 
   return (
     <div className="col" style={{ gap: 8, position:"relative" }}>
-      <div className="tokens" style={{ maxHeight: 340, overflowY: "auto", padding: 2 }}>
+      <div ref={strip} role="group" aria-label="Tokens. Arrow keys move, Enter chooses." className="tokens" style={{ maxHeight: 340, overflowY: "auto", padding: 4 }}
+        onFocus={(e) => { focused.current = true; setPlace(chips().indexOf(e.target as HTMLElement)); }}
+        // The browser also reports this when a token is removed. Then nothing else has the focus yet.
+        onBlur={(e) => { if (e.relatedTarget || (e.target as HTMLElement).isConnected) focused.current = false; }}
+        onKeyDown={(e) => {
+          if (e.altKey || e.shiftKey) return;
+          const all = chips(), to = moveChip(all.indexOf(e.target as HTMLElement), e.key, e.ctrlKey || e.metaKey, all.map((c) => ({ left: c.offsetLeft, top: c.offsetTop, width: c.offsetWidth })));
+          if (to === null) return;
+          e.preventDefault();
+          all[to].focus();
+        }}>
         {state.tokens.map((t) => {
           const special = t.piece.startsWith("<|") || t.piece.startsWith("<");
           const cls = [
@@ -223,10 +243,12 @@ function TokenStrip({ onPick }: { onPick: () => void }) {
           ].filter(Boolean).join(" ");
           return (
             <React.Fragment key={t.uid}>
-              <span className={cls} style={colorFor(t, colorBy, attn)} onClick={() => { set({ selPos: t.i }); onPick(); }}
+              <button type="button" className={cls} style={colorFor(t, colorBy, attn)} tabIndex={t.i === at ? 0 : -1}
+                aria-pressed={selPos === t.i} aria-label={`${tokenName(t.text) || t.piece}, token ${t.i}${t.hidden ? ", hidden" : ""}`}
+                onClick={() => { set({ selPos: t.i }); onPick(); }}
                 title={`#${t.i} · id ${t.id} · pos ${t.pos}${t.surprisal != null ? ` · ${fmt(t.surprisal, 1)} bits` : ""}`}>
                 {tokDisplay(t.text)}
-              </span>
+              </button>
               {t.text.includes("\n") && <span className="nl" />}
             </React.Fragment>
           );
@@ -244,7 +266,7 @@ function TokenStrip({ onPick }: { onPick: () => void }) {
 
 function GenerateControls({ draft }: { draft: Draft }) {
   const generating = useLab((s) => s.generating);
-  const state = useLab((s) => s.state)!;
+  const wait = usePromptWait();
   const info = useLab((s) => s.info);
   const cross = !!info?.arch?.cross?.enabled;
   const crossMode = info?.arch?.cross?.arch_mode;
@@ -255,7 +277,7 @@ function GenerateControls({ draft }: { draft: Draft }) {
 
   const run = async (count: number) => {
     // Words typed above are what the reader means to continue.
-    if (draft.dirty) try { await draft.apply(); } catch { return; }
+    if (draft.dirty && !(await draft.apply())) return;
     const r = await generate(count, count > 1);
     if (r.count) setSpeed(`${r.count} tokens · ${(r.count / r.seconds).toFixed(1)} tok/s`);
   };
@@ -293,9 +315,9 @@ function GenerateControls({ draft }: { draft: Draft }) {
   return (
     <div className="side-section">
       <div className="row">
-        <button type="button" className="btn primary" disabled={generating} onClick={() => run(n)}>Generate</button>
+        <button type="button" className="btn primary" disabled={!!wait} onClick={() => run(n)}>Generate</button>
         <Info term="generate" />
-        <button type="button" className="btn" disabled={generating} onClick={() => run(1)} title="Generate exactly one token">Step</button>
+        <button type="button" className="btn" disabled={!!wait} onClick={() => run(1)} title="Generate exactly one token">Step</button>
         <Info term="step" />
         <button type="button" className="btn" disabled={!generating} onClick={() => api.post("/stop")}>Stop</button>
       </div>
@@ -318,7 +340,7 @@ function SelectedToken() {
   const [ins, setIns] = useState("");
   const [posv, setPosv] = useState<string>("");
   const [replacing, setReplacing] = useState(false);
-  if (selPos === null || !state.tokens[selPos]) return <p className="faint">Click a token above to choose it.</p>;
+  if (selPos === null || !state.tokens[selPos]) return <p className="faint">Choose a token above first.</p>;
   const t = state.tokens[selPos];
   return (
     <>
@@ -475,7 +497,7 @@ export function ContextPanel({ onCollapse }: { onCollapse?: () => void }) {
 }
 
 function Panel({ state, onCollapse }: { state: LabState; onCollapse?: () => void }) {
-  const draft = useDraft(state);
+  const draft = useDraft();
   const selPos = useLab((s) => s.selPos);
   // A token that was clicked shows what can be done with it.
   const [picked, setPicked] = useState(false);

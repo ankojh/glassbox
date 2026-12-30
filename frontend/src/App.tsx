@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, lazy, Suspense } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { api, onTrouble, troubleOf } from "./api";
 import { useLab, TabId } from "./store";
 import { ContextPanel } from "./panels/ContextPanel";
@@ -32,7 +32,7 @@ import { ConnectionTrouble, Opening } from "./shell/Connection";
 import { DebugBanner } from "./shell/DebugBanner";
 import { DESTINATIONS } from "./shell/sections";
 import { useUi } from "./shell/store";
-import { ownText } from "./lib/ownText";
+import { ownInput } from "./lib/ownText";
 import { NavMenu, type NavItem } from "./shell/NavMenu";
 import { Resizer } from "./shell/Resizer";
 import { CommandPalette } from "./shell/CommandPalette";
@@ -73,7 +73,7 @@ const READS_MODEL = new Set<TabId>(["embeddings", "attention", "mlp", "residual"
 type MoreId = "layout" | "shortcuts" | "theme";
 
 /** The words the prompt bar shows: what the reader last wrote. */
-const promptLine = (compose: Parameters<typeof ownText>[0]) => ownText(compose).replace(/\s+/g, " ").trim().slice(0, 160);
+const promptLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 160);
 
 /**
  * Opening another tab starts at its heading. This sits before the page, so its effect runs first: a page that restores
@@ -109,7 +109,7 @@ export default function App() {
   const narrow = useNarrow(), phone = usePhone();
   const isCollapsed = panelFolded(railCollapsed, tab, narrow);
   const tokenCount = state?.tokens.length ?? 0;
-  const prompt = promptLine(state?.compose);
+  const prompt = useMemo(() => promptLine(state ? ownInput(state, info?.template).text : ""), [state, info]);
 
   // Once opened, the panel is only hidden when folded, so a half-written prompt is not lost.
   const panelOpened = useRef(false);

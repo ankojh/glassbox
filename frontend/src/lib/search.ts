@@ -9,7 +9,7 @@ export type SearchEntry = {
 };
 
 const STOP_WORDS = new Set([
-  "a", "an", "and", "are", "be", "by", "can", "do", "does", "for", "from", "how",
+  "a", "an", "and", "are", "be", "by", "can", "do", "does", "for", "from", "how", "i",
   "in", "is", "it", "its", "of", "on", "or", "that", "the", "this", "to", "what",
   "when", "where", "which", "who", "why", "with",
 ]);

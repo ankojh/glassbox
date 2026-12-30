@@ -121,6 +121,9 @@ export const CONCEPTS: Concept[] = [
     body: "Skip, repeat or reorder layers. Middle layers are often surprisingly robust to removal or duplication; first and last layers are not." },
   { id: "loss", group: "Surgery & training", tab: "training", section: "loss", title: "Loss and perplexity",
     body: "Training minimises the average surprisal (cross-entropy) of the true next token. Perplexity = 2^(average bits): roughly how many tokens the model is choosing between." },
+  { id: "learns-from-you", group: "Surgery & training", tab: "training", section: "quick-training", title: "Does it learn from what you type?",
+    body: "No. While the model writes, its learned numbers (weights) stay the same. It only sees the text you give it, together with what it has written so far, and once that text is gone nothing of it is left in the model. Training is where the weights change.",
+    try: "Open Training and train the model on one sentence. Then the weights do change." },
   { id: "gradient", group: "Surgery & training", tab: "training", section: "quick-training", aliases: ["fine-tuning", "training"], title: "Gradient descent",
     body: "Backpropagation computes how each weight should move to lower the loss. The optimizer (Adam) takes a small step in that direction. Repeating this on one sentence teaches it to the model, and often damages other knowledge (catastrophic forgetting)." },
 

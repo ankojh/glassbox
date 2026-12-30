@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useLab } from "../store";
 import { Check, Explain, Field, Num } from "../components/ui";
 import { Info } from "../components/Info";
 import { vis } from "../lib/color";
-import { ownText, ownTokens, withOwnText } from "../lib/ownText";
+import { ownInput, ownText, withOwnText } from "../lib/ownText";
+import { sendText, useOwnInput, usePromptWait } from "../lib/promptDraft";
 import { some, useModelShape } from "../model/shape";
 import { tokDisplay } from "../panels/ContextPanel";
 import { Fold, Page } from "../shell/Page";
@@ -93,7 +94,7 @@ function Vocab() {
   const [q, setQ] = useState("");
   const [start, setStart] = useState(0);
   const [res, setRes] = useState<any[]>([]);
-  const act = useLab((s) => s.act);
+  const wait = usePromptWait();
   const { vocab } = useModelShape();
   const specials = useLab((s) => s.info?.special);
   const special = Object.values(specials ?? {}).map(Number).sort((a, b) => a - b);
@@ -109,6 +110,7 @@ function Vocab() {
   return (
     <>
       <p className="faint">Vocabulary <Info term="vocabulary" /> · {some(vocab, "tokens")} · click one to append it to the context</p>
+      <p className="faint" role="status">{wait}</p>
       <div className="row">
         <input className="input" placeholder="search text or #id" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vocabulary" style={{ flex: 1 }} />
         {!q && (
@@ -121,8 +123,8 @@ function Vocab() {
       </div>
       <div className="row" style={{ gap: 4 }}>
         {res.map((t) => (
-          <button key={t.id} className="btn sm" style={{ fontFamily: "var(--mono)" }} title={`#${t.id} · piece ${t.piece}`}
-            onClick={() => act("/context", { op: "insert", ids: [t.id] })}>
+          <button key={t.id} className="btn sm" style={{ fontFamily: "var(--mono)" }} title={`#${t.id} · piece ${t.piece}`} disabled={!!wait}
+            onClick={() => void sendText("/context", { op: "insert", ids: [t.id] }).catch(() => {})}>
             {vis(t.text)} <span className="faint">{t.id}</span>
           </button>
         ))}
@@ -140,7 +142,8 @@ function Vocab() {
 function Template() {
   const state = useLab((s) => s.state)!;
   const info = useLab((s) => s.info);
-  const act = useLab((s) => s.act);
+  const wait = usePromptWait();
+  const send = (template: any) => void sendText("/compose", (now) => ({ ...ownInput(now, info?.template).compose, template })).catch(() => {});
   const [t, setT] = useState<any>(state.compose.template ?? info?.template ?? {});
   useEffect(() => setT(state.compose.template ?? info?.template ?? {}), [info]);
   const upd = (k: string, v: any) => setT({ ...t, [k]: v });
@@ -158,8 +161,9 @@ function Template() {
       <Field label="default system message (used when none is given)"><input className="input" value={t.default_system ?? ""} onChange={(e) => upd("default_system", e.target.value)} /></Field>
       <Check label="add the assistant header at the end (generation prompt)" checked={!!t.generation_prompt} onChange={(v) => upd("generation_prompt", v)} />
       <div className="row">
-        <button className="btn primary" onClick={() => act("/compose", { ...state.compose, template: t })}>Apply template</button>
-        <button className="btn" onClick={() => { setT(info?.template); act("/compose", { ...state.compose, template: info?.template }); }}>Restore original</button>
+        <button className="btn primary" disabled={!!wait} onClick={() => send(t)}>Apply template</button>
+        <button className="btn" disabled={!!wait} onClick={() => { setT(info?.template); send(info?.template); }}>Restore original</button>
+        <span className="faint" role="status">{wait}</span>
       </div>
       <Explain title="Try breaking it">
         <p>Change <code>&lt;|im_start|&gt;</code> to something else, or turn off the generation prompt, and generate. The model was only ever shown conversations in this exact format. Without the familiar markers it falls back to plain text continuation, and it may never produce <code>&lt;|im_end|&gt;</code> to stop.</p>
@@ -240,30 +244,42 @@ function WhyTokens() {
   );
 }
 
-/** More chips than this would push the button off a phone's screen. The rest are one press away. */
-const SHOWN = 24;
+/** More than this never fits in the first rows. */
+const FIRST = 40;
 
 /** The reader's own text on top, and what the tokenizer makes of it below. */
 function Cut() {
-  const state = useLab((s) => s.state)!;
-  const template = useLab((s) => s.info?.template);
   const theme = useLab((s) => s.theme);
-  const text = ownText(state.compose);
-  const own = ownTokens(state.tokens, state.compose, state.compose.template ?? template);
-  const around = state.tokens.filter((t) => t.src !== "gen").length - own.length;
+  const { text, tokens: own, around } = useOwnInput();
+  const list = useRef<HTMLOListElement>(null), toggle = useRef<HTMLButtonElement>(null);
+  const [all, setAll] = useState(false), [cutOff, setCutOff] = useState(false);
+  useEffect(() => setAll(false), [text]);
+  // The first rows are all that is drawn until the reader asks for the rest, so the button below stays on a phone's screen.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || all) return;
+    const look = () => setCutOff(own.length > FIRST || el.scrollHeight > el.clientHeight + 1);
+    look();
+    const resized = new ResizeObserver(look);
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, [own, all]);
   if (!own.length) return <p className="empty">There is no text to cut yet. Press the button below and type some.</p>;
   return (
     <figure className="cut" style={{ ["--tok-l" as any]: theme === "dark" ? "22%" : "88%" }}>
       <p className="cut-text">{text}</p>
       <p className="cut-arrow"><span aria-hidden="true">↓</span> cut into <b>{own.length} {own.length === 1 ? "token" : "tokens"}</b></p>
-      <ol className="cut-tokens">
-        {own.slice(0, SHOWN).map((t, i) => (
+      <ol ref={list} id="cut-tokens" className={`cut-tokens${all ? "" : " first-rows"}`}>
+        {(all ? own : own.slice(0, FIRST)).map((t, i) => (
           <li key={t.uid} style={{ background: hueFor(i) }}><span>{vis(t.text)}</span><small className="num">{t.id}</small></li>
         ))}
-        {own.length > SHOWN && (
-          <li className="cut-more"><button type="button" className="link-btn" onClick={() => openSection("token-numbers")}>+ {own.length - SHOWN} more</button></li>
-        )}
       </ol>
+      {(all || cutOff) && (
+        <button ref={toggle} type="button" className="link-btn cut-all" aria-expanded={all} aria-controls="cut-tokens"
+          onClick={() => { setAll(!all); if (all) requestAnimationFrame(() => toggle.current?.scrollIntoView({ block: "nearest" })); }}>
+          {all ? "Show only the first tokens" : `Show all ${own.length.toLocaleString()} tokens`}
+        </button>
+      )}
       <figcaption className="faint">
         Each number is the token’s ID, which is all the model gets. A dot (·) is a space.{" "}
         {own.some((t) => t.text.includes("\uFFFD")) && "A � is only a part of a character: an emoji can take several tokens. "}
@@ -275,10 +291,9 @@ function Cut() {
 
 /** The next thing to do. The text is typed right here, so the result shows in the picture above. */
 function TypeYourOwn() {
-  const state = useLab((s) => s.state)!;
-  const act = useLab((s) => s.act);
+  const now = useOwnInput().compose;
+  const wait = usePromptWait();
   const [text, setText] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const start = useRef<HTMLButtonElement>(null), box = useRef<HTMLTextAreaElement>(null), wasOpen = useRef(false);
   const open = text !== null;
   useEffect(() => {
@@ -286,18 +301,22 @@ function TypeYourOwn() {
     else if (wasOpen.current) start.current?.focus();
     wasOpen.current = open;
   }, [open]);
-  if (text === null) return <button ref={start} type="button" className="btn primary" onClick={() => setText(ownText(state.compose))}>Type your own text</button>;
+  if (text === null) return <button ref={start} type="button" className="btn primary" onClick={() => setText(ownText(now))}>Type your own text</button>;
   const cut = async () => {
-    setBusy(true);
-    // The reason it failed shows at the top of the page, and the words stay here.
-    try { await act("/compose", withOwnText(state.compose, text)); setText(null); } catch { /* shown by the store */ } finally { setBusy(false); }
+    if (!text.trim()) return;
+    try {
+      const sent = await sendText("/compose", (state) => withOwnText(ownInput(state, useLab.getState().info?.template).compose, text));
+      // Words typed while it was on its way stay, to be sent next.
+      if (sent) setText((typed) => (typed === text ? null : typed));
+    } catch { /* The reason shows at the top of the page, and the words stay here. */ }
   };
   return (
     <form className="cut-own" onSubmit={(e) => { e.preventDefault(); void cut(); }}>
       <textarea ref={box} className="input" rows={2} value={text} aria-label="Your own text" onChange={(e) => setText(e.target.value)} />
       <div className="row">
-        <button type="submit" className="btn primary" disabled={busy || !text.trim()}>Cut it into tokens</button>
+        <button type="submit" className="btn primary" disabled={!!wait || !text.trim()}>Cut it into tokens</button>
         <button type="button" className="btn ghost" onClick={() => setText(null)}>Cancel</button>
+        <span className="faint" role="status">{wait}</span>
       </div>
     </form>
   );

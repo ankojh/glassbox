@@ -4,15 +4,16 @@ import { createElement as h } from "react";
 import { renderToString } from "react-dom/server";
 import { close, load } from "./load.mjs";
 
-let Page, Fold, openAround, focusOn, ownText, withOwnText, ownTokens, commandItems, searchItems, closestItems, searchLearn, EVERYDAY, CONCEPTS, sectionsOf;
+let Page, Fold, openAround, focusOn, followSection, useLab, ownText, withOwnText, commandItems, searchItems, closestItems, searchLearn, EVERYDAY, CONCEPTS, sectionsOf;
 before(async () => {
   ({ Page, Fold } = await load("/src/shell/Page.tsx"));
-  ({ openAround, focusOn } = await load("/src/shell/followSection.ts"));
-  ({ ownText, withOwnText, ownTokens } = await load("/src/lib/ownText.ts"));
+  ({ openAround, focusOn, followSection } = await load("/src/shell/followSection.ts"));
+  ({ ownText, withOwnText } = await load("/src/lib/ownText.ts"));
   ({ commandItems, searchItems, closestItems } = await load("/src/shell/CommandPalette.tsx"));
   ({ searchLearn } = await load("/src/lib/catalog.ts"));
   ({ EVERYDAY } = await load("/src/lib/everyday.ts"));
   ({ CONCEPTS } = await load("/src/concepts.ts"));
+  ({ useLab } = await load("/src/store.ts"));
   ({ sectionsOf } = await load("/src/shell/sections.ts"));
 });
 after(() => close());
@@ -49,6 +50,45 @@ test("focus opens every closed fold around its target first", () => {
   openAround(title);
 });
 
+test("a section inside two folds that were never opened is opened, one fold after the other", () => {
+  // Opening a fold makes its content, as the real one does.
+  const log = [], fold = (name) => ({ name, shown: false, isOpen: false, get open() { return this.isOpen; }, set open(v) { this.isOpen = v; log.push(name); } });
+  const outer = fold("outer"), inner = fold("inner");
+  const title = { tagName: "H2", closest: () => null, hasAttribute: () => true, focus: () => log.push("focus") };
+  const box = { querySelector: () => title, scrollIntoView() {} };
+  const main = {
+    querySelector: (q) => {
+      if (q === '[data-section="bpe"]') return inner.isOpen ? box : null;
+      const folds = [outer, ...(outer.isOpen ? [inner] : [])];
+      if (q === '[data-holds~="bpe"]') return folds[0];
+      return q === '[data-holds~="bpe"]:not([open])' ? folds.find((f) => !f.isOpen) ?? null : null;
+    },
+    addEventListener() {}, removeEventListener() {}, firstElementChild: null, scrollTop: 0, scrollHeight: 0,
+  };
+  const names = ["document", "ResizeObserver", "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame", "addEventListener", "removeEventListener"];
+  const was = names.map((n) => Object.getOwnPropertyDescriptor(globalThis, n));
+  let changed;
+  const put = (n, value) => Object.defineProperty(globalThis, n, { value, configurable: true, writable: true });
+  put("document", { querySelector: () => main, activeElement: null });
+  put("ResizeObserver", class { observe() {} disconnect() {} });
+  put("MutationObserver", class { constructor(f) { changed = f; } observe() {} disconnect() {} });
+  put("requestAnimationFrame", (f) => { f(); return 1; });
+  for (const n of ["cancelAnimationFrame", "addEventListener", "removeEventListener"]) put(n, () => {});
+  const tab = useLab.getState().tab;
+  try {
+    useLab.setState({ tab: "tokens" });
+    const stop = followSection("bpe", () => {});
+    assert.deepEqual(log, ["outer"]);
+    changed();
+    changed();
+    assert.deepEqual(log, ["outer", "inner", "focus"]);
+    stop();
+  } finally {
+    useLab.setState({ tab });
+    names.forEach((n, i) => (was[i] ? Object.defineProperty(globalThis, n, was[i]) : delete globalThis[n]));
+  }
+});
+
 test("the reader's own words are found and replaced without touching the rest of the chat", () => {
   const chat = { mode: "chat", raw: "old raw", messages: [{ role: "user", content: "first" }, { role: "assistant", content: "yes" }, { role: "user", content: "last" }, { role: "assistant", content: "ok" }] };
   assert.equal(ownText(chat), "last");
@@ -60,17 +100,6 @@ test("the reader's own words are found and replaced without touching the rest of
   assert.equal(ownText(raw), "old raw");
   assert.deepEqual(withOwnText(raw, "x"), { ...raw, raw: "x" });
   assert.equal(ownText(undefined), "");
-});
-
-test("the picture holds only the tokens of the reader's latest words", () => {
-  const template = { start: "<s>", after_role: "\n", end: "<e>" };
-  const toks = (...texts) => texts.map((text, i) => ({ i, uid: i, text, src: text.startsWith("GEN") ? "gen" : "prompt" }));
-  const tokens = toks("<s>", "user", "\n", "a", "<e>", "\n", "<s>", "user", "\n", "The", " sea", "<e>", "\n", "<s>", "assistant", "\n", "GEN1", "<e>");
-  const texts = (list) => list.map((t) => t.text);
-  assert.deepEqual(texts(ownTokens(tokens, { mode: "chat", messages: [] }, template)), ["The", " sea"]);
-  assert.deepEqual(texts(ownTokens(toks("x", "y", "GEN"), { mode: "raw", raw: "xy" }, template)), ["x", "y"]);
-  // With a template that cannot be told apart, everything that was written is shown.
-  assert.deepEqual(texts(ownTokens(toks("x", "y", "GEN"), { mode: "chat", messages: [] }, null)), ["x", "y"]);
 });
 
 test("everyday questions lead to the topic that answers them, in command search and in Learn", () => {
@@ -85,6 +114,11 @@ test("everyday questions lead to the topic that answers them, in command search 
   }
   assert.deepEqual(missed, []);
   assert.equal(searchItems(items, "Why does it make things up?")[0].id, "topic:llm");
+  assert.equal(searchItems(items, "Does it learn from what I type?")[0].id, "topic:learns-from-you");
+  const answer = CONCEPTS.find((c) => c.id === "learns-from-you");
+  assert.match(answer.body, /^No\. .*weights\) stay the same.*only sees the text.*Training is where the weights change/);
+  assert.equal(answer.tab, "training");
+  for (const q of ["How do I hide tokens?", "hide tokens", "how can I move a token"]) assert.equal(searchItems(items, q)[0].id, "section:token-edits", q);
 });
 
 test("a search without a match offers Learn and the closest topics", () => {

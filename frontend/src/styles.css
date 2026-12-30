@@ -211,8 +211,12 @@ a { color: var(--accent); }
 .cut-tokens { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .cut-tokens li { display: grid; justify-items: center; min-width: 34px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 7px; font-family: var(--mono); font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cut-tokens li small { font-size: 12px; color: var(--text); }
-.cut-tokens li.cut-more { background: none; border-style: dashed; align-content: center; font-family: inherit; font-size: 13px; }
-.cut .link-btn, .cut-more .link-btn { min-height: 24px; }
+/* Three rows of chips that are one line high each, so no row is cut in half. */
+.cut-tokens.first-rows { max-height: 164px; overflow: hidden; }
+.cut-tokens.first-rows li { height: 50.5px; align-content: center; }
+.cut-tokens.first-rows li span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.cut .link-btn { min-height: 24px; }
+.cut-all { justify-self: start; }
 .cut-own { display: grid; gap: 8px; flex: 1; min-width: 0; }
 
 /* Inside the frame nothing is smaller than 12 px, and everything that can be pressed is at least 24 px. */
@@ -460,6 +464,8 @@ table.t tr.click:hover td { background: var(--surface-2); }
   position: relative; min-width: 8px;
 }
 .tk:hover { border-color: var(--border-strong); }
+button.tk { font: inherit; color: inherit; background: none; min-width: 24px; min-height: 24px; }
+.app button.tk:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 1; }
 .tk.sel { outline: 2px solid var(--accent); outline-offset: 0; }
 .tk.special { color: var(--text-3); font-size: 11px; }
 .tk.gen { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
