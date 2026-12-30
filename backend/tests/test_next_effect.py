@@ -84,6 +84,19 @@ def test_norms_off_overflows_and_is_still_answered(client):
     assert effect(client, "knobs")["changed"] is False
 
 
+@pytest.mark.parametrize("method,path,body", [
+    ("get", "/api/peek", None), ("get", "/api/flow", None), ("get", "/api/lens", None), ("get", "/api/pca", None),
+    ("get", "/api/dla?pos=4", None), ("post", "/api/compare", {"n": 2}), ("post", "/api/sampling/inspect", {}),
+])
+def test_numbers_that_overflowed_are_explained_and_not_a_server_error(client, method, path, body):
+    client.post("/api/knobs", json={"layer_norms": False})
+    r = client.request(method, path, json=body)
+    assert r.status_code == 422, r.text
+    assert "grew too large" in r.json()["detail"]
+    client.post("/api/knobs/reset")
+    assert client.request(method, path, json=body).status_code == 200
+
+
 def test_bad_requests_are_refused(client):
     assert client.get("/api/next/effect", params={"of": "sampler"}).status_code == 400
     client.post("/api/context", json={"op": "clear"})

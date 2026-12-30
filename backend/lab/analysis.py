@@ -1214,6 +1214,8 @@ class Analysis:
         X = torch.cat([tr.embed[None], tr.resid_post], 0)  # [L+1, T, d]
         Lp1, T, d = X.shape
         flat = X.reshape(-1, d)
+        if not torch.isfinite(flat).all():
+            raise ValueError("Out of range float values in the notes")  # server.py says this in plain words
         if normalize:
             flat = flat / flat.norm(dim=-1, keepdim=True).clamp_min(1e-6)
         mask = torch.ones(Lp1, T, dtype=torch.bool)

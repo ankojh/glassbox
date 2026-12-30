@@ -223,7 +223,7 @@ const LESSON_LIST: Lesson[] = [
     steps: [
       { text: "Clean model, greedy sampling, and the prompt “The capital of France is”.", action: { label: "Set it up", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("The capital of France is"); } }, check: (c) => c.s.compose.mode === "raw" && c.s.text.startsWith("The capital of France is") },
       { text: "Select the last token, “ is”: the position whose prediction we care about.", action: { label: "Select it", run: async () => { const s = L().state!; L().select({ selPos: s.tokens.length - 1 }); } }, check: (c) => c.selPos === c.s.tokens.length - 1 },
-      { text: (c) => <>In the <b>Logit lens</b>, read the highlighted column top to bottom. {isLessonModel(c.m) ? "Early layers echo punctuation, the middle guesses “ the”, and “ Paris” only wins at the very last layer." : "Watch where the best guess changes and which layer settles it."}</>, tab: "residual", section: "residual-grid" },
+      { text: (c) => <>In the <b>Logit lens</b>, read the highlighted column top to bottom. {isLessonModel(c.m) ? "Most layers guess a full stop or a space, the late ones (from about layer 22) guess “ the”, and “ Paris” only wins at the very last layer." : "Watch where the best guess changes and which layer settles it."}</>, tab: "residual", section: "residual-grid" },
       { text: <>Switch the lens to <b>chance of final answer</b> to watch the probability of “ Paris” creep up, then jump at the end.</>, tab: "residual", section: "residual-grid" },
       { text: <>In <b>Who pushed for this prediction?</b>, find the MLP layer that adds the most to the logit. Late MLPs usually do the heavy lifting.</>, tab: "residual", section: "residual-dla" },
       { text: "Step once to confirm what the model writes.", action: { label: "Step", run: () => generate(1, false) }, check: (c) => genTokens(c.s).some((t) => t.text.trim() === "Paris") },
@@ -286,7 +286,7 @@ const LESSON_LIST: Lesson[] = [
         action: { label: "Train (≈10 s)", run: async () => { remember({ train: await teach(FIRST_LESSON) }); } },
         check: (c) => !!c.data.train && c.s.modified_weights.length > 0,
       },
-      { text: "Ask again. It now answers with the fact you taught it. Then ask “Q: Who is Ziggy?” in raw mode: it generalises a little.", action: { label: "Ask again", run: async () => { await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); } }, check: (c) => c.s.text.includes("Ziggy") || c.s.text.includes("axolotl") },
+      { text: "Ask again. It now answers with the fact you taught it. Then ask “Q: Who is Ziggy? A:” in raw mode: it generalises a little. Keep the “A:”, which tells it to answer.", action: { label: "Ask again", run: async () => { await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(20); } }, check: (c) => c.s.text.includes("Ziggy") || c.s.text.includes("axolotl") },
       { text: <>In <b>Did it forget anything?</b>, measure the loss on unrelated text. Press <b>Undo</b> at the top of the page, or <b>Reset all weight changes</b>, measure again, and compare. Then leave the weights reset.</>, tab: "training", section: "forgetting" },
     ],
     takeaway: "Weights are just numbers. Coarse rounding destroys them quickly, while a few gradient steps rewrite them precisely. That second process, at enormous scale, is all of training.",
