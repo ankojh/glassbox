@@ -30,7 +30,7 @@ function Bar({ p, kind, label }: { p: number | null; kind: "was" | "now"; label:
 /** `same` says why there is nothing to compare yet. */
 export function BeforeAfter({ of, hasText, count = 4, same }: { of: Effect["of"]; hasText: boolean; count?: number; same?: string }) {
   const { data, loading, error, reload } = useApi<Effect>(hasText ? "/next/effect" : null, { of });
-  if (!hasText) return <p className="faint">Write a prompt in the Prompt panel and press Apply prompt to see the chances.</p>;
+  if (!hasText) return <p className="faint">Write a prompt in “Your text” and press Apply prompt to see the chances.</p>;
   if (error && !data) {
     return (
       <div className="row">

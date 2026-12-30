@@ -258,7 +258,7 @@ function CrossArchCard() {
   const R = 130, C = 350;
   return (
     <Card title="Encoder / cross-attention architecture" hint={`derived from Python architecture · ${c.arch_mode}`}>
-      <svg viewBox="0 0 720 470" width="100%" role="img" aria-label="encoder and cross-attention architecture diagram" style={{ maxHeight: 470 }}>
+      <div className="scroll-x"><svg viewBox={`0 0 720 ${enc ? 400 : 436}`} role="img" aria-label="encoder and cross-attention architecture diagram" style={{ width: "100%", minWidth: 720, maxWidth: 760, display: "block" }}>
         <defs>
           <marker id="cross-ah" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="var(--text-3)" /></marker>
         </defs>
@@ -268,7 +268,7 @@ function CrossArchCard() {
           <g key={b.title}>
             <rect x={20} y={b.y - 22} width={310} height={46} rx={7} fill="var(--surface)" stroke="var(--accent)" />
             <text x={175} y={b.y - 2} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--text)">{b.title}</text>
-            <text x={175} y={b.y + 14} textAnchor="middle" fontSize={10.5} fill="var(--text-2)">{b.sub}</text>
+            <text x={175} y={b.y + 14} textAnchor="middle" fontSize={12} fill="var(--text-2)">{b.sub}</text>
           </g>
         ))}
         <line x1={175} y1={76} x2={175} y2={108} stroke="var(--text-3)" strokeWidth={1.5} markerEnd="url(#cross-ah)" />
@@ -278,13 +278,13 @@ function CrossArchCard() {
             <g>
               <rect x={390} y={196} width={310} height={46} rx={7} fill="var(--accent-soft)" stroke="var(--accent)" />
               <text x={545} y={216} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--text)">Masked-token output head</text>
-              <text x={545} y={232} textAnchor="middle" fontSize={10.5} fill="var(--text-2)">{c.source_output_head} · source token space {c.source_vocab_size}</text>
+              <text x={545} y={232} textAnchor="middle" fontSize={12} fill="var(--text-2)">{c.source_output_head} · source token space {c.source_vocab_size}</text>
             </g>
             <line x1={336} y1={218} x2={384} y2={218} stroke="var(--accent)" strokeWidth={1.8} markerEnd="url(#cross-ah)" />
-            <g opacity={0.55}>
-              <rect x={390} y={284} width={310} height={46} rx={7} fill="var(--surface-2)" stroke="var(--border-strong)" strokeDasharray="5 4" />
-              <text x={545} y={304} textAnchor="middle" fontSize={12.5} fontWeight={600} fill="var(--text-2)">No target decoder / cross-attention</text>
-              <text x={545} y={320} textAnchor="middle" fontSize={10.5} fill="var(--text-3)">causal generation & teacher forcing disabled</text>
+            <g>
+              <rect x={390} y={134} width={310} height={46} rx={7} fill="var(--surface-2)" stroke="var(--border-strong)" strokeDasharray="5 4" />
+              <text x={545} y={154} textAnchor="middle" fontSize={12.5} fontWeight={600} fill="var(--text-2)">No target decoder / cross-attention</text>
+              <text x={545} y={170} textAnchor="middle" fontSize={12} fill="var(--text-3)">causal generation & teacher forcing disabled</text>
             </g>
           </>
         ) : (
@@ -292,35 +292,37 @@ function CrossArchCard() {
             <g>
               <rect x={390} y={36} width={310} height={46} rx={7} fill="var(--surface)" stroke="var(--border-strong)" />
               <text x={545} y={56} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--text)">Target text → shifted target inputs</text>
-              <text x={545} y={72} textAnchor="middle" fontSize={10.5} fill="var(--text-2)">separate target token space {c.target_vocab_size} · positions reset at 0</text>
+              <text x={545} y={72} textAnchor="middle" fontSize={12} fill="var(--text-2)">separate target token space {c.target_vocab_size} · positions reset at 0</text>
             </g>
             <g>
               <rect x={390} y={116} width={310} height={58} rx={7} fill="var(--surface)" stroke="var(--border-strong)" />
               <text x={545} y={138} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--text)">Causal target decoder × {c.dec_layers}</text>
-              <text x={545} y={154} textAnchor="middle" fontSize={10.5} fill="var(--text-2)">self-attention causal · rectangular cross Q←decoder K/V←source</text>
-              <text x={545} y={168} textAnchor="middle" fontSize={10} fill="var(--text-3)">separate self-attn, cross-attn and MLP residual branches</text>
+              <text x={545} y={154} textAnchor="middle" fontSize={12} fill="var(--text-2)">causal self-attention · Q←decoder, K/V←source</text>
+              <text x={545} y={168} textAnchor="middle" fontSize={12} fill="var(--text-3)">separate self-attn, cross-attn and MLP residual branches</text>
             </g>
             <g>
               <rect x={390} y={214} width={310} height={44} rx={7} fill="var(--accent-soft)" stroke="var(--accent)" />
               <text x={545} y={232} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--text)">Target output head → shifted labels</text>
-              <text x={545} y={247} textAnchor="middle" fontSize={10.5} fill="var(--text-2)">{c.target_output_head} · target space {c.target_vocab_size}</text>
+              <text x={545} y={247} textAnchor="middle" fontSize={12} fill="var(--text-2)">{c.target_output_head} · target space {c.target_vocab_size}</text>
             </g>
             <line x1={545} y1={82} x2={545} y2={112} stroke="var(--text-3)" strokeWidth={1.5} markerEnd="url(#cross-ah)" />
             <line x1={545} y1={174} x2={545} y2={210} stroke="var(--text-3)" strokeWidth={1.5} markerEnd="url(#cross-ah)" />
             <line x1={336} y1={210} x2={386} y2={145} stroke="var(--accent)" strokeWidth={1.8} markerEnd="url(#cross-ah)" />
-            <text x={362} y={178} fontSize={10} fill="var(--accent)" transform="rotate(-34 362 178)">source memory K/V → cross</text>
+            <text x={340} y={282} fontSize={12} fill="var(--accent)">Blue arrow: the decoder reads the source memory (keys and values).</text>
           </>
         )}
         <g>
-          <rect x={20} y={310} width={680} height={128} rx={8} fill="var(--surface-2)" stroke="var(--border)" />
+          <rect x={20} y={310} width={680} height={enc ? 78 : 114} rx={8} fill="var(--surface-2)" stroke="var(--border)" />
           <text x={34} y={332} fontSize={12.5} fontWeight={600} fill="var(--text)">Separate masks · positions · token spaces · caches</text>
-          <text x={34} y={352} fontSize={11} fill="var(--text-2)">Source encoder: bidirectional attention, source pad + hidden-span masks, source position axis, source embedding/head.</text>
-          {!enc && <text x={34} y={370} fontSize={11} fill="var(--text-2)">Target decoder: causal self-attention, target pad masks, target position axis, target embedding/head, shifted targets.</text>}
-          {!enc && <text x={34} y={388} fontSize={11} fill="var(--text-2)">Cross-attention: Q [Tt] from decoder hidden state × K/V [Ts] from encoder memory — rectangular [Tt, Ts] pattern.</text>}
-          <text x={34} y={406} fontSize={11} fill="var(--text-2)">Caches: source encoder memory · cross source K/V · causal target self-KV. Source edits invalidate source/cross dependencies; target prefix edits invalidate target.</text>
-          <text x={34} y={426} fontSize={10.5} fill="var(--text-3)">Model is {info?.model?.untrained ? "untrained (random weights): real math, not useful language" : "a local checkpoint"}. All attention/loss values computed in Python.</text>
+          <text x={34} y={352} fontSize={12} fill="var(--text-2)">Source encoder: bidirectional attention, source pad + hidden-span masks, source position axis, source embedding/head.</text>
+          {!enc && <text x={34} y={370} fontSize={12} fill="var(--text-2)">Target decoder: causal self-attention, target pad masks, target position axis, target embedding/head, shifted targets.</text>}
+          {!enc && <text x={34} y={388} fontSize={12} fill="var(--text-2)">Cross-attention: Q [Tt] from decoder hidden state × K/V [Ts] from encoder memory — rectangular [Tt, Ts] pattern.</text>}
+          <text x={34} y={enc ? 374 : 410} fontSize={12} fill="var(--text-3)">Model is {info?.model?.untrained ? "untrained (random weights): real math, not useful language" : "a local checkpoint"}. All attention/loss values computed in Python.</text>
         </g>
-      </svg>
+      </svg></div>
+      <p className="muted small">{enc
+        ? "Cache: the encoder's memory of the source text. Editing the source makes it out of date."
+        : "Caches: the encoder's memory of the source, the keys and values cross-attention reads from it, and the decoder's own keys and values. Editing the source makes the first two out of date. Editing the start of the target makes the decoder's own out of date."}</p>
     </Card>
   );
 }
@@ -335,7 +337,7 @@ function StateArchCard() {
   const mem = c.memory_comparison;
   return (
     <Card title="Selective state-space / hybrid architecture" hint={`derived from Python architecture · ${c.arch_mode}`}>
-      <svg viewBox="0 0 720 470" width="100%" role="img" aria-label="selective state-space architecture diagram" style={{ maxHeight: 470 }}>
+      <div className="scroll-x"><svg viewBox="0 0 720 396" role="img" aria-label="selective state-space architecture diagram" style={{ width: "100%", minWidth: 720, maxWidth: 760, display: "block" }}>
         <defs>
           <marker id="state-ah" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="var(--text-3)" /></marker>
         </defs>
@@ -345,7 +347,7 @@ function StateArchCard() {
           <g key={b.title}>
             <rect x={20} y={b.y - 22} width={330} height={46} rx={7} fill="var(--surface)" stroke="var(--accent)" />
             <text x={185} y={b.y - 2} textAnchor="middle" fontSize={12.5} fontWeight={600} fill="var(--text)">{b.title}</text>
-            <text x={185} y={b.y + 14} textAnchor="middle" fontSize={10.5} fill="var(--text-2)">{b.sub}</text>
+            <text x={185} y={b.y + 14} textAnchor="middle" fontSize={12} fill="var(--text-2)">{b.sub}</text>
           </g>
         ))}
         <line x1={185} y1={76} x2={185} y2={108} stroke="var(--text-3)" strokeWidth={1.5} markerEnd="url(#state-ah)" />
@@ -355,37 +357,38 @@ function StateArchCard() {
             <g>
               <rect x={390} y={116} width={310} height={58} rx={7} fill="var(--surface)" stroke="var(--border-strong)" />
               <text x={545} y={138} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--text)">Attention layers × {c.attention_layer_count} {JSON.stringify(attnLayers)}</text>
-              <text x={545} y={154} textAnchor="middle" fontSize={10.5} fill="var(--text-2)">causal self-attention + gated MLP (hybrid stack)</text>
-              <text x={545} y={168} textAnchor="middle" fontSize={10} fill="var(--text-3)">attention KV grows with tokens; separate from SSM recurrent memory</text>
+              <text x={545} y={154} textAnchor="middle" fontSize={12} fill="var(--text-2)">causal self-attention + gated MLP (hybrid stack)</text>
+              <text x={545} y={168} textAnchor="middle" fontSize={12} fill="var(--text-3)">its KV cache grows; SSM memory does not</text>
             </g>
             <line x1={356} y1={132} x2={384} y2={132} stroke="var(--accent)" strokeWidth={1.8} markerEnd="url(#state-ah)" />
-            <text x={545} y={202} textAnchor="middle" fontSize={10.5} fill="var(--text-2)">attention KV: {Number(mem?.kv?.bytes_per_token_fp32 || 0).toLocaleString()} B/token · cross-attention unavailable</text>
+            <text x={545} y={202} textAnchor="middle" fontSize={12} fill="var(--text-2)">attention KV: {Number(mem?.kv?.bytes_per_token_fp32 || 0).toLocaleString()} B/token · cross-attention unavailable</text>
           </>
         ) : (
-          <g opacity={0.65}>
+          <g>
             <rect x={390} y={116} width={310} height={58} rx={7} fill="var(--surface-2)" stroke="var(--border-strong)" strokeDasharray="5 4" />
             <text x={545} y={138} textAnchor="middle" fontSize={12.5} fontWeight={600} fill="var(--text-2)">No attention layers / no KV cache</text>
-            <text x={545} y={154} textAnchor="middle" fontSize={10.5} fill="var(--text-3)">attention patterns, head ablation, cross-attention unavailable</text>
-            <text x={545} y={168} textAnchor="middle" fontSize={10} fill="var(--text-3)">recurrent state + conv buffer are the only token memory</text>
+            <text x={545} y={154} textAnchor="middle" fontSize={12} fill="var(--text-3)">so no attention patterns or head ablation</text>
+            <text x={545} y={168} textAnchor="middle" fontSize={12} fill="var(--text-3)">recurrent state + conv buffer are the only token memory</text>
           </g>
         )}
-        <line x1={355} y1={220} x2={545} y2={210} stroke="var(--text-3)" strokeWidth={1.2} strokeDasharray="4 3" />
+        {c.attention_layer_count > 0 && <line x1={355} y1={220} x2={545} y2={210} stroke="var(--text-3)" strokeWidth={1.2} strokeDasharray="4 3" />}
         <g>
           <rect x={390} y={36} width={310} height={46} rx={7} fill="var(--accent-soft)" stroke="var(--accent)" />
           <text x={545} y={56} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--text)">Final RMSNorm → output head</text>
-          <text x={545} y={72} textAnchor="middle" fontSize={10.5} fill="var(--text-2)">tied embedding.T or separate lm_head · logits [B,T,V]</text>
+          <text x={545} y={72} textAnchor="middle" fontSize={12} fill="var(--text-2)">tied embedding.T or separate lm_head · logits [B,T,V]</text>
         </g>
         <line x1={185} y1={242} x2={185} y2={292} stroke="var(--text-3)" strokeWidth={1.5} markerEnd="url(#state-ah)" />
         <g>
-          <rect x={20} y={296} width={680} height={148} rx={8} fill="var(--surface-2)" stroke="var(--border)" />
+          <rect x={20} y={296} width={680} height={92} rx={8} fill="var(--surface-2)" stroke="var(--border)" />
           <text x={34} y={318} fontSize={12.5} fontWeight={600} fill="var(--text)">Exact recurrence per SSM layer (Python/PyTorch)</text>
-          <text x={34} y={338} fontSize={10.5} fill="var(--text-2)">{`x=RMSNorm(h); [u,z]=x·W_in^T; c=causal_conv(u) with K-1 buffer; Δ=scale·clamp(softplus(c·W_Δ^T+b_Δ), ${c.dt_min}, ${c.dt_max})`}</text>
-          <text x={34} y={356} fontSize={10.5} fill="var(--text-2)">{"B=c·W_B^T; C=c·W_C^T; A=-softplus(A_log)<0; Ā=exp(Δ·A); B̄=Δ·B; s_t=Ā⊙s_{t-1}+B̄⊙c"}</text>
-          <text x={34} y={374} fontSize={10.5} fill="var(--text-2)">{"y=Σ C⊙s_t + D⊙c (skip); out=(y⊙silu(z))·W_out^T; h←h+out"}</text>
-          <text x={34} y={396} fontSize={11} fill="var(--text-2)">Memory: recurrent {Number(mem?.recurrent?.bytes_total_fp32 || 0).toLocaleString()} B fixed (state {JSON.stringify(mem?.recurrent?.state_shape_per_layer)} + conv buffer {JSON.stringify(mem?.recurrent?.conv_buffer_shape_per_layer)} per SSM layer) vs attention KV {Number(mem?.kv?.bytes_per_token_fp32 || 0).toLocaleString()} B/token (grows with T).</text>
-          <text x={34} y={418} fontSize={10.5} fill="var(--text-3)">Unavailable attention tools: {JSON.stringify(c.unavailable_attention_tools)}. Model is {info?.model?.untrained ? "untrained (random weights): real math, not useful language" : "a local checkpoint"}.</text>
+          <text x={34} y={338} fontSize={12} fill="var(--text-2)">{`x=RMSNorm(h); [u,z]=x·W_in^T; c=causal_conv(u) with K-1 buffer; Δ=scale·clamp(softplus(c·W_Δ^T+b_Δ), ${c.dt_min}, ${c.dt_max})`}</text>
+          <text x={34} y={356} fontSize={12} fill="var(--text-2)">{"B=c·W_B^T; C=c·W_C^T; A=-softplus(A_log)<0; Ā=exp(Δ·A); B̄=Δ·B; s_t=Ā⊙s_{t-1}+B̄⊙c"}</text>
+          <text x={34} y={374} fontSize={12} fill="var(--text-2)">{"y=Σ C⊙s_t + D⊙c (skip); out=(y⊙silu(z))·W_out^T; h←h+out"}</text>
         </g>
-      </svg>
+      </svg></div>
+      <p className="muted small">Memory: the state-space part takes {Number(mem?.recurrent?.bytes_total_fp32 || 0).toLocaleString()} bytes however long the text is (state {JSON.stringify(mem?.recurrent?.state_shape_per_layer)} and conv buffer {JSON.stringify(mem?.recurrent?.conv_buffer_shape_per_layer)} in each SSM layer).{" "}
+        {c.attention_layer_count > 0 && `The KV cache of its attention layers takes ${Number(mem?.kv?.bytes_per_token_fp32 || 0).toLocaleString()} bytes more for every token. `}
+        Attention tools this model can't use: {(c.unavailable_attention_tools ?? []).join(", ").replace(/_/g, " ") || "none"}. {info?.model?.untrained ? "It is untrained: the math is real, but what it writes is not language." : "It was loaded from a local checkpoint."}</p>
     </Card>
   );
 }
@@ -631,7 +634,7 @@ export function Overview() {
           </ol>
         ) : (
           <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-            <li>Press <b>Step</b> in the Prompt panel a few times, then open <b>Sampling</b> to see how each token was chosen.</li>
+            <li>Press <b>Step</b> under “Your text” a few times, then open <b>Sampling</b> to see how each token was chosen.</li>
             <li>Click a token, open <b>Residual → logit lens</b>, and watch the prediction form layer by layer.</li>
             <li>Open <b>Attention</b>, find a head that looks at the previous token, and ablate it.</li>
             <li>Build a steering vector in <b>Residual</b> and generate again.</li>

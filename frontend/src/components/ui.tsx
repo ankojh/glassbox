@@ -227,7 +227,7 @@ export function Empty({ children }: { children: React.ReactNode }) {
 }
 /** Shown in place of anything that needs tokens to look at. */
 export function NoPrompt() {
-  return <Empty>There is no text to look at yet. Write a prompt in the Prompt panel and press <b>Apply prompt</b>.</Empty>;
+  return <Empty>There is no text to look at yet. Write a prompt in “Your text” and press <b>Apply prompt</b>.</Empty>;
 }
 
 export type SkeletonKind = "bars" | "heatmap" | "three" | "line" | "inline";

@@ -137,7 +137,7 @@ function Level({ W }: Props) {
       <ul>{drawn.map(i => <SizePair key={i} W={W} i={i} before={before[i]} after={after[i]} scale={scale} mode={mode}
         note={i === W.pos ? "asking" : "compared"} />)}</ul>
     </section>
-    <Line>{spread(before) && spread(after) ? <>The largest list was <b>{spread(before)}</b> the size of the smallest. After levelling, it is <b>{spread(after)}</b>.</>
+    <Line>{spread(before) && spread(after) ? <>Size counts all of a list’s numbers together. The largest list was <b>{spread(before)}</b> the size of the smallest. After levelling, it is <b>{spread(after)}</b>.</>
       : <>Levelling takes this list from size <b>{size(before[W.pos])}</b> to <b>{size(after[W.pos])}</b>.</>}</Line>
     {other !== null && <WordPicker W={W} label="Compare with" selected={other} skip={W.pos} />}
     <Switch label="Level the notes" value={mode} onChange={set} options={[
@@ -325,6 +325,7 @@ function Position({ W }: Props) {
     <Line>{W.sel === W.pos ? <>Each place turns this hand {degrees(each)} further, so its turn says where a token stands. This is <b>RoPE</b>.</>
       : <>Each place turns this hand {degrees(each)} further. After {fmt(diff)} {diff === 1 ? "place" : "places"} {turned > 360 ? "it has gone round more than once, and the two hands end up"
         : turned > 180 ? `that makes ${degrees(turned)}, so the shorter way round the two hands are` : "the two hands are"} <b>{degrees(angle)} apart</b>. This is <b>RoPE</b>.</>}</Line>
+    <p className="w-note">What is a hand? The numbers in a question or label are taken two at a time, and each pair is drawn as one clock hand.</p>
     {!shift && keys[W.pos].position === W.pos && keys[W.sel].position === W.sel && <p className="w-note">Places are counted from 0, so token 1 stands at place 0.</p>}
     <WordPicker W={W} label="Compare turns with" />
     <Slider label="Which hand, fast to slow" value={pair} max={speeds.length - 1} onChange={(v) => setHandState({ key: scope, v })} format={i => `${i + 1} of ${speeds.length}`} />
@@ -411,7 +412,7 @@ function Reach({ W }: Props) {
   const reachVal = more?.reach.keys[W.sel]?.[0] ?? 0;
   return <>
     {more ? <Heights W={W} size={qSize} reach={(i) => more.reach.keys[i]?.[0] ?? 0} /> : waiting}
-    {more && match && <Line>Seen from the question’s direction, the label on {W.name(W.sel)} is <b>{fmt(reachVal)}</b> high. Times the question’s length, {fmt(qSize, 1)}, that is the same sum: <b>{fmt(match.dot, 1)}</b>.</Line>}
+    {more && match && <Line>Picture both lists as arrows. Seen from the question’s direction, the label on {W.name(W.sel)} is <b>{fmt(reachVal)}</b> high. Times the question’s length, {fmt(qSize, 1)}, that is the same sum: <b>{fmt(match.dot, 1)}</b>.</Line>}
     <WordPicker W={W} label="Measure the label on" />
     {more && match && <Extra title="See it in 3D"><ReachPicture W={W} /></Extra>}
   </>;
@@ -653,7 +654,7 @@ function Shares({ W }: Props) {
         : used.sumsToOne ? <p className="w-note">The edit left a used share below 0%, so the used shares are not parts of one whole.</p>
         : <p className="w-note">Used shares add up to <b>{pct(used.totalSum)}</b> after the edit, so they are not parts of one whole.</p>)}
     </section>
-    {!allBlocked && <Line>{allowedCount > 1 ? edited ? "By score, a higher score takes a larger part of 100%." : "A higher score takes a larger part of 100%."
+    {!allBlocked && <Line>{allowedCount > 1 ? edited ? "By score, a higher score takes a larger part of 100%." : "A higher score takes a larger part of 100%. Each extra point makes a part about 2.7 times as large."
       : "Only one token is available, so it gets all 100%."} {W.best.allowed && <>This head looks most at <b>{W.best.i === W.pos ? "the token itself" : W.bestName}</b>.</>}</Line>}
     {keys.length > 1 && <WordPicker W={W} />}
     <Extra title="See it in 3D"><Shares3D W={W} /></Extra>

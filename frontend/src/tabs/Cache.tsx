@@ -51,7 +51,7 @@ function CachePicture({ tokens, savedCount, newCount, warning }: {
         <span className="num">{savedCount} saved · {newCount} new</span>
       </div>
       {T === 0 ? (
-        <p className="faint">No tokens yet. Write a prompt in the Prompt panel and press Apply prompt.</p>
+        <p className="faint">No tokens yet. Write a prompt in “Your text” and press Apply prompt.</p>
       ) : (
         <ul className="cache-toks" aria-label={`${savedCount} saved tokens and ${newCount} new tokens`}>
           {earlier.length > 0 && (

@@ -1990,6 +1990,17 @@ async def workspace_error_handler(request: Request, exc: WSMOD.WorkspaceError):
     return JSONResponse(status_code=exc.status, content=_workspace_error_body(exc), headers=_workspace_error_headers(exc))
 
 
+@app.exception_handler(ValueError)
+async def not_numbers_handler(request: Request, exc: ValueError):
+    """Some edits, such as every norm switched off, make the scores too large to be numbers, and JSON can't carry those.
+    Say so in plain words. Any other ValueError stays the server error it was."""
+    if not str(exc).startswith("Out of range float values"):
+        raise exc
+    return JSONResponse(status_code=422, content={
+        "detail": "With these changes some of the model's numbers grew too large to work out, so there is nothing to show here. "
+                  "Undo the last change to go on."})
+
+
 @app.exception_handler(REGMOD.RegistryError)
 async def registry_error_handler(request: Request, exc: REGMOD.RegistryError):
     return JSONResponse(status_code=exc.status, content=_registry_error_body(exc), headers={

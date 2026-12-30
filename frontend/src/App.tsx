@@ -420,7 +420,7 @@ export default function App() {
       )}
       <div className="work-area">
         <div className={`body${isCollapsed ? " collapsed" : ""}`}>
-          <aside ref={sideRef} className="side" aria-label={isCollapsed ? "Prompt panel (closed)" : "Prompt panel"}>
+          <aside ref={sideRef} className="side" aria-label={isCollapsed ? "Your text (closed)" : "Your text"}>
             {modelUnloaded ? (
               <div className="side-body" style={{ padding: 12 }}>
                 <p className="muted small">
@@ -435,10 +435,10 @@ export default function App() {
                     type="button"
                     className="context-bar"
                     data-panel-toggle
-                    aria-label={`${isCollapsed ? "Open the Prompt panel" : "Close the Prompt panel"}. ${tokenCount} tokens${prompt ? `. Prompt: ${prompt}` : ""}`}
+                    aria-label={`${isCollapsed ? "Open Your text" : "Close Your text"}. ${tokenCount} tokens${prompt ? `. Prompt: ${prompt}` : ""}`}
                     onClick={() => foldPanel(!isCollapsed)}
                   >
-                    <span className="context-bar-name">Prompt</span>
+                    <span className="context-bar-name">Your text</span>
                     <span className="rail-count">{tokenCount} tokens</span>
                     <span className="context-bar-prompt">{prompt}</span>
                     <span className={`nav-caret${isCollapsed ? "" : " up"}`} aria-hidden="true">▾</span>
@@ -450,14 +450,14 @@ export default function App() {
                       type="button"
                       className="btn sm ghost"
                       data-panel-toggle
-                      aria-label="Open the Prompt panel"
-                      title="Open the Prompt panel"
+                      aria-label="Open Your text"
+                      title="Open Your text"
                       onClick={() => foldPanel(false)}
                     >
                       »
                     </button>
                     <span className="rail-count">{tokenCount}</span>
-                    <span className="rail-vert">Prompt · tokens</span>
+                    <span className="rail-vert">Your text · tokens</span>
                   </div>
                 )}
                 {panelOpened.current && (
@@ -471,7 +471,7 @@ export default function App() {
           {!isCollapsed && !narrow && (
             <Resizer
               orientation={layout.dock === "bottom" ? "horizontal" : "vertical"}
-              label={`Resize the Prompt panel (${layout.dock} dock)`}
+              label={`Resize the “Your text” panel (${layout.dock} dock)`}
               value={layout.sideWidth}
               min={layout.dock === "bottom" ? 160 : 240}
               max={layout.dock === "bottom" ? 480 : 620}

@@ -735,7 +735,7 @@ test("shares fold, picture and what cover score-to-share wording, blocked vs 0%,
   assert.match(visible, /1 tick = 1 point/);
   assert.doesNotMatch(visible, /\blower\b|× less|same share/i);
   assert.doesNotMatch(visible, /not the chance of the next token/i);
-  assert.match(visible, /A higher score takes a larger part of 100%\./);
+  assert.match(visible, /A higher score takes a larger part of 100%\. Each extra point makes a part about 2\.7 times as large\./);
   assert.match(visible, /all 4 tokens = 100% of attention/);
   assert.match(visible, /1 other: /);
   assert.match(visible, /Attention share blocked/);

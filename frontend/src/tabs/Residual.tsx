@@ -28,7 +28,7 @@ function GuessLadder() {
   const toks = state!.tokens;
   const pos = Math.min(toks.length - 1, Math.max(0, selPos ?? toks.length - 1));
   const [showAll, setShowAll] = useState(false);
-  const { data, loading } = useApi<any>("/lens", { start: pos, end: pos + 1, k: 1 });
+  const { data, loading, error } = useApi<any>("/lens", { start: pos, end: pos + 1, k: 1 });
   const rows: { layer: string; slot: number; text: string; p: number; isFinal: boolean }[] = useMemo(() => {
     if (!data?.rows) return [];
     const total = data.rows.length;
@@ -63,7 +63,7 @@ function GuessLadder() {
         <span className="num">{rows.length ? `${rows.length - 1} layers · top is final` : ""}</span>
       </div>
       {!rows.length ? (
-        <Loading on={loading} kind="bars" rows={5} />
+        error && !loading ? <ErrorBox error={error} /> : <Loading on={loading} kind="bars" rows={5} />
       ) : (
         <ol className="res-ladder" aria-label={`Best guess after each layer for token ${pos}, top is final layer`}>
           {shown.map((r, i) => (
@@ -138,7 +138,7 @@ function LogitLens() {
   const T = state!.tokens.length;
   const end = Math.min(T, Math.max((selPos ?? T - 1) + 6, 24));
   const start = Math.max(0, end - 24);
-  const { data, loading } = useApi<any>("/lens", { start, end, k: 3 });
+  const { data, loading, error } = useApi<any>("/lens", { start, end, k: 3 });
   return (
     <Card title="Logit lens" info="logit_lens" hint="decode the residual stream after every layer as if it were the last one"
       actions={<Seg value={show} onChange={setShow} label="Show" options={[{ v: "top", l: "best guess" }, { v: "final", l: "chance of final answer" }]} />}>
@@ -178,7 +178,7 @@ function LogitLens() {
             </tbody>
           </table>
         </div>
-      ) : <Loading on={loading} kind="heatmap" />}
+      ) : error && !loading ? <ErrorBox error={error} /> : <Loading on={loading} kind="heatmap" />}
       <Explain title="What the logit lens shows">
         <p>Because every layer adds into the same residual stream and the final step is just "normalise, then compare with every token's embedding", you can apply that final step early. Early layers usually just echo the input token; somewhere in the middle the real prediction appears; late layers refine its confidence.</p>
         <p>It's an approximation: middle layers weren't trained to be read this way, so some information is there but in a form the lens can't decode.</p>
@@ -212,7 +212,7 @@ function DLA() {
   const { norm } = useModelShape();
   const [target, setTarget] = useState<number | null>(null);
   const [alt, setAlt] = useState<number | null>(null);
-  const { data, loading } = useApi<any>("/dla", { pos, target: target ?? undefined, alt: alt ?? undefined });
+  const { data, loading, error } = useApi<any>("/dla", { pos, target: target ?? undefined, alt: alt ?? undefined });
   const heads = decode(data?.heads);
   return (
     <Card title="Who pushed for this prediction?" info="dla" hint={`direct logit attribution after token #${pos}`}>
@@ -248,7 +248,7 @@ function DLA() {
             </div>
           </div>
         </>
-      ) : <Loading on={loading} kind="heatmap" />}
+      ) : error && !loading ? <ErrorBox error={error} /> : <Loading on={loading} kind="heatmap" />}
       <Explain title="Why this decomposition is exact">
         <p>The final residual is the sum of the embedding plus everything each head and MLP added. The last step multiplies by the unembedding, which is linear once the final {norm}'s scale is fixed. So the logit splits exactly into one number per component. These are <i>direct</i> effects only: a head that helps by feeding a later MLP shows up under that MLP.</p>
       </Explain>
@@ -261,7 +261,7 @@ function Trajectory() {
   const state = useLab((s) => s.state);
   const [norm, setNorm] = useState(true);
   const [skip, setSkip] = useState(true);
-  const { data, loading } = useApi<any>("/pca", { normalize: norm, skip_first: skip });
+  const { data, loading, error } = useApi<any>("/pca", { normalize: norm, skip_first: skip });
   const arr = useMemo(() => decode(data?.coords), [data]);
   return (
     <Card title="Token journeys in 3D" info="pca" hint="each token's residual vector after every layer, projected to 3D"
@@ -285,7 +285,7 @@ function Trajectory() {
             height={340}
           />
         </Suspense>
-      ) : <div style={{ padding: 20 }}><Loading on={loading} kind="three" /></div>}
+      ) : <div style={{ padding: 20 }}>{error && !loading ? <ErrorBox error={error} /> : <Loading on={loading} kind="three" />}</div>}
       <p className="faint">Tokens start spread out by identity and often converge as layers mix in context. The first token is excluded by default because its huge vector would dominate the projection.</p>
     </Card>
   );

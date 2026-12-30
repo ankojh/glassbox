@@ -941,7 +941,12 @@ export function useApi<T = any>(path: string | null, params?: Record<string, any
           setError(null);
         }
       })
-      .catch((e) => my === seq.current && setError(String(e.message || e)))
+      .catch((e) => {
+        if (my !== seq.current) return;
+        // 422: the model's numbers grew too large to work out, so the answer from before the change no longer holds.
+        if (e?.status === 422) setData(null);
+        setError(String(e.message || e));
+      })
       .finally(() => my === seq.current && setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, rev, generating, again, ...extraDeps]);

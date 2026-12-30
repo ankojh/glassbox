@@ -408,7 +408,7 @@ function ChancesPicture({ rec, loading, error, retry, temp, setTemp, onCommitTem
         {greedy && <span className="pill warn">greedy mode</span>}
       </div>
       {!hasText ? (
-        <p className="faint">Write a prompt in the Prompt panel and press Apply prompt to see the chances.</p>
+        <p className="faint">Write a prompt in “Your text” and press Apply prompt to see the chances.</p>
       ) : error && !rec ? (
         <div className="row" style={{ gap: 8 }}>
           <span className="error" role="alert">{error}</span>
@@ -435,6 +435,7 @@ function ChancesPicture({ rec, loading, error, retry, temp, setTemp, onCommitTem
         <figcaption className="faint">
           {rest >= 0.0005 && <>All the other tokens share the remaining <strong>{pct(rest)}</strong>. </>}
           Filters, penalties and bans can still change this before a token is drawn.
+          {!greedy && Math.abs(temp - 1) > 0.001 && <> Flow shows the model’s own chances first, before temperature, so they differ.</>}
         </figcaption>
       )}
     </figure>

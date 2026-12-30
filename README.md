@@ -38,26 +38,28 @@ Something went wrong? See [Troubleshooting](docs/technical-reference.md#troubles
 
 ## Your first exercise
 
-This takes about five minutes. You will watch the model pick a token, then switch off a part of it and measure the difference. The numbers here are from the default model and text. Yours may differ slightly.
+This takes about five minutes. You will watch the model pick a token, switch a part of it off, and teach it something new. The numbers here are from the default model and text. Yours may differ slightly.
 
 1. Open Glassbox. It starts in **Flow** with the text “Write one short sentence about the ocean.” The list shows what could come next. “The” has the highest chance, about 83%.
 2. Press the blue button, or the right arrow key, to go through the steps. Each one says why it is needed and what happens. To skip ahead, press chapter 8, **Go round**.
 3. On that step, press **Add the token**. “The” joins the reply, and the model now guesses the token after it: “ocean”.
-4. Open **Explore → Attention**. Layer L10 is already chosen. Under **Intervene on attention**, keep **zero** selected and press **all 9 heads in layer**. This switches off everything that layer looks up. The change is now listed under **Active edits** in the side panel.
-5. Open **Tinker → Experiments**, choose **Compare with and without edits**, and press **Compare**. It runs the same text twice. The chance of “ocean” drops from about 80% to about 54%, and “vast” rises.
-6. Remove the change with **✕** under **Active edits**.
+4. Open **Tinker → Surgery** and press **Switch off word order**. The model is no longer told where each token stands. The chance of “ocean” falls from about 80% to about 2%, shown before and now.
+5. Press **Switch word order back on**. The change is gone.
+6. Open **Tinker → Training** and press **Teach it this sentence**. After about ten seconds you see the model’s answer to one question before and after. **Undo** puts its numbers back.
 
-One layer out of 30 mattered, but the model still got there. From here, go back to Flow for the steps you skipped, or press **Guided tour** for 17 short lessons.
+That is the pattern everywhere: one sentence, one picture and one button, with the detailed tools in closed sections below. From here, go back to Flow for the steps you skipped, or press **Guided tour** for 17 short lessons.
 
 ## Where everything is
 
-There are 17 places to go. **Search** (`Ctrl K`, or `⌘ K` on a Mac) finds any of them, and the tools inside them, by name.
+There are 17 places to go. **Search** (`Ctrl K`, or `⌘ K` on a Mac) finds any of them, and the tools inside them, by name or by an everyday question.
+
+Most pages open the same way: one sentence, one picture and one button. The rest is in closed sections with plain titles. Press one to open it.
 
 | Menu | Page | What it is for |
 | :--- | :--- | :--- |
 | Top bar | **Flow** | Follow one prediction from your text to the next token. Three views of it: **Step by step**, **Glass** and **Map**. [More](docs/technical-reference.md#flow-step-by-step-path) |
-| Top bar | **Debug** | Run the model one real operation at a time, pause, look at any tensor and edit it in a side copy |
-| Explore | **Overview** | The model’s design and size, the model picker, your private workspace and files, and **Compare two models** |
+| Top bar | **Debug** | Run the model one small calculation at a time and look inside. Jump ahead, go back, stop where you choose, open any table of numbers and edit it in a side copy |
+| Explore | **Overview** | A map of the whole model. Below it, its design and size, the model picker, your private workspace and files, and **Compare two models** |
 | Explore | **Tokens** | How text is cut into tokens and numbered, the vocabulary and the chat template |
 | Explore | **Embeddings** | The vector each token starts as, its neighbours, and vector arithmetic |
 | Explore | **Attention** | Which tokens each token looks at, head by head. Switch heads off, or force and block a look |
@@ -68,8 +70,8 @@ There are 17 places to go. **Search** (`Ctrl K`, or `⌘ K` on a Mac) finds any 
 | Tinker | **Weights** | See and edit the learned numbers: prune, quantize, add noise, and more |
 | Tinker | **Surgery** | Change the design of the running model: positions, norms, causal mask, activation, layer order. Also long context and sliding windows |
 | Tinker | **Model builder** | Make, save and reload a tiny model of your own. Also encoders and cross-attention, state-space models and mixture of experts |
-| Tinker | **Training** | Teach the model from text and check what changed. [Its 13 tools](#inside-training-and-experiments) |
-| Tinker | **Experiments** | Test what caused a prediction. [Its 14 tools](#inside-training-and-experiments) |
+| Tinker | **Training** | Teach the model one sentence, see its answer before and after, and undo it. [Its 13 tools](#inside-training-and-experiments) |
+| Tinker | **Experiments** | See which of your tokens mattered most for the guess, hide one, and see the new guess. [Its 14 tools](#inside-training-and-experiments) |
 | Top bar | **Learn** | Start from the beginning, or look up a term, a concept, a worked example or a tool |
 | Top bar | **Guided tour** | 17 hands-on lessons that lead you across the pages. [More](docs/technical-reference.md#guided-tour-and-lessons) |
 
@@ -77,22 +79,20 @@ The reference lists [what each page shows and lets you change](docs/technical-re
 
 ### Inside Training and Experiments
 
-These two pages are long. Each starts with a list of links to its tools. The 3D views, and Patch and ablate a paused run, read a run you have paused in **Debug**.
+The tools sit in closed sections below the picture. Those under **Look inside a paused run** need a run that waits in **Debug**. One button there sets it up, after saying what it will do.
 
 | Training | |
 | :--- | :--- |
-| Start here | Quick training · Check what it forgot · Evaluation and checkpoints |
-| Prepare text | Training corpus · Train a tokenizer · Batches and masks |
-| One update | Training loss · Backward pass · Optimizer step |
-| Longer training | Fit a tiny model · Fine-tuning and LoRA · Preference learning · Distillation |
+| Start here | Teach it something else · Did it forget anything? |
+| Prepare text | Prepare your own text · Learn where to cut the text (train a tokenizer) · Make practice pieces from the text (batches) |
+| One update, up close | How wrong was the guess? (loss) · Which numbers caused the mistake? (backward pass) · How far does each number move? (optimizer) |
+| Longer training | Train a tiny model for longer · Change only a small part of the model (LoRA) · Learn which of two answers is better (DPO) · Let a small model copy a bigger one (distillation) · How good is it on text it has not seen? (evaluation) |
 
 | Experiments | |
 | :--- | :--- |
-| Start here | Compare with and without edits · Activation patching · Which input tokens mattered |
-| 3D views | Attention graph · Activation volume · Embedding geometry · Cache and parameters |
-| Find causes | Patch and ablate a paused run · Branch search · [Sparse features and probes](docs/technical-reference.md#sparse-features-and-linear-probes) |
-| Documents and images | [Retrieval (RAG)](docs/technical-reference.md#local-document-retrieval-and-promptcontext-experiments) · [Image to tokens](docs/technical-reference.md#tiny-local-vision-language-adapter) |
-| Cost and saved work | [Memory, precision and speed](docs/technical-reference.md#runtime-measurement-cost-charts-and-precision) · Saved runs and sweeps |
+| Start here | What do your changes do to the answer? (with and without your edits) · Where inside does the answer come from? (activation patching) · Which tokens mattered, measured two ways (input attribution) |
+| Tools of their own | Which patterns does it react to? ([sparse features and probes](docs/technical-reference.md#sparse-features-and-linear-probes)) · Let it look things up in documents ([retrieval, RAG](docs/technical-reference.md#local-document-retrieval-and-promptcontext-experiments)) · How does a picture become tokens? ([image to tokens](docs/technical-reference.md#tiny-local-vision-language-adapter)) · What does it cost to run? ([memory, precision and speed](docs/technical-reference.md#runtime-measurement-cost-charts-and-precision)) · Save your experiments and compare them |
+| Look inside a paused run | Swap or remove one part and measure · Follow several answers at once (branch search) · Who looks back at whom (attention graph) · All the numbers of a run as a block (activation volume) · The numbers of each layer as paths in 3D · Where the model keeps its numbers (cache and parameters) |
 
 ### How long is the walk in Flow?
 
@@ -133,7 +133,7 @@ You can load local checkpoints in the Llama, Qwen2, Mistral and GPT-2 families, 
 A model that loads may still not fit every tool:
 
 - **Llama, Qwen2 and Mistral style** models work with the most tools.
-- **GPT-2 style and mixture-of-experts** models work in Flow and the Explore pages, but not in the training tools that need a full backward trace, such as Fit a tiny model and LoRA. Quick training works.
+- **GPT-2 style and mixture-of-experts** models work in Flow and the Explore pages, but not in the training tools that need a full backward trace, such as Train a tiny model for longer and LoRA. Teaching it one sentence works.
 - **Encoder, encoder-decoder and state-space** models have their own workbenches in Overview and Model builder. Most Explore pages cannot read them and say so.
 
 The [reference table](docs/technical-reference.md#model-families-and-tool-limits) has the details.

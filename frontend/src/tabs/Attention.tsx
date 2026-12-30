@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { decode } from "../api";
 import { useApi, useLab, useRun, layerName, layerOf, nLayers, type LabState } from "../store";
-import { Card, Empty, NoPrompt, Explain, Legend, Loading, Seg, Slider, TabHead } from "../components/ui";
+import { Card, Empty, NoPrompt, Explain, Legend, Loading, Seg, Slider, TabHead, ErrorBox } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { LineChart, TokenHeat } from "../components/charts";
@@ -60,7 +60,7 @@ function SentenceAttention() {
   const toks = state!.tokens;
   const qPos = Math.min(toks.length - 1, Math.max(0, selPos ?? toks.length - 1));
   const [showAll, setShowAll] = useState(false);
-  const { data, loading } = useApi<any>("/attention", {
+  const { data, loading, error } = useApi<any>("/attention", {
     slot: selLayer,
     head: selHead,
     row: qPos,
@@ -84,7 +84,7 @@ function SentenceAttention() {
         </span>
       </div>
       {!weights ? (
-        <Loading on={loading} kind="bars" rows={3} />
+        error && !loading ? <ErrorBox error={error} /> : <Loading on={loading} kind="bars" rows={3} />
       ) : (
         <div className="attn-toks" role="list" aria-label={`Attention shares from ${vis(toks[qPos].text)} in ${layerName(selLayer, state)} head ${selHead}`}>
           {shown.map((t, offset) => {
@@ -115,7 +115,7 @@ function SentenceAttention() {
         </button>
       )}
       <figcaption className="faint">
-        A head is one of several small searches in each layer. Darker shading and a higher percentage mean this head looks at that token more. The outlined token is the one looking. Click any token to see where it looks. Layers and heads are counted from 0.
+        A head is one of several small searches in each layer. Darker shading and a higher percentage mean this head looks at that token more. The outlined token is the one looking. Click any token to see where it looks. Layers, heads and tokens are counted from 0 here, so token #{qPos} is token {qPos + 1} in Flow.
       </figcaption>
     </figure>
   );
@@ -157,8 +157,8 @@ function NextHead({ showLayer, setShowLayer }: { showLayer: boolean; setShowLaye
 function HeadGrid() {
   const { selLayer, selHead, select } = useLab();
   const { kvHeads } = useModelShape();
-  const { data, loading } = useApi<any>("/attention", { slot: selLayer });
-  if (!data) return <Loading on={loading} kind="heatmap" />;
+  const { data, loading, error } = useApi<any>("/attention", { slot: selLayer });
+  if (!data) return error && !loading ? <ErrorBox error={error} /> : <Loading on={loading} kind="heatmap" />;
   const H = data.heads.length;
   const shared = kvHeads !== null && kvHeads < H; // several query heads read one set of keys and values
   return (
@@ -187,9 +187,9 @@ function HeadGrid() {
 
 function HeadDetail() {
   const { state, selLayer, selHead, selPos, select } = useLab((s) => s) as any;
-  const { data, loading } = useApi<any>("/attention", { slot: selLayer, head: selHead });
+  const { data, loading, error } = useApi<any>("/attention", { slot: selLayer, head: selHead });
   const toks: string[] = state.tokens.map((t: any) => t.text);
-  if (!data) return <Loading on={loading} kind="heatmap" />;
+  if (!data) return error && !loading ? <ErrorBox error={error} /> : <Loading on={loading} kind="heatmap" />;
   const a = decode(data.pattern)!;
   const T = a.shape[0];
   const row = selPos !== null && selPos < T ? Array.from(a.data.slice(selPos * T, selPos * T + T)) : null;
