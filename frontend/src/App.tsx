@@ -451,7 +451,7 @@ export default function App() {
                       »
                     </button>
                     <span className="rail-count">{tokenCount}</span>
-                    <span className="rail-vert">Prompt · tokens</span>
+                    <span className="rail-vert">Your text · tokens</span>
                   </div>
                 )}
                 {panelOpened.current && (
