@@ -298,11 +298,11 @@ function AttentionTraceTable({ rows, selected, onSelect, blocks }: { rows: AnyRe
                 {b.running_max !== null && b.running_max !== undefined && (
                   <circle cx={x(i)} cy={yMax(Number(b.running_max))} r="3" fill="#2563eb"><title>running max {numf(b.running_max, 5)}</title></circle>
                 )}
-                <text x={x(i)} y={H - 8} fontSize="9" textAnchor="middle" fill="currentColor" opacity="0.75">{b.key_end - b.key_start}</text>
+                <text x={x(i)} y={H - 8} fontSize="12" textAnchor="middle" fill="currentColor" opacity="0.75">{b.key_end - b.key_start}</text>
               </g>
             ))}
-            <text x={PAD} y={12} fontSize="9" fill="#f07a1a">running sum l (orange)</text>
-            <text x={PAD + 130} y={12} fontSize="9" fill="#2563eb">running max m (blue dashed, centered zero)</text>
+            <text x={PAD} y={12} fontSize="12" fill="#f07a1a">running sum l (orange)</text>
+            <text x={PAD + 130} y={12} fontSize="12" fill="#2563eb">running max m (blue dashed, centered zero)</text>
           </svg>
           <div style={{ overflowX: "auto" }}>
             <table className="t small" data-testid="runtime-attn-trace-table">
@@ -398,7 +398,7 @@ function CostChart({
         {yTicks.map((tv, i) => (
           <g key={i}>
             <line x1={PADL} y1={y(tv)} x2={W - PADR} y2={y(tv)} stroke="var(--border)" strokeDasharray="2 3" />
-            <text x={PADL - 6} y={y(tv) + 3} fontSize="9" textAnchor="end" fill="currentColor" opacity="0.75">{fmt(tv)}</text>
+            <text x={PADL - 6} y={y(tv) + 3} fontSize="12" textAnchor="end" fill="currentColor" opacity="0.75">{fmt(tv)}</text>
           </g>
         ))}
         <line x1={PADL} y1={H - PADB} x2={W - PADR} y2={H - PADB} stroke="var(--border-strong)" />
@@ -430,12 +430,12 @@ function CostChart({
             <rect x={x(i) - 16} y={PADT} width="32" height={H - PADT - PADB} fill="transparent">
               <title>{String(p.axis_value)}: click for details</title>
             </rect>
-            <text x={x(i)} y={H - PADB + 14} fontSize="9" textAnchor="middle" fill="currentColor" opacity={selected === i ? 1 : 0.75} fontWeight={selected === i ? 700 : 400}>
+            <text x={x(i)} y={H - PADB + 14} fontSize="12" textAnchor="middle" fill="currentColor" opacity={selected === i ? 1 : 0.75} fontWeight={selected === i ? 700 : 400}>
               {String(p.axis_value)}
             </text>
           </g>
         ))}
-        <text x={W / 2} y={H - 6} fontSize="9" textAnchor="middle" fill="currentColor" opacity="0.7">sweep: {cost.sweep}</text>
+        <text x={W / 2} y={H - 6} fontSize="12" textAnchor="middle" fill="currentColor" opacity="0.7">sweep: {cost.sweep}</text>
       </svg>
     </div>
   );

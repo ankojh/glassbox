@@ -128,7 +128,7 @@ function StateHeatTable({
                         onClick={() => onPick(layer, t, channels[ci])}
                         style={{
                           width: 44, height: 20, border: "none", cursor: "pointer", padding: 0,
-                          fontSize: 9, fontFamily: "monospace", color: alpha > 0.55 ? "#fff" : "var(--text)",
+                          fontSize: 12, fontFamily: "monospace", color: alpha > 0.55 ? "#fff" : "var(--text)",
                           background: isSel ? "#facc15" : `rgba(37,99,235,${0.06 + alpha * 0.88})`,
                           outline: isSel ? "2px solid #f59e0b" : "1px solid var(--border)",
                         }}

@@ -58,10 +58,10 @@ export function NeighborhoodPlot({
       >
         <line x1={PAD} y1={H - PAD} x2={W - PAD} y2={H - PAD} stroke="var(--border-strong, #94a3b8)" strokeWidth={1} />
         <line x1={PAD} y1={PAD} x2={PAD} y2={H - PAD} stroke="var(--border-strong, #94a3b8)" strokeWidth={1} />
-        <text x={W / 2} y={H - 10} textAnchor="middle" fontSize={11} fill="currentColor" opacity={0.7}>
+        <text x={W / 2} y={H - 10} textAnchor="middle" fontSize={12} fill="currentColor" opacity={0.7}>
           {neighborhood?.axes?.[0] ?? "pc1"} ({(Number(neighborhood?.explained_variance_ratio?.[0] ?? 0) * 100).toFixed(1)}% variance)
         </text>
-        <text x={14} y={H / 2} textAnchor="middle" fontSize={11} fill="currentColor" opacity={0.7} transform={`rotate(-90 14 ${H / 2})`}>
+        <text x={14} y={H / 2} textAnchor="middle" fontSize={12} fill="currentColor" opacity={0.7} transform={`rotate(-90 14 ${H / 2})`}>
           {neighborhood?.axes?.[1] ?? "pc2"} ({(Number(neighborhood?.explained_variance_ratio?.[1] ?? 0) * 100).toFixed(1)}% variance)
         </text>
         {coords.map((c) => {
@@ -103,7 +103,7 @@ export function NeighborhoodPlot({
                 }}
                 style={{ cursor: "pointer" }}
               />
-              <text x={cx + 11} y={cy + 4} fontSize={10} fill="currentColor" style={{ pointerEvents: "none" }} fontFamily="var(--mono)">
+              <text x={cx + 11} y={cy + 4} fontSize={12} fill="currentColor" style={{ pointerEvents: "none" }} fontFamily="var(--mono)">
                 {cid.replace(/^chunk-/, "c")}
               </text>
             </g>

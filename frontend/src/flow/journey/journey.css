@@ -3,8 +3,8 @@
 .jr-plain { font-size: 15px; line-height: 1.55; max-width: 68ch; }
 .jr-now { background: var(--accent-soft); border-radius: var(--radius-sm); padding: 8px 12px; font-size: 14px; line-height: 1.55; }
 .jr-note { color: var(--text-2); font-size: 13px; line-height: 1.5; max-width: 74ch; }
-.jr-formula { font-family: var(--mono); font-size: .93em; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
-.jr-plain code, .jr-now code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
+.jr-formula { font-family: var(--mono); font-size: max(12px, .93em); background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+.jr-plain code, .jr-now code { font-family: var(--mono); font-size: max(12px, .92em); overflow-wrap: anywhere; }
 .jr-pickers { font-size: 13px; color: var(--text-2); justify-self: start; }
 .jr-pickers select { max-width: 220px; }
 
@@ -133,7 +133,7 @@
 .jr-dice span { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; overflow: hidden; background: var(--accent-soft); box-shadow: inset -2px 0 var(--surface); font-family: var(--mono); font-size: 12.5px; white-space: pre; }
 .jr-dice span.on { background: var(--accent); color: var(--accent-text); }
 .jr-dice > i { position: absolute; top: -10px; bottom: -8px; width: 2px; margin-left: -1px; background: var(--text); }
-.jr-dice > i::before { content: "▼"; position: absolute; top: -9px; left: -5px; font-size: 11px; font-style: normal; color: var(--text); }
+.jr-dice > i::before { content: "▼"; position: absolute; top: -9px; left: -5px; font-size: 12px; font-style: normal; color: var(--text); }
 .jr-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .jr-stats > div { display: grid; gap: 2px; align-content: start; }
 .jr-stats b { font-size: 22px; font-weight: 600; }

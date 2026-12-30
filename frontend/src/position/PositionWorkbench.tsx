@@ -1079,8 +1079,8 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                     <line x1={cx} y1={20} x2={cx} y2={240} stroke="var(--border)" strokeWidth={1} />
                     <circle cx={cx} cy={cy} r={R} fill="none" stroke="var(--border)" strokeWidth={1.5} />
                     <circle cx={cx} cy={cy} r={2} fill="var(--text-3)" />
-                    <text x={cx + 4} y={cy - R - 4} fontSize={9} fill="var(--text-3)">d{selInfo.dims?.[0]}</text>
-                    <text x={cx + R + 4} y={cy - 4} fontSize={9} fill="var(--text-3)">d{selInfo.dims?.[1]}</text>
+                    <text x={cx + 4} y={cy - R - 4} fontSize={12} fill="var(--text-3)">d{selInfo.dims?.[0]}</text>
+                    <text x={cx + R + 4} y={cy - 4} fontSize={12} fill="var(--text-3)">d{selInfo.dims?.[1]}</text>
                     {arrowLine(cx, cy, preEnd.x, preEnd.y, "#2f6fd6", 2.4)}
                     <circle cx={preEnd.x} cy={preEnd.y} r={4} fill="#2f6fd6" data-testid="position-pre-vec-dot" />
                     {arrowLine(cx, cy, derivedEnd.x, derivedEnd.y, "#1c9c74", 1.5, "4 3")}
@@ -1100,7 +1100,7 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                       <circle cx={cx} cy={cy} r={R + 5} fill="none" stroke="#e07a1f" strokeWidth={1} strokeDasharray="3 4" opacity={0.6} />
                     )}
                   </svg>
-                  <div className="row" style={{ gap: 6, flexWrap: "wrap", fontSize: 11 }}>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap", fontSize: 12 }}>
                     <span className="pill" style={{ borderColor: "#2f6fd6" }}>pre (blue)</span>
                     <span className="pill" style={{ borderColor: "#e07a1f" }}>post actual (orange)</span>
                     <span className="pill" style={{ borderColor: "#1c9c74" }}>derived post (dashed)</span>

@@ -24,7 +24,7 @@
   min-width: 0;
 }
 .vol-group-title {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: .06em;
   color: var(--muted);
@@ -72,7 +72,7 @@
 }
 .vol-panel-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .vol-panel-head h4 { margin: 0; font-size: 13px; }
-.vol-subhead { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-top: 8px; }
+.vol-subhead { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-top: 8px; }
 .vol-scalar-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .vol-kv-grid {
   display: grid;
@@ -87,12 +87,12 @@
 .vol-axes-list { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 3px; }
 .vol-axes-list li { overflow-wrap: anywhere; }
 .vol-term-list { display: flex; flex-wrap: wrap; gap: 4px; max-height: 150px; overflow: auto; padding: 4px; border: 1px solid var(--border); border-radius: 6px; }
-.vol-term { font-size: 11px; padding: 2px 5px; border-radius: 4px; background: var(--bg-soft, rgba(127,127,127,.09)); white-space: nowrap; }
+.vol-term { font-size: 12px; padding: 2px 5px; border-radius: 4px; background: var(--bg-soft, rgba(127,127,127,.09)); white-space: nowrap; }
 .vol-term.sel { outline: 1px solid var(--accent, #2d55c8); font-weight: 600; }
 .vol-term.bad { color: var(--danger, #b42318); text-decoration: line-through; }
 .vol-agg-line { line-height: 1.5; overflow-wrap: anywhere; }
 .vol-matrix-wrap { max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
-.vol-matrix { border-collapse: collapse; font-size: 11px; font-family: var(--font-mono, ui-monospace, monospace); }
+.vol-matrix { border-collapse: collapse; font-size: 12px; font-family: var(--font-mono, ui-monospace, monospace); }
 .vol-matrix th, .vol-matrix td { border: 1px solid var(--border); padding: 2px 4px; text-align: right; white-space: nowrap; }
 .vol-matrix th { position: sticky; top: 0; background: var(--bg, #fff); z-index: 1; }
 .vol-matrix td.sel { outline: 2px solid var(--accent, #2d55c8); background: var(--accent-soft, rgba(45,85,200,.12)); font-weight: 700; }
@@ -115,7 +115,7 @@
 .vol-graph-scroll { overflow: auto; border: 1px solid var(--border); border-radius: 6px; max-height: 310px; }
 .vol-graph-scroll svg { display: block; color: var(--muted); background: transparent; }
 .vol-graph-node rect { fill: var(--bg, #fff); stroke: currentColor; stroke-width: 1; }
-.vol-graph-node text { font-size: 10px; fill: currentColor; pointer-events: none; font-family: var(--font-mono, ui-monospace, monospace); }
+.vol-graph-node text { font-size: 12px; fill: currentColor; pointer-events: none; font-family: var(--font-mono, ui-monospace, monospace); }
 .vol-graph-node { color: var(--text, #222); cursor: pointer; }
 .vol-graph-node:focus { outline: none; }
 .vol-graph-node:focus rect, .vol-graph-node:hover rect { stroke-width: 2; }
@@ -127,7 +127,7 @@
 .vol-cat-io rect { fill: rgba(139,92,246,.12); }
 .vol-graph-external rect { fill: transparent; stroke-dasharray: 4 3; }
 .vol-graph-external { cursor: default; }
-.vol-graph-key { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 11px; }
+.vol-graph-key { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
 .vol-graph-note { flex-basis: 100%; }
 .vol-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; border: 1px solid rgba(0,0,0,.2); }
 .vol-dot-attention { background: rgba(59,130,246,.35); }

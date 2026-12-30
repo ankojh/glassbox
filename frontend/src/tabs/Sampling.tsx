@@ -351,7 +351,7 @@ function BeamTree({ data }: { data: any }) {
           {nodes.map((n) => (
             <g key={n.id}>
               <circle cx={pos[n.id][0]} cy={pos[n.id][1]} r={4} fill={n.kept || n.id === 0 ? "var(--accent)" : "var(--surface)"} stroke="var(--accent)" />
-              {n.id !== 0 && <text x={pos[n.id][0] + 6} y={pos[n.id][1] - 6} fontSize="11" fontFamily="var(--mono)" fill={n.kept ? "var(--text)" : "var(--text-3)"}>{vis(n.text).slice(0, 10)}</text>}
+              {n.id !== 0 && <text x={pos[n.id][0] + 6} y={pos[n.id][1] - 6} fontSize="12" fontFamily="var(--mono)" fill={n.kept ? "var(--text)" : "var(--text-3)"}>{vis(n.text).slice(0, 10)}</text>}
             </g>
           ))}
         </svg>

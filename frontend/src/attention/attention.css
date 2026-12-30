@@ -25,7 +25,7 @@
   min-width: 0;
 }
 .attn3d-group-title {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: .06em;
   color: var(--muted);
@@ -114,7 +114,7 @@
 }
 .attn3d-stage-card.masked { border-color: var(--warn-border, #d97706); }
 .attn3d-stage-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: .04em;
@@ -133,7 +133,7 @@
   border-radius: 5px;
 }
 .attn3d-chip {
-  font-size: 10.5px;
+  font-size: 12px;
   font-family: var(--font-mono, ui-monospace, monospace);
   padding: 1px 4px;
   border-radius: 4px;
@@ -169,7 +169,7 @@
   background: transparent;
   text-align: left;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
 }
 .attn3d-row-key:hover { border-color: var(--accent, #2d55c8); }
 .attn3d-row-key.sel { outline: 2px solid var(--accent, #2d55c8); background: var(--accent-soft, rgba(45,85,200,.12)); }

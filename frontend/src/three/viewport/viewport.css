@@ -56,8 +56,9 @@
 :root[data-theme="dark"] .vp-axis-y { color: #8fe3a1; }
 :root[data-theme="dark"] .vp-axis-z { color: #9eb8ff; }
 .vp-crosshair-3d {
-  font-size: 14px; line-height: 1; color: #f07a1a; text-shadow: 0 0 2px var(--surface);
+  font-size: 14px; line-height: 1; color: #a34707; text-shadow: 0 0 2px var(--surface);
 }
+:root[data-theme="dark"] .vp-crosshair-3d { color: #f07a1a; }
 .vp-cut-tag {
   display: inline-block; font-family: var(--mono); font-size: 12px; white-space: nowrap;
   padding: 1px 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent);

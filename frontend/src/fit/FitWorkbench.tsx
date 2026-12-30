@@ -662,7 +662,7 @@ export function FitWorkbench() {
                   {(!job.edit_log || job.edit_log.length === 0) ? <div className="faint">No paused edits or resets yet.</div> : (
                     <div style={{ maxHeight: 130, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6, padding: 4, marginTop: 3 }}>
                       {[...(job.edit_log || [])].slice(-10).reverse().map((e: AnyRec, i: number) => (
-                        <div key={i} className="mono" style={{ fontSize: 11 }}>
+                        <div key={i} className="mono" style={{ fontSize: 12 }}>
                           step {e.step} · {e.kind} · rev {e.revision_before}→{e.revision_before + 1} · {e.source} · {e.training_patch ? `training fields ${Object.keys(e.training_patch).join(",") || "—"}` : ""}{e.optimizer_config_patch ? ` optimizer fields ${Object.keys(e.optimizer_config_patch).join(",") || "—"}` : ""}
                         </div>
                       ))}
@@ -678,7 +678,7 @@ export function FitWorkbench() {
                   {(!job.samples || job.samples.length === 0) ? <div className="faint">No samples recorded (configure fixed prompts at start or check non-empty prompt).</div> : (
                     <div style={{ maxHeight: 135, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6, padding: 4, marginTop: 3 }}>
                       {[...(job.samples || [])].slice(-8).reverse().map((s: AnyRec, i: number) => (
-                        <div key={i} className="mono" style={{ fontSize: 11, marginBottom: 3 }}>
+                        <div key={i} className="mono" style={{ fontSize: 12, marginBottom: 3 }}>
                           step {s.step} · v{s.model_version} · seed {s.seed} · {s.method} · <span className="faint">prompt</span> {JSON.stringify(s.prompt)} → <b>{JSON.stringify(s.continuation_text)}</b>
                         </div>
                       ))}

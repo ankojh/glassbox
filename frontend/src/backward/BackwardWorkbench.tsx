@@ -61,7 +61,7 @@ function SignedValues({ summary, testid }: { summary: AnyRec | null | undefined;
             key={i}
             title={`flat index ${idx[i]}: ${v === null || v === undefined ? "non-finite" : numText(v, 7)}`}
             style={{
-              fontFamily: "monospace", fontSize: 10, padding: "2px 4px", borderRadius: 3,
+              fontFamily: "monospace", fontSize: 12, padding: "2px 4px", borderRadius: 3,
               background: bg, border: "1px solid var(--border)", minWidth: 42, textAlign: "right",
             }}
           >

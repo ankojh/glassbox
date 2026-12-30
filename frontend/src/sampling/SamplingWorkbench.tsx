@@ -332,10 +332,10 @@ function CdfBar({ record }: { record: AnyObj }) {
         {sampled && uPos != null && (
           <>
             <line x1={uPos * 10} x2={uPos * 10} y1={2} y2={44} stroke="#e8590c" strokeWidth={3} />
-            <text x={Math.min(960, Math.max(4, uPos * 10 + 5))} y={10} fontSize={10} fill="#e8590c" fontFamily="var(--mono)">u={fmtCell(draw.u, 4)}</text>
+            <text x={Math.min(960, Math.max(4, uPos * 10 + 5))} y={10} fontSize={12} fill="#e8590c" fontFamily="var(--mono)">u={fmtCell(draw.u, 4)}</text>
           </>
         )}
-        {!sampled && <text x={8} y={10} fontSize={10} fill="var(--text-3)" fontFamily="var(--mono)">{draw.manual ? "manual next ID: no final uniform draw" : "greedy: no uniform draw; chosen is argmax"}</text>}
+        {!sampled && <text x={8} y={10} fontSize={12} fill="var(--text-3)" fontFamily="var(--mono)">{draw.manual ? "manual next ID: no final uniform draw" : "greedy: no uniform draw; chosen is argmax"}</text>}
       </svg>
       <span className="faint small">
         {sampled
@@ -369,7 +369,7 @@ function TrialsChart({ rows, other }: { rows: AnyObj[]; other: AnyObj | null }) 
         {[0, 0.25, 0.5, 0.75, 1].map((f) => (
           <g key={f}>
             <line x1={padL} y1={y(maxV * f)} x2={W - 8} y2={y(maxV * f)} stroke="var(--border)" strokeDasharray="2 3" />
-            <text x={padL - 4} y={y(maxV * f) + 3} fontSize={9} textAnchor="end" fill="var(--text-3)" fontFamily="var(--mono)">{(maxV * f).toFixed(2)}</text>
+            <text x={padL - 4} y={y(maxV * f) + 3} fontSize={12} textAnchor="end" fill="var(--text-3)" fontFamily="var(--mono)">{(maxV * f).toFixed(2)}</text>
           </g>
         ))}
         {all.map((r, i) => {
@@ -384,15 +384,15 @@ function TrialsChart({ rows, other }: { rows: AnyObj[]; other: AnyObj | null }) 
               <rect x={x0 + 1} y={y(ev)} width={barW} height={Math.max(0, padT + plotH - y(ev))} fill="#e8590c" opacity={0.85}>
                 <title>{`empirical ${fmtCell(ev, 6)}`}</title>
               </rect>
-              <text x={x0} y={H - padB + 14} fontSize={9} textAnchor="middle" fill="var(--text-2)" fontFamily="var(--mono)">{r.id === null ? "other" : `#${r.id}`}</text>
-              <text x={x0} y={H - padB + 27} fontSize={8.5} textAnchor="middle" fill="var(--text-3)">{r.text === "(other tokens)" ? "" : String(r.text ?? "").slice(0, 8)}</text>
-              <text x={x0} y={H - padB + 39} fontSize={8.5} textAnchor="middle" fill="var(--text-3)" fontFamily="var(--mono)">{(ev * 100).toFixed(1)}%</text>
+              <text x={x0} y={H - padB + 14} fontSize={12} textAnchor="middle" fill="var(--text-2)" fontFamily="var(--mono)">{r.id === null ? "other" : `#${r.id}`}</text>
+              <text x={x0} y={H - padB + 27} fontSize={12} textAnchor="middle" fill="var(--text-3)">{r.text === "(other tokens)" ? "" : String(r.text ?? "").slice(0, 8)}</text>
+              <text x={x0} y={H - padB + 39} fontSize={12} textAnchor="middle" fill="var(--text-3)" fontFamily="var(--mono)">{(ev * 100).toFixed(1)}%</text>
             </g>
           );
         })}
         <g transform={`translate(${padL}, ${H - 14})`}>
-          <rect x={0} y={-8} width={10} height={8} fill="#4c6ef5" /><text x={14} y={0} fontSize={9} fill="var(--text-2)">theoretical</text>
-          <rect x={94} y={-8} width={10} height={8} fill="#e8590c" /><text x={108} y={0} fontSize={9} fill="var(--text-2)">empirical sampled</text>
+          <rect x={0} y={-8} width={10} height={8} fill="#4c6ef5" /><text x={14} y={0} fontSize={12} fill="var(--text-2)">theoretical</text>
+          <rect x={94} y={-8} width={10} height={8} fill="#e8590c" /><text x={108} y={0} fontSize={12} fill="var(--text-2)">empirical sampled</text>
         </g>
       </svg>
     </div>

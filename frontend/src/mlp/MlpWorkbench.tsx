@@ -171,9 +171,9 @@ function ActivationCurve({
   };
   return (
     <div className="col" style={{ gap: 4 }}>
-      <svg
+      <div className="scroll-x"><svg
         viewBox={`0 0 ${width} ${height}`}
-        style={{ width: "100%", maxWidth: 620, touchAction: "none", cursor: "crosshair" }}
+        style={{ width: "100%", minWidth: width, maxWidth: 620, touchAction: "none", cursor: "crosshair" }}
         onPointerDown={onMove}
         onPointerMove={onMove}
         role="img"
@@ -193,14 +193,14 @@ function ActivationCurve({
           <>
             <line x1={sx(drag)} y1={pad} x2={sx(drag)} y2={height - pad} stroke="var(--accent)" strokeWidth={1} />
             <circle cx={sx(drag)} cy={sy(dragY)} r={5} fill="var(--accent)" />
-            <text x={sx(drag) + 6} y={Math.max(pad + 10, sy(dragY) - 6)} fontSize={10} fill="var(--text)">x={fmtCell(drag, 4)} → {fmtCell(dragY, 4)}</text>
+            <text x={sx(drag) + 6} y={Math.max(pad + 10, sy(dragY) - 6)} fontSize={12} fill="var(--text)">x={fmtCell(drag, 4)} → {fmtCell(dragY, 4)}</text>
           </>
         )}
-        <text x={pad} y={height - 6} fontSize={9} fill="var(--text-3)">{fmtCell(xmin, 3)}</text>
-        <text x={width - pad - 26} y={height - 6} fontSize={9} fill="var(--text-3)">{fmtCell(xmax, 3)}</text>
-        <text x={4} y={pad} fontSize={9} fill="var(--text-3)">{fmtCell(ymax, 3)}</text>
-        <text x={4} y={height - pad} fontSize={9} fill="var(--text-3)">{fmtCell(ymin, 3)}</text>
-      </svg>
+        <text x={pad} y={height - 6} fontSize={12} fill="var(--text-3)">{fmtCell(xmin, 3)}</text>
+        <text x={width - pad} y={height - 6} textAnchor="end" fontSize={12} fill="var(--text-3)">{fmtCell(xmax, 3)}</text>
+        <text x={4} y={pad} fontSize={12} fill="var(--text-3)">{fmtCell(ymax, 3)}</text>
+        <text x={4} y={height - pad} fontSize={12} fill="var(--text-3)">{fmtCell(ymin, 3)}</text>
+      </svg></div>
       <div className="faint small" data-testid="mlp-curve-labels">
         sampled {rows} points on [{fmtCell(curve.x_min, 4)}, {fmtCell(curve.x_max, 4)}] · {curve.labels?.sampled}
       </div>

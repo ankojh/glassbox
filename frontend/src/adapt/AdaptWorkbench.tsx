@@ -480,7 +480,7 @@ export function AdaptWorkbench() {
                             display: "inline-flex", alignItems: "center", gap: 3, padding: "2px 5px", borderRadius: 5,
                             border: `1px solid ${eff ? "var(--accent)" : "var(--border)"}`,
                             background: eff ? "rgba(99,102,241,0.12)" : "transparent",
-                            fontSize: 11, opacity: eligible ? 1 : 0.45,
+                            fontSize: 12, opacity: eligible ? 1 : 0.45,
                           }}>
                             <input
                               type="checkbox" data-testid={`adapt-mask-${currentExample.index}-${p}`}
@@ -628,7 +628,7 @@ export function AdaptWorkbench() {
                       <div key={d.tensor} className="card" style={{ padding: 6, minWidth: "min(220px, 100%)" }}>
                         <div className="mono small">{d.tensor}</div>
                         <div className="small faint">{d.shape?.join("×")} · rank {d.rank}→{d.rank_effective} · L2 {numText(d.l2, 4)} · {d.all_zero ? "all zero" : `${d.nonzero} nonzero`}</div>
-                        <div className="scroll-x"><table className="table" style={{ fontSize: 10 }}>
+                        <div className="scroll-x"><table className="table" style={{ fontSize: 12 }}>
                           <tbody>
                             {(d.preview || []).slice(0, 4).map((row: number[], ri: number) => (
                               <tr key={ri}>{row.slice(0, 4).map((v: number, ci: number) => <td key={ci} className="num">{numText(v, 3)}</td>)}</tr>

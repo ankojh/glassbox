@@ -816,7 +816,7 @@ export function ScoresWorkbench({ mode, compact = false }: { mode: Mode; compact
                       window rows {heat.row_start}..{Number(heat.row_start) + Number(heat.row_count) - 1} · cols {heat.col_start}..{Number(heat.col_start) + Number(heat.col_count) - 1} ({heat.rows}×{heat.cols} total).
                       Click a cell or header to select that row/column, or move with the arrow keys and press Enter. {heat.labels?.grid}
                     </div>
-                    <div className="row" style={{ gap: 6, flexWrap: "wrap", fontSize: 11 }}>
+                    <div className="row" style={{ gap: 6, flexWrap: "wrap", fontSize: 12 }}>
                       <span className="pill"><span style={{ display: "inline-block", width: 12, height: 10, background: "rgba(237,132,44,0.8)", marginRight: 4 }} /> positive / high</span>
                       <span className="pill"><span style={{ display: "inline-block", width: 12, height: 10, background: "rgba(56,132,214,0.8)", marginRight: 4 }} /> negative / low</span>
                       <span className="pill"><span style={{ display: "inline-block", width: 12, height: 10, background: MASK_BG, marginRight: 4 }} /> masked −inf (explicit)</span>
