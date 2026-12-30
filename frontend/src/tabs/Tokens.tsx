@@ -4,7 +4,7 @@ import { useLab } from "../store";
 import { Check, Explain, Field, Num } from "../components/ui";
 import { Info } from "../components/Info";
 import { vis } from "../lib/color";
-import { ownInput, ownText, withOwnText } from "../lib/ownText";
+import { BY_HAND, ownInput, ownText, withOwnText } from "../lib/ownText";
 import { sendText, useOwnInput, usePromptWait } from "../lib/promptDraft";
 import { some, useModelShape } from "../model/shape";
 import { tokDisplay } from "../panels/ContextPanel";
@@ -22,7 +22,7 @@ function Playground() {
   const [toks, setToks] = useState<any[]>([]);
   const modelRevision = useLab((s) => s.modelRevision);
   const theme = useLab((s) => s.theme);
-  const act = useLab((s) => s.act);
+  const wait = usePromptWait();
   useEffect(() => {
     const h = setTimeout(() => api.post("/tokenize", { text }).then((d) => setToks(d.tokens)), 200);
     return () => clearTimeout(h);
@@ -39,7 +39,8 @@ function Playground() {
       <div className="row faint">
         <span>{text.length} characters → <b className="num">{toks.length}</b> tokens ({(text.length / Math.max(1, toks.length)).toFixed(2)} chars per token)</span>
         <span className="spacer" />
-        <button className="btn sm" onClick={() => act("/context", { op: "append_text", text })}>Append to context</button>
+        <span role="status">{wait}</span>
+        <button className="btn sm" disabled={!!wait} onClick={() => void sendText("/context", { op: "append_text", text }).catch(() => {})}>Append to context</button>
       </div>
       <div className="scroll-x">
         <div className="row num small" style={{ gap: 4, flexWrap: "wrap" }}>
@@ -250,7 +251,7 @@ const FIRST = 40;
 /** The reader's own text on top, and what the tokenizer makes of it below. */
 function Cut() {
   const theme = useLab((s) => s.theme);
-  const { text, tokens: own, around } = useOwnInput();
+  const { text, tokens: own, around, byHand } = useOwnInput();
   const list = useRef<HTMLOListElement>(null), toggle = useRef<HTMLButtonElement>(null);
   const [all, setAll] = useState(false), [cutOff, setCutOff] = useState(false);
   useEffect(() => setAll(false), [text]);
@@ -268,6 +269,7 @@ function Cut() {
   return (
     <figure className="cut" style={{ ["--tok-l" as any]: theme === "dark" ? "22%" : "88%" }}>
       <p className="cut-text">{text}</p>
+      {byHand && <p className="faint">{BY_HAND}</p>}
       <p className="cut-arrow"><span aria-hidden="true">↓</span> cut into <b>{own.length} {own.length === 1 ? "token" : "tokens"}</b></p>
       <ol ref={list} id="cut-tokens" className={`cut-tokens${all ? "" : " first-rows"}`}>
         {(all ? own : own.slice(0, FIRST)).map((t, i) => (

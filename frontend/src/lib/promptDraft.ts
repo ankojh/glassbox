@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
+import { troubleOf } from "../api";
 import { useLab, type LabState } from "../store";
 import { ownInput } from "./ownText";
 
@@ -52,11 +53,20 @@ export function usePromptWait(): string | null {
  * way: that would change what the run is writing.
  */
 export async function sendText(path: "/compose" | "/context", body: object | ((state: LabState) => object)): Promise<boolean> {
-  const { state, generating, act } = useLab.getState();
+  const { state, generating, act, refresh, setError } = useLab.getState();
   if (!state || waitReason(generating, usePromptSend.getState().pending)) return false;
   usePromptSend.setState({ pending: true });
+  const sent = typeof body === "function" ? body(state) : body;
   try {
-    await act(path, typeof body === "function" ? body(state) : body);
+    await act(path, sent);
+    return true;
+  } catch (e) {
+    if (troubleOf(e) !== "unreachable") throw e;
+    // No answer came, but the text may have arrived.
+    await refresh();
+    const now = useLab.getState().state;
+    if (!now || now.revision === state.revision || (path === "/compose" && !samePrompt(now.compose, sent as Compose))) throw e;
+    setError(null);
     return true;
   } finally {
     usePromptSend.setState({ pending: false });
@@ -78,23 +88,31 @@ export type Draft = {
 /** What the reader is writing in the Prompt panel. The text box and the roles below it change the same draft. */
 export function useDraft(): Draft {
   const live = useOwnInput().compose, kept = JSON.stringify(live);
-  const [draft, setDraft] = useState(() => ({ base: live, c: startDraft(live) }));
-  useEffect(() => setDraft(({ base, c }) => ({ base: live, c: rebaseDraft(base, c, live) })), [kept]);
-  const { base, c } = draft;
+  const generating = useLab((s) => s.generating);
+  const [draft, setDraft] = useState(() => ({ base: live, c: startDraft(live), sending: false }));
+  const { base, c, sending } = draft;
+  useEffect(() => {
+    // A run only adds to the text. Changes made elsewhere meanwhile are taken in when it is over, and the same goes for a send.
+    if (!generating && !sending) setDraft((d) => ({ ...d, base: live, c: rebaseDraft(d.base, d.c, live) }));
+  }, [kept, generating, sending]);
+  const renumber = (d: DraftPrompt, from: (old: number | undefined, i: number) => number | undefined) =>
+    ({ ...d, messages: d.messages.map((m, i) => ({ ...m, from: from(m.from, i) })) });
   const apply = async () => {
-    const sent = sendable(c), from = c.messages.map((m) => m.from);
-    // From here on the draft is a change of what was sent, so typing goes on while the answer is on its way.
-    const mark = () => setDraft((d) => ({ base: sent, c: { ...d.c, messages: d.c.messages.map((m, i) => ({ ...m, from: i })) } }));
-    const undo = () => setDraft((d) => ({ base, c: { ...d.c, messages: d.c.messages.map((m) => ({ ...m, from: m.from === undefined ? undefined : from[m.from] })) } }));
+    const sent = sendable(c), places = c.messages.map((m) => m.from);
+    let done = false, begun = false;
     try {
-      return await sendText("/compose", () => { mark(); return sent; });
-    } catch {
-      undo();
-      return false;
-    }
+      done = await sendText("/compose", () => {
+        begun = true;
+        // From here on the draft is a change of what was sent, so typing goes on while the answer is on its way.
+        setDraft((d) => ({ base: sent, c: renumber(d.c, (_, i) => i), sending: true }));
+        return sent;
+      });
+    } catch { /* The reason shows at the top of the page. */ }
+    if (begun) setDraft((d) => (done ? { ...d, sending: false } : { base, c: renumber(d.c, (from) => (from === undefined ? from : places[from])), sending: false }));
+    return done;
   };
   return {
     c, setC: (next) => setDraft((d) => ({ ...d, c: next })), dirty: !samePrompt(sendable(c), live), apply,
-    discard: () => setDraft({ base: live, c: startDraft(live) }),
+    discard: () => setDraft((d) => ({ ...d, base: live, c: startDraft(live) })),
   };
 }

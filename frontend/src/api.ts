@@ -50,8 +50,8 @@ function report(e: ApiError): ApiError {
   return e;
 }
 
-/** The page can't go on without these, so an answer that never comes is given up, and asked for again. */
-const NEEDED = ["/api/workspace/open", "/api/info", "/api/state"];
+/** The page can't go on without these, or waits with other changes until they are done. An answer that never comes is given up. */
+const NEEDED = ["/api/workspace/open", "/api/info", "/api/state", "/api/compose", "/api/context"];
 export const patience = { ms: 30000 };
 function limited(url: string, signal?: AbortSignal | null): AbortSignal | null | undefined {
   if (!NEEDED.includes(url) || !AbortSignal.timeout) return signal;

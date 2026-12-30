@@ -7,6 +7,7 @@ keys/values) or a *ghost* (the token was deleted but its keys/values are still t
 """
 from __future__ import annotations
 
+import bisect
 import copy
 import difflib
 import hashlib
@@ -460,14 +461,17 @@ class Session:
         }
 
     def set_ids(self, ids: list[int], src="prompt"):
-        """Set the context from token ids, keeping uids for unchanged runs (enables prefix reuse)."""
+        """Set the context from token ids, keeping uids for unchanged runs (enables prefix reuse).
+
+        A kept token belongs to the new text as well, so it gets ``src`` too, even if the model wrote it first.
+        """
         ids = [self._validate_token_id(int(i) if isinstance(i, int) and not isinstance(i, bool) else i) for i in ids]
         old_ids = [t["id"] for t in self.ctx]
         sm = difflib.SequenceMatcher(a=old_ids, b=ids, autojunk=False)
         new = []
         for tag, i1, i2, j1, j2 in sm.get_opcodes():
             if tag == "equal":
-                new.extend(dict(t) for t in self.ctx[i1:i2])
+                new.extend({**t, "src": src} for t in self.ctx[i1:i2])
             else:
                 new.extend(self.new_tok(t, src) for t in ids[j1:j2])
         self.commit(new)
@@ -480,6 +484,81 @@ class Session:
 
     def apply_compose(self):
         self.set_ids(self.tok.encode(self.render_compose()))
+
+    def prompt_view(self) -> dict:
+        """How the live context relates to the saved prompt (``compose``).
+
+        ``holds``: the context is exactly the rendered prompt, plus what was generated after it.
+        ``length`` and ``text``: the part of the context before that. ``own``: the token range of the last user message
+        in it, and ``marks``: how many of its tokens are no part of any message. Both only for a chat that holds.
+        """
+        c, ids = self.compose, [t["id"] for t in self.ctx]
+        n = len(ids)
+        while n and self.ctx[n - 1]["src"] in ("gen", "manual"):
+            n -= 1
+        chat = c.get("mode") == "chat"
+        try:
+            rendered, segments, _ = self.tok.render_chat_segments(c["messages"], c.get("template")) if chat else (c["raw"], [], None)
+            want = self.tok.encode(rendered)
+        except (KeyError, TypeError, ValueError):  # a restored or hand-made prompt that cannot be rendered
+            return {"holds": False, "length": n, "text": self.tok.decode(ids[:n]), "own": None, "marks": 0}
+        holds = n <= len(want) and ids[: len(want)] == want
+        if holds:
+            n = len(want)
+        text = self.tok.decode(ids[:n])
+        # An answer the model wrote can be cut differently from the same text when it is encoded.
+        out = {"holds": holds or text == rendered, "length": n, "text": text, "own": None, "marks": 0}
+        if not (chat and out["holds"]):
+            return out
+        ends, at = [], 0
+        for tid in ids[:n]:
+            at += len(self.tok.bytes_of(tid))
+            ends.append(at)
+        said = [s for s in segments if s["kind"] != "template" or s.get("template_injected")]
+        own = [s for s in said if s["kind"] == "content" and s.get("role") == "user"]
+        if at != len(rendered.encode("utf-8")) or not own:
+            return out
+
+        def span(seg):
+            a, b = (len(rendered[: seg[k]].encode("utf-8")) for k in ("start", "end"))
+            return bisect.bisect_right(ends, a), min(n, bisect.bisect_left(ends, b) + 1)
+
+        out["own"] = list(span(own[-1]))
+        out["marks"] = n - len({i for seg in said for i in range(*span(seg))})
+        return out
+
+    def reply(self, text: str):
+        """Add the user's next message. What was generated becomes the assistant's message before it, and the tokens so
+        far stay. If the context was changed by hand, the saved messages are left alone."""
+        c = self.compose
+        if c.get("mode") != "chat":
+            raise ValueError("Only a chat can be replied to. This prompt is raw text.")
+        t = {**self.tok.template, **(c.get("template") or {})}
+        view, now = self.prompt_view(), self.tok.decode([x["id"] for x in self.ctx])
+        end, after_end = str(t.get("end") or ""), str(t.get("after_end") or "")
+        closers = [t["eos_text"]] if t.get("eos_text") else [end + after_end, end]
+        user = {"role": "user", "content": text}
+        messages = None
+        if view["holds"]:
+            messages = [dict(m) for m in c["messages"]]
+            answer = now[len(view["text"]):]
+            said = next((answer[: -len(e)] for e in closers if e and answer.endswith(e)), answer)
+            if messages and messages[-1].pop("open", False):
+                messages[-1]["content"] += said
+            elif answer or t.get("generation_prompt"):
+                messages.append({"role": "assistant", "content": said})
+            messages.append(user)
+            full = self.tok.render_chat(messages, c.get("template"))
+        else:
+            done = next((k for k, e in enumerate(closers) if e and now.endswith(e)), None)
+            close = closers[0] if done is None else after_end if done else ""
+            full = now + close + self.tok.render_chat([user], {**t, "default_system": "", "bos_text": ""})
+        if full.startswith(now):
+            self.commit([dict(x) for x in self.ctx] + [self.new_tok(i, "prompt") for i in self.tok.encode(full[len(now):])])
+        else:
+            self.set_ids(self.tok.encode(full))
+        if messages is not None:
+            self.compose = {**c, "messages": messages}
 
     def context_op(self, op: dict):
         ctx = [dict(t) for t in self.ctx]
@@ -506,6 +585,9 @@ class Session:
             if at is None:
                 at = max(0, min(int(op.get("fallback_at", len(ctx))), len(ctx)))
             ctx[at:at] = [self.new_tok(t, "edit") for t in ids]
+        elif kind == "reply":
+            self.reply(str(op["text"]))
+            return
         elif kind == "append_text":
             ctx += [self.new_tok(t, "prompt") for t in self.tok.encode(op["text"])]
         elif kind == "delete":
@@ -1540,6 +1622,7 @@ class Session:
                 "default_knobs": self.m.default_knobs,
                 "modified_weights": sorted(self.m.modified),
                 "compose": self.compose,
+                "prompt": self.prompt_view(),
                 "pos_offset": self.pos_offset,
                 "branches": self.branch_list(),
                 "branch": self.branch,

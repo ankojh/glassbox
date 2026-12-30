@@ -33,6 +33,12 @@ class _TinyTok:
     def render_chat(self, messages, template=None):
         return " ".join(m["content"] for m in messages)
 
+    def render_chat_segments(self, messages, template=None):
+        return self.render_chat(messages, template), [], {}
+
+    def bytes_of(self, i):
+        return [i]
+
     def encode(self, text):
         return [(ord(c) % 40) + 1 for c in text] or [1]
 

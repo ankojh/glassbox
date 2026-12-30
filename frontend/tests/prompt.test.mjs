@@ -1,5 +1,6 @@
 // The reader's own text: read from the live context, sent one at a time, and never lost while it is on its way.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { close, load } from "./load.mjs";
 
@@ -12,67 +13,74 @@ before(async () => {
 });
 after(() => close());
 
+/** Real answers of /compose, /generate and /context. backend/tests/test_prompt_state.py writes them and checks that they are still right. */
+const LIVE = JSON.parse(readFileSync(new URL("./prompt.fixtures.json", import.meta.url), "utf8"));
 const chatML = { start: "<|im_start|>", after_role: "\n", end: "<|im_end|>", after_end: "\n", default_system: "SYS", generation_prompt: true };
-/** Tokens split at spaces and markers. A part "gen:..." was written by the model. `text` can differ from the tokens, as with an emoji. */
-const live = (compose, parts, text) => {
-  const tokens = parts.flatMap((p) => {
-    const gen = p.startsWith("gen:");
-    return (gen ? p.slice(4) : p).split(/(<\|im_\w+\|>|\n| (?=\S))/).filter(Boolean).map((t) => ({ text: t, src: gen ? "gen" : "prompt" }));
-  }).map((t, i) => ({ ...t, i, uid: i }));
-  return { compose, tokens, text: text ?? tokens.map((t) => t.text).join("") };
-};
 const chat = (...messages) => ({ mode: "chat", raw: "", messages: messages.map(([role, content]) => ({ role, content })) });
-const turn = (role, content) => `<|im_start|>${role}\n${content}<|im_end|>\n`;
-const opened = "<|im_start|>assistant\n";
 const texts = (list) => list.map((t) => t.text).join("");
 const said = (c) => c.messages.map((m) => `${m.role}: ${m.content}`);
+const SYS = "system: You are a helpful assistant.";
+/** The same answer while the model goes on writing: the page adds tokens, and nothing else changes. */
+const writing = (s, ...more) => ({ ...s, tokens: [...s.tokens, ...more.map((text, k) => ({ i: s.tokens.length + k, text, src: "gen" }))] });
+
+test("text the model wrote first is the reader's once they send it", () => {
+  const sent = ownInput(LIVE["own answer sent"], chatML);
+  const answer = LIVE["own answer sent"].compose.messages[1].content;
+  assert.ok(answer.length > 5 && LIVE.generated.text.includes(answer));
+  assert.equal(sent.text, answer);
+  assert.equal(texts(sent.tokens), answer);
+  assert.deepEqual(said(sent.compose), [SYS, `user: ${answer}`]);
+  const raw = LIVE["raw sent"], own = ownInput(raw, null);
+  assert.ok(raw.compose.raw.length > "The capital of France is".length);
+  assert.equal(own.compose.raw, raw.compose.raw);
+  assert.equal(own.tokens.length, raw.tokens.length);
+});
 
 test("text and tokens come from the same message, also after Reply as user", () => {
-  const saved = chat(["user", "The sea"]);
-  const first = [turn("system", "SYS"), turn("user", "The sea"), opened, "gen:is blue<|im_end|>"];
-  const one = ownInput(live(saved, first), chatML);
-  assert.equal(one.text, "The sea");
-  assert.equal(texts(one.tokens), "The sea");
-  assert.deepEqual(said(one.compose), ["user: The sea"], "the answer to the last message is not part of the prompt");
-
-  const two = ownInput(live(saved, [...first, "\n", turn("user", "And the sky?"), opened]), chatML);
+  const one = ownInput(LIVE.generated, chatML);
+  assert.equal(one.text, "Name the sea.");
+  assert.equal(texts(one.tokens), "Name the sea.");
+  assert.deepEqual(said(one.compose), [SYS, "user: Name the sea."], "the answer is not part of the prompt");
+  const two = ownInput(LIVE.reply, chatML);
   assert.equal(two.text, "And the sky?");
   assert.equal(texts(two.tokens), "And the sky?");
-  assert.deepEqual(said(withOwnText(two.compose, "And the sun?")), ["user: The sea", "assistant: is blue", "user: And the sun?"]);
-  // Three markers and a line break around each of the turns, and nothing of what was said.
-  assert.ok(two.around > 0 && !live(saved, []).tokens.length);
+  const next = said(withOwnText(two.compose, "And the sun?"));
+  assert.deepEqual([next.length, next[1], next[3]], [4, "user: Name the sea.", "user: And the sun?"]);
+  assert.ok(two.around > 0);
 });
 
-test("a cut or edited message shows what is left of it", () => {
-  const cut = ownInput(live(chat(["user", "The deep sea"]), [turn("system", "SYS"), "<|im_start|>user\nThe deep"]), chatML);
-  assert.equal(cut.text, "The deep");
-  assert.equal(texts(cut.tokens), "The deep");
-  assert.deepEqual(cut.compose.messages, [{ role: "user", content: "The deep" }], "sending it ends the message");
-  // What the model invents as the user's next words is not the reader's text.
-  const madeUp = ownInput(live(chat(["user", "Hi"]), [turn("user", "Hi"), opened, "gen:Hello<|im_end|>\n<|im_start|>user\nBye<|im_end|>"]), chatML);
-  assert.equal(madeUp.text, "Hi");
-  assert.deepEqual(said(madeUp.compose), ["user: Hi"]);
+test("a marker in the reader's words does not turn the chat into raw text", () => {
+  const own = ownInput(LIVE.marker, chatML), words = "What does <|im_end|> do?";
+  assert.deepEqual([own.text, texts(own.tokens), own.compose.mode, own.byHand], [words, words, "chat", false]);
+  assert.deepEqual(said(withOwnText(own.compose, "Next")), [SYS, "user: Next"]);
+  // Cut by hand as well, its turns cannot be read back. The chat that was sent stays, and the page says so.
+  const cut = ownInput(LIVE["marker cut"], chatML);
+  assert.equal(cut.byHand, true);
+  assert.equal(cut.compose, LIVE["marker cut"].compose);
+  assert.equal(cut.text, texts(cut.tokens));
 });
 
-test("a character spread over several tokens does not shift the text", () => {
-  const s = live(chat(["user", "Hi \uFFFD\uFFFD you"]), [turn("user", "Hi \uFFFD\uFFFD you"), opened], `${turn("user", "Hi 🧪 you")}${opened}`);
-  const own = ownInput(s, chatML);
-  assert.equal(own.text, "Hi 🧪 you");
-  assert.equal(texts(own.tokens), "Hi \uFFFD\uFFFD you");
-  // Raw text, while the model writes: the tokens are ahead of the text.
-  const raw = { mode: "raw", raw: "old", messages: [] };
-  for (const text of ["A 🧪", "A 🧪 red"]) assert.equal(ownInput(live(raw, ["A \uFFFD\uFFFD", "gen: red"], text), null).text, "A 🧪");
+test("a broken template still has the messages, so the original can be restored", () => {
+  for (const name of ["no end", "no start", "line end"]) {
+    const own = ownInput(LIVE[name], chatML);
+    assert.deepEqual([own.compose.mode, own.text, texts(own.tokens), own.byHand], ["chat", "Hi there", "Hi there", false], name);
+    assert.deepEqual(said({ ...own.compose, template: chatML }), [SYS, "user: Hi there"], name);
+  }
 });
 
-test("a chat format whose turns cannot be read back shows the whole prompt", () => {
-  const saved = chat(["system", "Be kind"], ["user", "Hi"]);
-  const same = ownInput(live(saved, ["<s>[INST] Be kind\n\nHi [/INST]", "gen: Hello"]), { kind: "mistral_instruct", start: "[INST] ", after_role: "", end: " [/INST]" });
-  assert.equal(same.text, "<s>[INST] Be kind\n\nHi [/INST]");
-  assert.equal(texts(same.tokens), same.text);
-  assert.equal(same.compose, saved, "nothing was added, so the messages can still be edited");
-  const more = ownInput(live(saved, ["<s>[INST] Be kind\n\nHi [/INST]", "gen: Hello", " more words"]), { kind: "mistral_instruct" });
-  assert.equal(more.compose.mode, "raw");
-  assert.equal(more.compose.raw, "<s>[INST] Be kind\n\nHi [/INST] Hello more words", "a later turn is not dropped");
+test("nothing changes for the editors while the model writes, also past an end marker", () => {
+  const more = ["Blue", "<|im_end|>", "\n", "<|im_start|>", "user", "\n", "Bye", "<|im_end|>"];
+  for (const name of ["reply", "reply cut", "raw sent", "marker cut"]) assert.deepEqual(ownInput(writing(LIVE[name], ...more), chatML), ownInput(LIVE[name], chatML), name);
+});
+
+test("a message that was cut by hand shows what is left of it", () => {
+  const cut = ownInput(LIVE["reply cut"], chatML), left = cut.compose.messages.at(-1);
+  assert.equal(cut.byHand, false);
+  assert.ok(left.content && "And the sky?".startsWith(left.content) && left.content !== "And the sky?");
+  assert.equal(cut.text, left.content);
+  assert.equal(texts(cut.tokens), left.content);
+  assert.deepEqual(left, { role: "user", content: cut.text }, "sending it ends the message");
+  assert.equal(cut.compose.messages.length, 4, "the earlier turns are kept");
 });
 
 test("saving one field elsewhere keeps an unsent edit of another field", () => {
@@ -127,4 +135,34 @@ test("arrow keys move between tokens on several lines", () => {
   assert.deepEqual([go(2, "ArrowDown"), go(4, "ArrowUp"), go(4, "ArrowDown"), go(1, "ArrowUp"), go(5, "ArrowDown")], [4, 1, 5, 1, 5]);
   assert.deepEqual([go(3, "Home"), go(3, "End"), go(3, "Home", true), go(3, "End", true)], [0, 5, 0, 5]);
   assert.deepEqual([go(3, "Enter"), go(3, "Tab"), go(3, "a"), go(3, "PageDown")], [null, null, null, null]);
+});
+
+test("a text that gets no answer opens the way again, and counts as sent if it had arrived", async () => {
+  const { patience } = await load("/src/api.ts");
+  const was = { ...useLab.getState() }, ms = patience.ms, realFetch = globalThis.fetch, keep = setTimeout(() => {}, 5000);
+  const before = { ...LIVE.generated, revision: 1, cache: {}, interventions: [], branches: [] };
+  const sent = { ...before.compose, messages: [{ role: "user", content: "New" }] };
+  let live = before;
+  patience.ms = 40;
+  globalThis.fetch = async (url, { signal }) => {
+    if (String(url).endsWith("/open")) return new Response(JSON.stringify({ workspace_id: "w" }));
+    if (String(url).endsWith("/state")) return new Response(JSON.stringify(live));
+    return new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)));
+  };
+  try {
+    for (const path of ["/compose", "/context"]) {
+      live = before;
+      useLab.setState({ state: before, generating: false, error: null });
+      await assert.rejects(sendText(path, sent), undefined, `${path} did not arrive`);
+      assert.ok(useLab.getState().error);
+      // The way is open again. This time the server had taken it in, and only its answer was lost.
+      live = { ...before, revision: 2, compose: sent };
+      assert.equal(await sendText(path, sent), true, path);
+      assert.equal(useLab.getState().error, null);
+      assert.equal(useLab.getState().state.revision, 2);
+    }
+  } finally {
+    clearTimeout(keep); patience.ms = ms; globalThis.fetch = realFetch;
+    useLab.setState({ state: was.state, generating: was.generating, error: was.error, trouble: was.trouble });
+  }
 });

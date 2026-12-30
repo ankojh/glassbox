@@ -7,8 +7,8 @@ import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { Seg, Skeleton, Switch } from "../components/ui";
 import { Info } from "../components/Info";
 import { moveChip, tokenName } from "../components/cellMoves";
-import { ownText, withOwnText } from "../lib/ownText";
-import { sendText, useDraft, usePromptWait, type Draft } from "../lib/promptDraft";
+import { BY_HAND, ownText, withOwnText } from "../lib/ownText";
+import { sendText, useDraft, useOwnInput, usePromptWait, type Draft } from "../lib/promptDraft";
 import { Fold } from "../shell/Page";
 import { openSection } from "../shell/sections";
 import { TextSandboxPanel } from "../text/TextSandboxPanel";
@@ -48,6 +48,7 @@ export function TokenPicker({ onPick, placeholder }: { onPick: (id: number) => v
 
 function YourText({ draft: { c, setC, dirty, apply, discard }, onCollapse }: { draft: Draft; onCollapse?: () => void }) {
   const wait = usePromptWait();
+  const { byHand } = useOwnInput();
   const [open, setOpen] = useState(true);
   return (
     <div className="side-section">
@@ -72,6 +73,7 @@ function YourText({ draft: { c, setC, dirty, apply, discard }, onCollapse }: { d
       </h2>
       <textarea id="your-text" hidden={!open} className="input" rows={3} value={ownText(c)} onChange={(e) => setC(withOwnText(c, e.target.value))}
         aria-label={c.mode === "raw" ? "Raw prompt" : "Your text"} />
+      {byHand && <p className="faint">{BY_HAND}</p>}
       {dirty && (
         <div className="row">
           <button type="button" className="btn" disabled={!!wait} onClick={() => void apply()}>Apply prompt</button>
@@ -87,7 +89,6 @@ function Roles({ draft: { c, setC, dirty, apply } }: { draft: Draft }) {
   const state = useLab((s) => s.state)!;
   const wait = usePromptWait();
   const [reply, setReply] = useState("");
-  const endsWithAssistant = state.text.trimEnd().endsWith("<|im_end|>");
   return (
     <>
       <div className="row">
@@ -134,9 +135,8 @@ function Roles({ draft: { c, setC, dirty, apply } }: { draft: Draft }) {
           <input className="input" style={{ flex: 1 }} placeholder="Reply as the user…" value={reply} onChange={(e) => setReply(e.target.value)} aria-label="Reply as user"
             onKeyDown={async (e) => {
               if (e.key === "Enter" && reply.trim()) {
-                const pre = endsWithAssistant ? "\n" : "<|im_end|>\n";
                 try {
-                  if (await sendText("/context", { op: "append_text", text: `${pre}<|im_start|>user\n${reply}<|im_end|>\n<|im_start|>assistant\n` })) setReply((typed) => (typed === reply ? "" : typed));
+                  if (await sendText("/context", { op: "reply", text: reply })) setReply((typed) => (typed === reply ? "" : typed));
                 } catch { /* The reason shows at the top of the page, and the reply stays here. */ }
               }
             }} />
