@@ -306,6 +306,12 @@ function CdfBar({ record }: { record: AnyObj }) {
   const colors = ["#4c6ef5", "#15aabf", "#37b24d", "#f59f00", "#e64980", "#7950f2", "#fd7e14", "#20c997"];
   return (
     <div className="col" style={{ gap: 4 }} data-testid="sampling-draw-bar">
+      {/* The words stand outside the drawing, because it is stretched to the width of the page and would stretch them too. */}
+      <div className="small" style={{ position: "relative", height: 18, fontFamily: "var(--mono)", color: "var(--text-2)" }} aria-hidden="true">
+        <span style={{ position: "absolute", whiteSpace: "nowrap", ...(uPos === null ? { left: 0 } : uPos > 50 ? { right: `${100 - uPos}%` } : { left: `${uPos}%` }) }}>
+          {sampled ? `u=${fmtCell(draw.u, 4)}` : draw.manual ? "manual next ID: no final uniform draw" : "greedy: no uniform draw; chosen is argmax"}
+        </span>
+      </div>
       <svg width="100%" height="46" viewBox="0 0 1000 46" preserveAspectRatio="none" role="img" aria-label="Final probability CDF intervals and uniform draw">
         <rect x={0} y={12} width={1000} height={22} fill="var(--surface-2)" stroke="var(--border)" />
         {rows.map((r, i) => {
@@ -330,12 +336,8 @@ function CdfBar({ record }: { record: AnyObj }) {
           <rect x={(loPos / 100) * 1000} y={8} width={Math.max(1, ((hiPos - loPos) / 100) * 1000)} height={30} fill="none" stroke="var(--accent)" strokeWidth={2} />
         )}
         {sampled && uPos != null && (
-          <>
-            <line x1={uPos * 10} x2={uPos * 10} y1={2} y2={44} stroke="#e8590c" strokeWidth={3} />
-            <text x={Math.min(960, Math.max(4, uPos * 10 + 5))} y={10} fontSize={12} fill="#e8590c" fontFamily="var(--mono)">u={fmtCell(draw.u, 4)}</text>
-          </>
+          <line x1={uPos * 10} x2={uPos * 10} y1={2} y2={44} stroke="#e8590c" strokeWidth={3} />
         )}
-        {!sampled && <text x={8} y={10} fontSize={12} fill="var(--text-3)" fontFamily="var(--mono)">{draw.manual ? "manual next ID: no final uniform draw" : "greedy: no uniform draw; chosen is argmax"}</text>}
       </svg>
       <span className="faint small">
         {sampled
