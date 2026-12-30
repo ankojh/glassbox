@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api";
 import { useLab } from "../store";
 import { Card } from "../components/ui";
+import { CellGrid } from "../components/CellGrid";
+import { tokenName } from "../components/cellMoves";
 import { controlApi } from "../control";
 import { refreshStatus } from "../debug/controller";
 
@@ -776,64 +778,42 @@ export function ScoresWorkbench({ mode, compact = false }: { mode: Mode; compact
                 </div>
                 {heat && Array.isArray(heatStage) ? (
                   <>
-                    <div className="scroll-x" style={{ overflow: "auto", maxHeight: 420 }}>
-                      <div style={{ display: "inline-grid", gridTemplateColumns: `46px repeat(${heatCols.length}, 16px)`, gap: 1, alignItems: "center" }} data-testid="scores-heatmap">
-                        <div />
-                        {heatCols.map((c) => (
-                          <button
-                            key={`c${c}`}
-                            type="button"
-                            title={`key #${c} ${rowCells[c]?.token_text ?? ""} · click to select column`}
-                            onClick={() => { setKeyInput(String(c)); setEditKey(String(c)); keyTouched.current = true; }}
-                            style={{ border: "none", background: "transparent", color: c === selInfo.key ? "var(--accent)" : "var(--text-3)", fontSize: 8, padding: 0, cursor: "pointer", fontWeight: c === selInfo.key ? 700 : 400 }}
-                          >
-                            {c}
-                          </button>
-                        ))}
-                        {heatRows.map((r, ri) => (
-                          <React.Fragment key={`r${r}`}>
-                            <button
-                              type="button"
-                              title={`query #${r} ${rowCells[r]?.token_text ?? ""} · click to select row`}
-                              onClick={() => { setTokenInput(String(r)); setEditToken(String(r)); tokenTouched.current = true; }}
-                              style={{ border: "none", background: "transparent", color: r === selInfo.token ? "var(--accent)" : "var(--text-3)", fontSize: 8.5, padding: 0, cursor: "pointer", textAlign: "right", fontWeight: r === selInfo.token ? 700 : 400 }}
-                            >
-                              {r}
-                            </button>
-                            {heatCols.map((c, ci) => {
-                              const v = heatStage[ri]?.[ci];
-                              const isSel = r === selInfo.token && c === selInfo.key;
-                              const maskedCell = !!heatMasked?.[ri]?.[ci];
-                              const code = heatCodes?.[ri]?.[ci] || "ok";
-                              const missing = v === null || v === undefined;
-                              const bg = heatBackground(v, stageId, heatMaxAbs);
-                              return (
-                                <button
-                                  key={`c${c}`}
-                                  type="button"
-                                  title={`query #${r} → key #${c} (${stageId})\nvalue ${v === null || v === undefined ? "missing (null)" : v === "-inf" ? "−inf masked" : fmtCell(v, 6)}\nmask: ${code}${maskedCell ? " · −inf" : ""}\nclick to select row/col`}
-                                  onClick={() => selectCell(r, c)}
-                                  data-testid={isSel ? "scores-heatmap-selected-cell" : `scores-heat-cell-${r}-${c}`}
-                                  style={{
-                                    width: 16, height: 14, padding: 0,
-                                    border: isSel ? "2px solid var(--text)" : maskedCell ? "1px solid #222" : "1px solid rgba(0,0,0,0.08)",
-                                    borderRadius: 2, background: bg, cursor: "pointer",
-                                    boxShadow: isSel ? "0 0 0 1px var(--accent)" : undefined,
-                                    color: maskedCell ? "#fff" : missing ? "#666" : "transparent",
-                                    fontSize: 8, lineHeight: "12px",
-                                  }}
-                                >
-                                  {maskedCell ? "∞" : missing ? "?" : ""}
-                                </button>
-                              );
-                            })}
-                          </React.Fragment>
-                        ))}
-                      </div>
-                    </div>
+                    <CellGrid
+                      label={`${stageTitle} by query and key`} testId="scores-heatmap" cellWidth={16} cellHeight={14} headWidth={46} maxHeight={420}
+                      selected={{ r: heatRows.indexOf(Number(selInfo.token)), c: heatCols.indexOf(Number(selInfo.key)) }}
+                      colHeads={heatCols.map((c) => ({
+                        key: c, text: c, selected: c === selInfo.key,
+                        label: `key ${c} ${tokenName(rowCells[c]?.token_text)}`,
+                        title: `key #${c} ${rowCells[c]?.token_text ?? ""} · click to select column`,
+                        onPick: () => { setKeyInput(String(c)); setEditKey(String(c)); keyTouched.current = true; },
+                      }))}
+                      rowHeads={heatRows.map((r) => ({
+                        key: r, text: r, selected: r === selInfo.token,
+                        label: `query ${r} ${tokenName(rowCells[r]?.token_text)}`,
+                        title: `query #${r} ${rowCells[r]?.token_text ?? ""} · click to select row`,
+                        onPick: () => { setTokenInput(String(r)); setEditToken(String(r)); tokenTouched.current = true; },
+                      }))}
+                      cell={(ri, ci) => {
+                        const r = heatRows[ri], c = heatCols[ci], v = heatStage[ri]?.[ci];
+                        const isSel = r === selInfo.token && c === selInfo.key;
+                        const maskedCell = !!heatMasked?.[ri]?.[ci];
+                        const code = heatCodes?.[ri]?.[ci] || "ok";
+                        const missing = v === null || v === undefined;
+                        const value = missing ? "missing" : v === "-inf" ? "−inf" : fmtCell(v, 6);
+                        return {
+                          label: `query ${r}, key ${c}, value ${value}, ${maskedCell ? `masked: ${code.replaceAll("_", " ")}` : "not masked"}`,
+                          title: `query #${r} → key #${c} (${stageId})\nvalue ${missing ? "missing (null)" : v === "-inf" ? "−inf masked" : value}\nmask: ${code}${maskedCell ? " · −inf" : ""}\nclick to select row/col`,
+                          text: maskedCell ? "∞" : missing ? "?" : "",
+                          background: heatBackground(v, stageId, heatMaxAbs), border: maskedCell ? "1px solid #222" : undefined,
+                          color: maskedCell ? "#fff" : missing ? "#666" : "transparent",
+                          selected: isSel, testId: isSel ? "scores-heatmap-selected-cell" : `scores-heat-cell-${r}-${c}`,
+                        };
+                      }}
+                      onPick={(ri, ci) => selectCell(heatRows[ri], heatCols[ci])}
+                    />
                     <div className="faint small">
                       window rows {heat.row_start}..{Number(heat.row_start) + Number(heat.row_count) - 1} · cols {heat.col_start}..{Number(heat.col_start) + Number(heat.col_count) - 1} ({heat.rows}×{heat.cols} total).
-                      Click a cell or header to select that row/column. {heat.labels?.grid}
+                      Click a cell or header to select that row/column, or move with the arrow keys and press Enter. {heat.labels?.grid}
                     </div>
                     <div className="row" style={{ gap: 6, flexWrap: "wrap", fontSize: 11 }}>
                       <span className="pill"><span style={{ display: "inline-block", width: 12, height: 10, background: "rgba(237,132,44,0.8)", marginRight: 4 }} /> positive / high</span>

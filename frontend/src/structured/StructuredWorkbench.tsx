@@ -748,12 +748,10 @@ export function StructuredWorkbench() {
                 )}
                 <label className="small">seed <input className="input num" type="number" value={seed} onChange={(e) => setSeed(parseInt(e.target.value) || 0)} aria-label="Sample seed" /></label>
               </div>
-              <Field label="sampler stage order (comma separated; e.g. temperature, top_k, top_p, min_p, typical, xtc, penalties, bias)">
+              <Field label="sampler stage order (comma separated; e.g. temperature, top_k, top_p, min_p, typical, xtc, penalties, bias)"
+                hint={<>All stages: {STAGES.join(", ")}. Pre-chain masks logits before these stages; post-chain runs them on raw logits and intersects/renormalizes the final support (and can detect no allowed survivors).</>}>
                 <input className="input mono" value={orderText} onChange={(e) => setOrderText(e.target.value)} aria-label="Sampler stage order" data-testid="structured-order" />
               </Field>
-              <div className="small faint">
-                All stages: {STAGES.join(", ")}. Pre-chain masks logits before these stages; post-chain runs them on raw logits and intersects/renormalizes the final support (and can detect no allowed survivors).
-              </div>
               <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                 <button className="btn sm accent" disabled={!!busy} onClick={start} data-testid="structured-start">Start constrained run</button>
                 <button className="btn sm" disabled={!!busy || !engine || engine.status !== "active"} onClick={step} data-testid="structured-step">Step next token</button>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Card } from "../components/ui";
 import {
   notebookApi,
@@ -318,6 +318,7 @@ function ParetoChart({ result }: { result: AnyObj }) {
 
 export function NotebookWorkbench() {
   // ---- records state
+  const ids = useId();
   const [records, setRecords] = useState<RecordSummary[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [recordName, setRecordName] = useState("Experiment 1");
@@ -750,12 +751,14 @@ export function NotebookWorkbench() {
           <input
             ref={fileRef}
             type="file"
+            aria-label="Manifest file"
             accept="application/json,.json"
             onChange={(e) => void onImportFile(e.target.files?.[0])}
             data-testid="nb-import-file"
           />
           <textarea
             className="input nb-import-text"
+            aria-label="Manifest JSON"
             rows={3}
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
@@ -813,6 +816,7 @@ export function NotebookWorkbench() {
                   ? (CONTROL_OPTIONS.find((o) => o.v === ax.control)?.kind === "enum" ? "sample,greedy,mirostat (discrete; leave blank to use min..max for floats)" : "optional discrete values; blank = min..max")
                   : (CONTROL_OPTIONS.find((o) => o.v === ax.control)?.kind === "enum" ? "sample,greedy,mirostat" : "values: 0.2,0.8")}
                 aria-label={`axis ${idx + 1} values`}
+                aria-describedby={mode === "random" ? `${ids}-random` : undefined}
                 data-testid={`nb-axis-values-${idx}`}
               />
             {mode === "random" && (
@@ -828,17 +832,17 @@ export function NotebookWorkbench() {
           <button type="button" className="btn sm" onClick={addAxis} disabled={axes.length >= 6} data-testid="nb-axis-add">Add axis</button>
         </div>
         {mode === "random" && (
-          <div className="faint small">For random mode leave values blank to sample uniformly between min/max, or enter discrete values to sample from that list.</div>
+          <div id={`${ids}-random`} className="faint small">For random mode leave values blank to sample uniformly between min/max, or enter discrete values to sample from that list.</div>
         )}
 
         <div className="nb-objectives">
           {objectives.map((ob, i) => (
             <div className="nb-axis" key={i}>
-              <span className="label small">objective {i + 1}</span>
-              <select className="input nb-select" value={ob.metric} onChange={(e) => setObjectives(objectives.map((o, j) => j === i ? { ...o, metric: e.target.value } : o))} data-testid={`nb-objective-metric-${i}`}>
+              <label className="label small" htmlFor={`${ids}-objective-${i}`}>objective {i + 1}</label>
+              <select id={`${ids}-objective-${i}`} aria-label={`objective ${i + 1} metric`} className="input nb-select" value={ob.metric} onChange={(e) => setObjectives(objectives.map((o, j) => j === i ? { ...o, metric: e.target.value } : o))} data-testid={`nb-objective-metric-${i}`}>
                 {METRIC_OPTIONS.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
               </select>
-              <select className="input nb-select-sm" value={ob.direction} onChange={(e) => setObjectives(objectives.map((o, j) => j === i ? { ...o, direction: e.target.value as "max" | "min" } : o))} data-testid={`nb-objective-direction-${i}`}>
+              <select aria-label={`objective ${i + 1} direction`} className="input nb-select-sm" value={ob.direction} onChange={(e) => setObjectives(objectives.map((o, j) => j === i ? { ...o, direction: e.target.value as "max" | "min" } : o))} data-testid={`nb-objective-direction-${i}`}>
                 <option value="max">maximize</option>
                 <option value="min">minimize</option>
               </select>

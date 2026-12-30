@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api";
 import { useLab } from "../store";
 import { Card } from "../components/ui";
+import { CellGrid } from "../components/CellGrid";
 import { controlApi } from "../control";
 import { refreshStatus } from "../debug/controller";
 
@@ -1163,53 +1164,36 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                     <span className="pill">cols freq pairs {heatCols}</span>
                     <span className="pill">selected freq {selInfo.frequency_index} / pair {selInfo.pair_index}</span>
                   </div>
-                  <div className="scroll-x" style={{ overflow: "auto", maxHeight: 430 }}>
-                    <div style={{ display: "inline-grid", gridTemplateColumns: `42px repeat(${heatCols}, 15px)`, gap: 1, alignItems: "center" }} data-testid="position-heatmap">
-                      <div />
-                      {heatGrid.frequency_indices?.map((fi: number, c: number) => (
-                        <button
-                          key={`f${c}`}
-                          type="button"
-                          title={`frequency index ${fi} · pair ${c} · wavelength ${fmtCell(heatGrid.wavelengths?.[c], 3)} tokens`}
-                          onClick={() => setFreqInput(String(fi))}
-                          style={{ border: "none", background: "transparent", color: c === heatSelectedCol ? "var(--accent)" : "var(--text-3)", fontSize: 8, padding: 0, cursor: "pointer", fontWeight: c === heatSelectedCol ? 700 : 400 }}
-                        >
-                          {fi}
-                        </button>
-                      ))}
-                      {Array.from({ length: heatRows }, (_, r) => (
-                        <React.Fragment key={`r${r}`}>
-                          <span style={{ fontSize: 8.5, color: r === heatSelectedRow ? "var(--accent)" : "var(--text-3)", textAlign: "right", paddingRight: 3, fontWeight: r === heatSelectedRow ? 700 : 400 }}>
-                            {heatGrid.positions?.[r]}
-                          </span>
-                          {Array.from({ length: heatCols }, (_, c) => {
-                            const val = cellValue(r, c);
-                            const isSel = r === heatSelectedRow && c === heatSelectedCol;
-                            const bg = selectedHeatMetric === "angle_deg" ? angleColor(val) : heatColor(val);
-                            const ang = heatGrid.angles_deg?.[r]?.[c];
-                            const cosv = heatGrid.cos?.[r]?.[c];
-                            const sinv = heatGrid.sin?.[r]?.[c];
-                            return (
-                              <button
-                                key={`c${c}`}
-                                type="button"
-                                title={`position ${heatGrid.positions?.[r]} · freq ${heatGrid.frequency_indices?.[c]} (pair ${c})\nangle ${fmtCell(ang, 5)}° · cos ${fmtCell(cosv, 6)} · sin ${fmtCell(sinv, 6)} · wavelength ${fmtCell(heatGrid.wavelengths?.[c], 3)} tok`}
-                                onClick={() => setFreqInput(String(heatGrid.frequency_indices?.[c] ?? c))}
-                                data-testid={isSel ? "position-heatmap-selected-cell" : undefined}
-                                style={{
-                                  width: 15, height: 13, padding: 0, border: isSel ? "2px solid var(--text)" : "1px solid rgba(0,0,0,0.08)",
-                                  borderRadius: 2, background: bg, cursor: "pointer",
-                                  boxShadow: isSel ? "0 0 0 1px var(--accent)" : undefined,
-                                }}
-                              />
-                            );
-                          })}
-                        </React.Fragment>
-                      ))}
-                    </div>
-                  </div>
+                  <CellGrid
+                    label="Position by frequency" testId="position-heatmap" cellWidth={15} cellHeight={13} headWidth={42} maxHeight={430}
+                    selected={heatSelectedRow == null || heatSelectedCol == null ? null : { r: Number(heatSelectedRow), c: Number(heatSelectedCol) }}
+                    colHeads={Array.from({ length: heatCols }, (_, c) => {
+                      const fi = heatGrid.frequency_indices?.[c] ?? c;
+                      const wavelength = fmtCell(heatGrid.wavelengths?.[c], 3);
+                      return {
+                        key: fi, text: fi, selected: c === heatSelectedCol, onPick: () => setFreqInput(String(fi)),
+                        label: `frequency ${fi}, pair ${c}, wavelength ${wavelength} tokens`,
+                        title: `frequency index ${fi} · pair ${c} · wavelength ${wavelength} tokens`,
+                      };
+                    })}
+                    rowHeads={Array.from({ length: heatRows }, (_, r) => ({ key: heatGrid.positions?.[r] ?? r, text: heatGrid.positions?.[r], selected: r === heatSelectedRow, label: `position ${heatGrid.positions?.[r]}` }))}
+                    cell={(r, c) => {
+                      const val = cellValue(r, c);
+                      const isSel = r === heatSelectedRow && c === heatSelectedCol;
+                      const at = `position ${heatGrid.positions?.[r]}`, freq = heatGrid.frequency_indices?.[c];
+                      const angle = `angle ${fmtCell(heatGrid.angles_deg?.[r]?.[c], 5)}°`;
+                      const cos = `cos ${fmtCell(heatGrid.cos?.[r]?.[c], 6)}`, sin = `sin ${fmtCell(heatGrid.sin?.[r]?.[c], 6)}`;
+                      return {
+                        label: `${at}, frequency ${freq}, ${angle}, ${cos}, ${sin}`,
+                        title: `${at} · freq ${freq} (pair ${c})\n${angle} · ${cos} · ${sin} · wavelength ${fmtCell(heatGrid.wavelengths?.[c], 3)} tok`,
+                        background: selectedHeatMetric === "angle_deg" ? angleColor(val) : heatColor(val),
+                        selected: isSel, testId: isSel ? "position-heatmap-selected-cell" : undefined,
+                      };
+                    }}
+                    onPick={(_, c) => setFreqInput(String(heatGrid.frequency_indices?.[c] ?? c))}
+                  />
                   <div className="faint small" style={{ marginTop: 4 }}>
-                    {heatGrid.labels?.grid}. {heatGrid.labels?.angle}. Click a column header or cell to select that frequency index; cell color is {selectedHeatMetric === "angle_deg" ? "angle hue" : "diverging blue (−1) → orange (+1)"}.
+                    {heatGrid.labels?.grid}. {heatGrid.labels?.angle}. Click a column header or cell to select that frequency index, or move with the arrow keys and press Enter; cell color is {selectedHeatMetric === "angle_deg" ? "angle hue" : "diverging blue (−1) → orange (+1)"}.
                   </div>
                 </>
               ) : (

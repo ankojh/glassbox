@@ -209,6 +209,22 @@ a { color: var(--accent); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .scroll-x { overflow-x: auto; max-width: 100%; }
 .scroll-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A heatmap of buttons (components/CellGrid). The lines are only there for screen readers. */
+.cell-scroll { overflow: auto; }
+.cell-grid { display: inline-grid; gap: 1px; align-items: center; }
+.cell-line, .cell-head-box { display: contents; }
+.cell { height: var(--cell-h); padding: 0; border: 1px solid rgba(0,0,0,0.08); border-radius: 2px; cursor: pointer; font-size: 8px; line-height: 12px; }
+.cell.on { border: 2px solid var(--text); box-shadow: 0 0 0 1px var(--accent); }
+.cell, button.cell-head { scroll-margin: 6px; }
+.app .cell-grid button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; position: relative; z-index: 1; }
+/* Inside the edge, because a heading touches the side of the scrolling box. */
+.app .cell-grid button.cell-head:focus-visible { outline-width: 2px; outline-offset: -2px; }
+.cell-head { border: 0; background: transparent; color: var(--text-3); font-size: 8px; padding: 0; min-width: 0; overflow: hidden; white-space: nowrap; }
+.cell-head.on { color: var(--accent); font-weight: 700; }
+.cell-line > .cell-head[role="rowheader"], [role="rowheader"] > .cell-head { font-size: 8.5px; text-align: right; }
+.cell-line > .cell-head[role="rowheader"] { padding-right: 3px; }
+button.cell-head { cursor: pointer; }
+.cell-readout { min-height: 1.45em; overflow-wrap: anywhere; color: var(--text-2); }
 .divider { height: 1px; background: var(--border); }
 
 .btn {

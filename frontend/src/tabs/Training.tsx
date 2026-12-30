@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useApi, useLab, useRun } from "../store";
 import { Card, Check, ErrorBox, Explain, Field, Loading, Num, Seg, Slider, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
@@ -21,6 +21,7 @@ import { useWeightReset, useWeightsCleared } from "../weights/reset";
 import { needsLayer, scopeAvailable, scopeSize, TRAIN_SCOPES, trainBlocked, useModelShape, type TrainScope } from "../model/shape";
 
 export function Training() {
+  const id = useId();
   const tr = useRun<any>();
   const ev = useRun<any>();
   const [text, setText] = useState("Q: What is the name of the lab's mascot?\nA: The lab's mascot is a purple axolotl named Ziggy.");
@@ -41,6 +42,7 @@ export function Training() {
   const scope = available(pickedScope) ? pickedScope : "all";
   const blocked = trainBlocked(tensors, scope, layer, m, order);
   const missing = TRAIN_SCOPES.filter((s) => !available(s.v));
+  const noteShown = !m.special && tensors.length > 0 && missing.length > 0;
   const [opt, setOpt] = useState<"adam" | "sgd">("adam");
   const [evalText, setEvalText] = useState("The capital of France is Paris. Water boils at 100 degrees Celsius.");
   const losses: number[] = tr.data?.losses ?? [];
@@ -91,8 +93,8 @@ export function Training() {
           <Check label="only learn the answer (don't train on the prompt part)" checked={onlyAnswer} onChange={setOnlyAnswer} />
           {onlyAnswer && <Field label="prompt part (must be the start of the training text)"><input className="input mono" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></Field>}
           <div className="row">
-            <span className="label">Weights allowed to change</span>
-            <select className="input" value={scope} onChange={(e) => setScope(e.target.value as TrainScope)} aria-label="Scope" disabled={!!m.special}>
+            <label className="label" htmlFor={`${id}-scope`}>Weights allowed to change</label>
+            <select id={`${id}-scope`} aria-describedby={noteShown ? `${id}-note` : undefined} className="input" value={scope} onChange={(e) => setScope(e.target.value as TrainScope)} aria-label="Scope" disabled={!!m.special}>
               {TRAIN_SCOPES.map((s) => (
                 <option key={s.v} value={s.v} disabled={!available(s.v)}>
                   {s.l}{!available(s.v) ? " (not on this model)" : tensors.length && !needsLayer(s.v) ? ` (${scopeSize(tensors, s.v, layer)})` : ""}
@@ -101,14 +103,14 @@ export function Training() {
             </select>
             {needsLayer(scope) && layers > 0 && (
               <>
-                <span className="faint">layer</span>
-                <Num value={layer} onChange={(v) => setLayer({ layer: v, model: m.name })} min={0} max={layers - 1} label="Layer" />
+                <label className="faint" htmlFor={`${id}-layer`}>layer</label>
+                <Num id={`${id}-layer`} value={layer} onChange={(v) => setLayer({ layer: v, model: m.name })} min={0} max={layers - 1} label="Layer" />
                 <span className="faint">{layers === 1 ? "the only one" : `0 to ${layers - 1}`}{!blocked && ` · ${scopeSize(tensors, scope, layer)} numbers`}</span>
               </>
             )}
           </div>
-          {!m.special && tensors.length > 0 && missing.length > 0 && (
-            <p className="faint" data-testid="train-scope-note" style={{ margin: 0 }}>
+          {noteShown && (
+            <p id={`${id}-note`} className="faint" data-testid="train-scope-note" style={{ margin: 0 }}>
               Quick training finds parts by the names Llama-style models use, and this model names its parts differently. You can still train everything, or all MLPs. To try the other choices, load a Llama-style model in Model builder.
             </p>
           )}

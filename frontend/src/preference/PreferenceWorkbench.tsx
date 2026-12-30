@@ -576,11 +576,10 @@ export function PreferenceWorkbench() {
           <Field label="Prompt (leave blank to take from selected preference train row)">
             <textarea className="input" rows={2} aria-label="On-policy prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
           </Field>
-          <Field label="Built-in reward function">
+          <Field label="Built-in reward function" hint={<>{rewardOptions[rewardFn]?.definition || "deterministic built-in reward"} Formula: <span className="mono">{rewardOptions[rewardFn]?.formula || "—"}</span></>}>
             <select className="input" aria-label="On-policy reward function" value={rewardFn} onChange={(e) => setRewardFn(e.target.value)}>
               {Object.entries(rewardOptions).map(([k, v]: any) => <option key={k} value={k}>{v.label} ({k})</option>)}
             </select>
-            <div className="small faint" style={{ marginTop: 3 }}>{rewardOptions[rewardFn]?.definition || "deterministic built-in reward"} Formula: <span className="mono">{rewardOptions[rewardFn]?.formula || "—"}</span></div>
           </Field>
           <div className="grid2">
             <Field label="Target tokens">

@@ -537,8 +537,8 @@ export function OptimizerWorkbench() {
                       <Field label="name"><input className="input mono" style={{ width: 130 }} value={groupDraft.name} onChange={(e) => setGroupDraft({ ...groupDraft, name: e.target.value })} /></Field>
                       <Field label="lr override"><input className="input mono" style={{ width: 84 }} placeholder="inherit" value={groupDraft.lr} onChange={(e) => setGroupDraft({ ...groupDraft, lr: e.target.value })} /></Field>
                       <Field label="momentum"><input className="input mono" style={{ width: 64 }} placeholder="inherit" value={groupDraft.momentum} onChange={(e) => setGroupDraft({ ...groupDraft, momentum: e.target.value })} /></Field>
-                      <Field label="betas"><input className="input mono" style={{ width: 54 }} placeholder="b1" value={groupDraft.beta1} onChange={(e) => setGroupDraft({ ...groupDraft, beta1: e.target.value })} />
-                        <input className="input mono" style={{ width: 62 }} placeholder="b2" value={groupDraft.beta2} onChange={(e) => setGroupDraft({ ...groupDraft, beta2: e.target.value })} /></Field>
+                      <Field label="betas"><input className="input mono" style={{ width: 54 }} placeholder="b1" aria-label="beta 1" value={groupDraft.beta1} onChange={(e) => setGroupDraft({ ...groupDraft, beta1: e.target.value })} />
+                        <input className="input mono" style={{ width: 62 }} placeholder="b2" aria-label="beta 2" value={groupDraft.beta2} onChange={(e) => setGroupDraft({ ...groupDraft, beta2: e.target.value })} /></Field>
                       <Field label="eps"><input className="input mono" style={{ width: 78 }} placeholder="inherit" value={groupDraft.eps} onChange={(e) => setGroupDraft({ ...groupDraft, eps: e.target.value })} /></Field>
                       <Field label="wd override"><input className="input mono" style={{ width: 74 }} placeholder="inherit" value={groupDraft.weightDecay} onChange={(e) => setGroupDraft({ ...groupDraft, weightDecay: e.target.value })} /></Field>
                     </div>

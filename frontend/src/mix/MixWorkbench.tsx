@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../api";
 import { useLab } from "../store";
 import { Card } from "../components/ui";
+import { CellGrid } from "../components/CellGrid";
+import { tokenName } from "../components/cellMoves";
 import { controlApi } from "../control";
 import { refreshStatus } from "../debug/controller";
 
@@ -761,57 +763,30 @@ export function MixWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
                 {massTotals?.mass_differs_from_probability_total && <span className="pill warn">mass ≠ probability total (z uses post-hook mass)</span>}
               </div>
               <div className="small faint" style={{ marginTop: 4 }}>{pv.matrix_formula} · {pv.labels?.probability}</div>
-              <div className="label" style={{ marginTop: 8 }}>signed contribution matrix · rows = key tokens · cols = d_head (click a cell)</div>
-              <div className="scroll-x" style={{ maxHeight: 320, overflow: "auto" }}>
-                <div
-                  data-testid="mix-pattern-v-matrix"
-                  style={{ display: "inline-grid", gridTemplateColumns: `86px repeat(${dh}, 14px)`, gap: 1, alignItems: "center" }}
-                >
-                  <div />
-                  {Array.from({ length: dh }, (_, d) => (
-                    <button
-                      key={`d${d}`}
-                      type="button"
-                      title={`select dim ${d}`}
-                      onClick={() => pickDim(d)}
-                      style={{ border: "none", background: "transparent", color: d === Number(selInfo.dim) ? "var(--accent)" : "var(--text-3)", fontSize: 8, padding: 0, cursor: "pointer", fontWeight: d === Number(selInfo.dim) ? 700 : 400 }}
-                    >
-                      {d}
-                    </button>
-                  ))}
-                  {keysRows.map((kr) => (
-                    <React.Fragment key={`k${kr.key}`}>
-                      <button
-                        type="button"
-                        title={`key #${kr.key} ${kr.token_text ?? ""} · mass ${fmtCell(kr.post_hook_mass, 5)} · click to select key`}
-                        onClick={() => pickKey(kr.key)}
-                        style={{ border: "none", background: "transparent", color: kr.key === Number(selInfo.key) ? "var(--accent)" : "var(--text-3)", fontSize: 8.5, padding: 0, cursor: "pointer", textAlign: "right", fontWeight: kr.key === Number(selInfo.key) ? 700 : 400, overflow: "hidden", whiteSpace: "nowrap" }}
-                      >
-                        #{kr.key} {String(kr.token_text ?? "").slice(0, 6)}
-                      </button>
-                      {Array.from({ length: dh }, (_, d) => {
-                        const v = matrix?.[kr.key]?.[d];
-                        const isSel = kr.key === Number(selInfo.key) && d === Number(selInfo.dim);
-                        return (
-                          <button
-                            key={`c${d}`}
-                            type="button"
-                            title={`key #${kr.key} (${kr.token_text ?? ""}) · dim ${d}\nmass ${fmtCell(kr.post_hook_mass, 5)} × V ${fmtCell(kr.v_vector?.[d], 5)} = signed ${fmtCell(v, 6)}\nclick to select key and dim`}
-                            data-testid={isSel ? "mix-matrix-selected-cell" : `mix-matrix-cell-${kr.key}-${d}`}
-                            onClick={() => { pickKey(kr.key); pickDim(d); }}
-                            style={{
-                              width: 14, height: 13, padding: 0,
-                              border: isSel ? "2px solid var(--text)" : "1px solid rgba(0,0,0,0.08)",
-                              borderRadius: 2, background: signedBg(v, matrixMaxAbs), cursor: "pointer",
-                              boxShadow: isSel ? "0 0 0 1px var(--accent)" : undefined,
-                            }}
-                          />
-                        );
-                      })}
-                    </React.Fragment>
-                  ))}
-                </div>
-              </div>
+              <div className="label" style={{ marginTop: 8 }}>signed contribution matrix · rows = key tokens · cols = d_head (click a cell, or use the arrow keys and Enter)</div>
+              <CellGrid
+                label="Signed contribution by key and dimension" testId="mix-pattern-v-matrix" cellWidth={14} cellHeight={13} headWidth={86} maxHeight={320}
+                selected={{ r: keysRows.findIndex((kr) => kr.key === Number(selInfo.key)), c: Number(selInfo.dim) }}
+                colHeads={Array.from({ length: dh }, (_, d) => ({ key: d, text: d, selected: d === Number(selInfo.dim), label: `dimension ${d}`, title: `select dim ${d}`, onPick: () => pickDim(d) }))}
+                rowHeads={keysRows.map((kr) => ({
+                  key: kr.key, text: `#${kr.key} ${String(kr.token_text ?? "").slice(0, 6)}`, selected: kr.key === Number(selInfo.key),
+                  label: `key ${kr.key} ${tokenName(kr.token_text)}, mass ${fmtCell(kr.post_hook_mass, 5)}`,
+                  title: `key #${kr.key} ${kr.token_text ?? ""} · mass ${fmtCell(kr.post_hook_mass, 5)} · click to select key`,
+                  onPick: () => pickKey(kr.key),
+                }))}
+                cell={(r, d) => {
+                  const kr = keysRows[r], v = matrix?.[kr.key]?.[d];
+                  const isSel = kr.key === Number(selInfo.key) && d === Number(selInfo.dim);
+                  const sum = `mass ${fmtCell(kr.post_hook_mass, 5)} × V ${fmtCell(kr.v_vector?.[d], 5)} = signed ${fmtCell(v, 6)}`;
+                  return {
+                    label: `key ${kr.key} ${tokenName(kr.token_text)}, dimension ${d}, ${sum}`,
+                    title: `key #${kr.key} (${kr.token_text ?? ""}) · dim ${d}\n${sum}\nclick to select key and dim`,
+                    background: signedBg(v, matrixMaxAbs),
+                    selected: isSel, testId: isSel ? "mix-matrix-selected-cell" : `mix-matrix-cell-${kr.key}-${d}`,
+                  };
+                }}
+                onPick={(r, d) => { pickKey(keysRows[r].key); pickDim(d); }}
+              />
               <div className="faint small">orange = positive signed result · blue = negative · matrix is derived from captured post-hook pattern × post-hook V and validated against value_mix.</div>
               <div className="label" style={{ marginTop: 8 }}>per-key contributions · selected row/head/dim {selInfo.dim} (key links probability and signed result)</div>
               <div className="scroll-x" style={{ maxHeight: 210, overflow: "auto" }}>

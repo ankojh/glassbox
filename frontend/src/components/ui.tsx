@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { gradientCss, RampName } from "../lib/color";
 import { Info } from "./Info";
+import { wireField } from "./wireField";
 
 export function TabHead({
   title,
@@ -82,6 +83,7 @@ export function Slider({
   onChange?: (v: number) => void; onCommit?: (v: number) => void; format?: (v: number) => string; log?: boolean;
   info?: string; compact?: boolean; disabled?: boolean;
 }) {
+  const id = useId();
   const [v, setV] = useState(value);
   const latest = useRef(value);
   useEffect(() => {
@@ -95,14 +97,14 @@ export function Slider({
     <div className="field">
       <div className="slider-head">
         <span className="label-row">
-          <label>{label}</label>
+          <label id={`${id}-label`} htmlFor={id}>{label}</label>
           {info && <Info term={info} />}
         </span>
         <span className="val">{format ? format(v) : v}</span>
       </div>
       <div className={compact ? "slider compact" : "slider"}>
         <input
-          type="range" aria-label={typeof label === "string" ? label : undefined}
+          type="range" id={id} aria-label={typeof label === "string" ? label : undefined}
           disabled={disabled}
           min={toPos(min)} max={toPos(max)} step={log ? 0.01 : step} value={toPos(v)}
           onChange={(e) => {
@@ -121,7 +123,7 @@ export function Slider({
           <input
             className="input num" type="number" step={step} value={v}
             disabled={disabled}
-            aria-label={typeof label === "string" ? `${label} value` : undefined}
+            aria-label={typeof label === "string" ? `${label} value` : undefined} aria-labelledby={typeof label === "string" ? undefined : `${id}-label`}
             onChange={(e) => {
               if (disabled) return;
               const x = parseFloat(e.target.value);
@@ -193,22 +195,27 @@ export function Switch({
   );
 }
 
-export function Field({ label, info, children }: { label: string; info?: string; children: React.ReactNode }) {
+/** A caption over a control. Clicking the caption focuses the control; the (i) beside it stays a button of its own. */
+export function Field({ label, info, hint, children }: { label: string; info?: string; hint?: React.ReactNode; children: React.ReactNode }) {
+  const id = useId();
+  const field = wireField(children, id, hint ? `${id}-hint` : undefined);
+  const group = field.controls > 1 || !field.controlId;
   return (
-    <div className="field">
+    <div className="field" role={group ? "group" : undefined} aria-labelledby={group ? `${id}-label` : undefined}>
       <span className="label-row">
-        <label>{label}</label>
+        {field.controlId ? <label id={`${id}-label`} htmlFor={field.controlId}>{label}</label> : <span id={`${id}-label`} className="label">{label}</span>}
         {info && <Info term={info} />}
       </span>
-      {children}
+      {field.children}
+      {hint && <span id={`${id}-hint`} className="faint small">{hint}</span>}
     </div>
   );
 }
 
-export function Num({ value, onChange, step = 1, min, max, label, width }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; label?: string; width?: number }) {
+export function Num({ id, value, onChange, step = 1, min, max, label, width }: { id?: string; value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; label?: string; width?: number }) {
   return (
     <input
-      className="input num" type="number" value={value} step={step} min={min} max={max} aria-label={label}
+      id={id} className="input num" type="number" value={value} step={step} min={min} max={max} aria-label={label}
       style={width ? { width } : undefined}
       onChange={(e) => onChange(parseFloat(e.target.value))}
     />

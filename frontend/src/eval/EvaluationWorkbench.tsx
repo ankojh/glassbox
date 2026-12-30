@@ -442,7 +442,7 @@ export function EvaluationWorkbench() {
 
             <div style={{ marginTop: 10 }}>
               <span className="label">Compare candidates (checked against baseline; 1–3)</span>
-              <div className="row small" style={{ flexWrap: "wrap", gap: 10, marginTop: 4 }} data-testid="eval-candidates">
+              <div className="row small" style={{ flexWrap: "wrap", gap: 10, marginTop: 4 }} role="group" aria-label="Compare candidates" data-testid="eval-candidates">
                 {checkpoints.filter((c) => c.checkpoint_id !== baselineId).map((c) => (
                   <span key={c.checkpoint_id} className="row" style={{ gap: 4 }}>
                     <input
@@ -472,13 +472,13 @@ export function EvaluationWorkbench() {
               <Check label="truncation (keep first seq_len tokens, report dropped)" checked={truncation} onChange={setTruncation} />
               <Check label="add_bos" checked={addBos} onChange={setAddBos} />
               <Check label="add_eos" checked={addEos} onChange={setAddEos} />
-              <span className="row" style={{ gap: 4 }}>
+              <label className="row" style={{ gap: 4 }}>
                 <span className="faint">chat_loss</span>
                 <select className="input" style={{ width: 110 }} value={chatLoss} onChange={(e) => setChatLoss(e.target.value)}>
                   <option value="all">all</option>
                   <option value="assistant">assistant</option>
                 </select>
-              </span>
+              </label>
             </div>
 
             <div className="grid4" style={{ marginTop: 8 }}>
