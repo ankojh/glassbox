@@ -86,6 +86,19 @@ export const SECTIONS = [
   { id: "token-numbers", tab: "tokens", group: "Look closer", label: "The exact numbers of every token", words: "table id position source state cached stale pending hidden" },
   { id: "text-tracks", tab: "tokens", group: "Look closer", label: "How the server cuts text, step by step", words: "raw rendered normalized pre-tokenized utf-8 merges decoded override", names: ["text sandbox", "tokenizer tracks"] },
 
+  { id: "embedding-list", tab: "embeddings", group: "Start here", label: "See the list of numbers itself", words: "vector row coordinates values dimensions strip", names: ["embedding vector"] },
+  { id: "embedding-arithmetic", tab: "embeddings", group: "Start here", label: "Arithmetic with tokens", words: "king man woman queen add subtract neighbours neighbors cosine similarity steering vector", names: ["vector arithmetic"] },
+  { id: "embedding-edit", tab: "embeddings", group: "Start here", label: "Edit or blend a token’s list", words: "soft token blend swap rows tied embeddings noise perturbation", names: ["edit embedding"] },
+  { id: "embedding-pipeline", tab: "embeddings", group: "Look closer", label: "Where the numbers come from", words: "stored row scaled effective occurrence duplicate uid session revision tied storage workspace", names: ["embedding workbench", "trace a token into its embedding row"] },
+  { id: "embedding-map", tab: "embeddings", group: "Look closer", label: "The full 3D map", words: "pca 3d point cloud projection space", names: ["embedding space in 3d"] },
+
+  { id: "attn-all-heads", tab: "attention", group: "Start here", label: "All heads and the head atlas", words: "layer grid heatmap head atlas previous token sink self entropy induction test", names: ["heads in this layer", "head atlas"] },
+  { id: "attn-ablate", tab: "attention", group: "Start here", label: "Switch a head off or change it", words: "ablate ablation zero mean scale temperature block force token", names: ["intervene on attention"] },
+  { id: "attn-qkv", tab: "attention", group: "Look closer", label: "Questions and labels (query, key and value)", words: "qkv matrix products grouped query gqa cache source projection", names: ["queries, keys and values", "qkv workbench"] },
+  { id: "attn-positions", tab: "attention", group: "Look closer", label: "How does it know word order?", words: "position rope rotary frequency wavelength angle learned table", names: ["position workbench", "rope frequencies"] },
+  { id: "attn-scores", tab: "attention", group: "Look closer", label: "Exact scores, masks and softmax", words: "dot product scaled causal mask shifted exp softmax logits zero row", names: ["scores workbench"] },
+  { id: "attn-mix", tab: "attention", group: "Look closer", label: "Exact value mix and matrices", words: "pattern value mix z output projection residual waterfall concatenation", names: ["mix workbench", "value transport"] },
+
   { id: "compare-models", tab: "overview", group: "Below the diagram", label: "Compare two models", words: "side by side same input tokenizers architectures" },
   { id: "sampler", tab: "sampling", group: "Next token", label: "Sampler settings", words: "sampling filters penalties", names: ["temperature", "top-k", "top-p", "min-p", "typical-p", "nucleus sampling", "repetition penalty", "mirostat"], textOnly: NO_SAMPLING },
   { id: "speculative", tab: "sampling", group: "Below the sampler", label: "Speculative decoding", words: "draft model target verify accept reject", textOnly: NO_SAMPLING },

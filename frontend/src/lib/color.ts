@@ -34,9 +34,9 @@ const RAMPS = {
 
 export type RampName = "seq" | "div" | "warm";
 
-export function getRamp(name: RampName): (t: number) => RGB {
-  const dark = document.documentElement.dataset.theme === "dark";
-  return RAMPS[dark ? "dark" : "light"][name];
+export function getRamp(name: RampName, dark?: boolean): (t: number) => RGB {
+  const isDark = dark ?? (document.documentElement.dataset.theme === "dark");
+  return RAMPS[isDark ? "dark" : "light"][name];
 }
 
 export function rgb(c: RGB, a = 1) {
@@ -52,10 +52,18 @@ export function gradientCss(name: RampName) {
   return `linear-gradient(90deg, ${[0, 0.25, 0.5, 0.75, 1].map((t) => rgb(r(t))).join(",")})`;
 }
 
-/** Text colour that stays readable on top of a ramp colour. */
+/** Relative luminance (WCAG 2.1) for an sRGB triple in 0..255. */
+function relLum(c: RGB): number {
+  const ch = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+}
+
+/** Text colour that stays at least 4.58:1 readable on top of any ramp colour. */
 export function inkOn(c: RGB) {
-  const l = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
-  return l > 0.55 ? "#111" : "#fff";
+  return relLum(c) > 0.1791 ? "#000000" : "#ffffff";
 }
 
 export function fmt(x: number | null | undefined, d = 3) {
@@ -90,7 +98,7 @@ export function vis(t: string) {
 }
 
 /** Background + readable text colour for a value on a ramp. */
-export function heatStyle(name: RampName, t: number): { background: string; color: string } {
-  const c = getRamp(name)(t);
+export function heatStyle(name: RampName, t: number, dark?: boolean): { background: string; color: string } {
+  const c = getRamp(name, dark)(t);
   return { background: rgb(c), color: inkOn(c) };
 }

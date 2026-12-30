@@ -30,7 +30,7 @@
 .vp-stage-readout {
   position: absolute; left: 10px; right: 10px; bottom: 7px; z-index: 4;
   display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-  font-size: 11.5px; color: var(--text-3); pointer-events: none;
+  font-size: 12px; color: var(--text-2); pointer-events: none;
 }
 .vp-selected-readout, .vp-crosshair-readout {
   background: color-mix(in srgb, var(--surface) 88%, transparent);
@@ -71,16 +71,16 @@
   box-shadow: var(--shadow);
 }
 
-.vp-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; min-width: 0; }
+.vp-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
 .vp-legend-row {
   display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px;
-  font-size: 11.5px; color: var(--text-3); min-width: 0;
+  font-size: 12px; color: var(--text-2); min-width: 0;
 }
 .vp-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
 .vp-legend .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; vertical-align: -1px; margin-right: 3px; border: 1px solid var(--border); }
 .vp-label-notes { display: grid; gap: 2px; flex: 1 1 280px; min-width: 0; }
 .vp-label-notes span { line-height: 1.35; }
-.vp-keys-hint { font-size: 11px; }
+.vp-keys-hint { font-size: 12px; }
 
 .vp-table-wrap {
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
@@ -98,7 +98,7 @@
 }
 .vp-table-cols {
   padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--surface-2);
-  font-size: 11px; color: var(--text-3); font-weight: 600;
+  font-size: 12px; color: var(--text-2); font-weight: 600;
 }
 .vp-th { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vp-th.num { text-align: right; }

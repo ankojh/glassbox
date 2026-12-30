@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { decode } from "../api";
 import { useApi, useLab, useRun, layerName, layerOf, nLayers } from "../store";
 import { Card, Empty, NoPrompt, Explain, Legend, Loading, Seg, Slider, TabHead } from "../components/ui";
@@ -9,9 +9,10 @@ import { QkvWorkbench } from "../qkv/QkvWorkbench";
 import { PositionWorkbench } from "../position/PositionWorkbench";
 import { ScoresWorkbench } from "../scores/ScoresWorkbench";
 import { MixWorkbench } from "../mix/MixWorkbench";
-import { fmt, pct, vis } from "../lib/color";
+import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { repeatTestBlocked, useModelShape } from "../model/shape";
 import { NotForModel } from "../components/NotForModel";
+import { Fold, Page } from "../shell/Page";
 
 export function LayerPicker() {
   const { state, info, selLayer, select } = useLab();
@@ -23,6 +24,129 @@ export function LayerPicker() {
       <input type="range" min={0} max={Math.max(0, n - 1)} value={selLayer} disabled={n < 2} onChange={(e) => select({ selLayer: +e.target.value })} style={{ flex: 1, accentColor: "var(--accent)" }} aria-label="Layer" />
       <span className="num" style={{ minWidth: 36 }}>{layerName(selLayer, state)}</span>
       {reordered && <span className="faint">runs {selLayer + 1} of {n}</span>}
+    </div>
+  );
+}
+
+/** Pick one head that clearly looks back at an earlier token (avoiding layer 0's sink when possible). */
+function pickClearHead(prevData: any): { slot: number; head: number } | null {
+  const a = decode(prevData);
+  if (!a) return null;
+  const [rows, cols] = a.shape;
+  let best: { slot: number; head: number; v: number } | null = null;
+  for (let r = rows > 1 ? 1 : 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = a.data[r * cols + c];
+      if (!best || v > best.v) best = { slot: r, head: c, v };
+    }
+  }
+  return best ? { slot: best.slot, head: best.head } : null;
+}
+
+const MAX_SHOWN = 20;
+
+function shortPct(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return "0%";
+  if (v < 0.005) return "<1%";
+  return `${Math.round(v * 100)}%`;
+}
+
+/** First-screen picture: the reader's sentence with each token shaded by one head's share, written on it. */
+function SentenceAttention() {
+  const { state, info, selLayer, selHead, selPos, select, theme } = useLab();
+  const toks = state!.tokens;
+  const qPos = Math.min(toks.length - 1, Math.max(0, selPos ?? toks.length - 1));
+  const [showAll, setShowAll] = useState(false);
+  const { data, loading } = useApi<any>("/attention", {
+    slot: selLayer,
+    head: selHead,
+    row: qPos,
+    rows: 1,
+    col: 0,
+    cols: qPos + 1,
+  });
+  const pattern = data ? decode(data.pattern) : null;
+  const weights = pattern ? Array.from(pattern.data.slice(0, qPos + 1)) : null;
+  const start = showAll ? 0 : Math.max(0, qPos + 1 - MAX_SHOWN);
+  const shown = toks.slice(start, qPos + 1);
+  const n = nLayers(state, info);
+  const maxW = weights ? Math.max(...weights, 0.001) : 1;
+
+  return (
+    <figure className="attn-pic" data-theme={theme}>
+      <div className="attn-head">
+        <span>Looking from <strong>{vis(toks[qPos]?.text ?? "")}</strong> (token #{qPos})</span>
+        <span className="num">
+          {layerName(selLayer, state)} of {n} · head {selHead}
+        </span>
+      </div>
+      {!weights ? (
+        <Loading on={loading} kind="bars" rows={3} />
+      ) : (
+        <div className="attn-toks" role="list" aria-label={`Attention shares from ${vis(toks[qPos].text)} in ${layerName(selLayer, state)} head ${selHead}`}>
+          {shown.map((t, offset) => {
+            const idx = start + offset;
+            const w = weights[idx] ?? 0;
+            const st = heatStyle("seq", Math.max(0, Math.min(1, w / maxW)), theme === "dark");
+            const isSel = idx === qPos;
+            return (
+              <button
+                key={t.uid}
+                type="button"
+                role="listitem"
+                className={`attn-tok${isSel ? " sel" : ""}`}
+                style={st}
+                title={`#${idx} ${vis(t.text)}: ${pct(w, 1)} attention share — click to look from this token`}
+                onClick={() => select({ selPos: idx })}
+              >
+                <span>{vis(t.text)}</span>
+                <small className="num">{shortPct(w)}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {qPos + 1 > MAX_SHOWN && (
+        <button type="button" className="link-btn" style={{ justifySelf: "start" }} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+          {showAll ? "Show only the latest tokens" : `Show all ${qPos + 1} earlier tokens`}
+        </button>
+      )}
+      <figcaption className="faint">
+        Stronger shading and a higher percentage mean this head pays more attention to that earlier token. Click any token to see where it looks.
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Single primary next action: try another head, with a quiet layer toggle. */
+function NextHead({ showLayer, setShowLayer }: { showLayer: boolean; setShowLayer: (v: boolean) => void }) {
+  const { state, info, selLayer, selHead, select } = useLab();
+  const { heads } = useModelShape();
+  const n = nLayers(state, info);
+  const totalHeads = heads ?? 1;
+  const nextHead = () => {
+    const next = (selHead + 1) % totalHeads;
+    select({ selHead: next });
+  };
+  return (
+    <div className="col" style={{ gap: 8, width: "100%" }}>
+      <div className="row" style={{ gap: 10 }}>
+        <button type="button" className="btn primary" onClick={nextHead} disabled={totalHeads < 2}>
+          Try another head
+        </button>
+        <button type="button" className="btn ghost sm" aria-expanded={showLayer} onClick={() => setShowLayer(!showLayer)}>
+          {showLayer ? "Hide layer slider" : "Change layer"}
+        </button>
+        <span className="faint num">head {selHead} (0–{Math.max(0, totalHeads - 1)})</span>
+      </div>
+      {showLayer && (
+        <div className="attn-layer-bar">
+          <span className="label">Layer</span>
+          <input type="range" min={0} max={Math.max(0, n - 1)} value={selLayer} disabled={n < 2}
+            onChange={(e) => select({ selLayer: +e.target.value })} aria-label="Layer" />
+          <span className="num" style={{ minWidth: 36 }}>{layerName(selLayer, state)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -43,7 +167,7 @@ function HeadGrid() {
             <button key={h} className="btn" onClick={() => select({ selHead: h })}
               style={{ display: "grid", gap: 4, padding: 6, borderColor: h === selHead ? "var(--accent)" : undefined, background: h === selHead ? "var(--accent-soft)" : undefined }}>
               <Heatmap data={a.data} rows={a.shape[0]} cols={a.shape[1]} range={[0, 1]} />
-              <span className="small">head {h}{shared && <span className="faint"> · kv {Math.floor(h / (H / kvHeads))}</span>}</span>
+              <span className="small">head {h}{shared && <span className="muted"> · kv {Math.floor(h / (H / kvHeads))}</span>}</span>
             </button>
           );
         })}
@@ -225,9 +349,25 @@ function Intervene() {
 }
 
 export function Attention() {
-  const { state, selLayer, selHead } = useLab();
+  const { state, selLayer, selHead, select } = useLab();
   const info = useLab((s) => s.info);
+  const tourId = useLab((s) => s.lesson);
   const { special } = useModelShape();
+  const [showLayer, setShowLayer] = useState(false);
+  const autoPicked = useRef(false);
+  const { data: headsSummary } = useApi<any>(!info?.arch?.state?.enabled && !special && state?.tokens.length ? "/heads" : null);
+
+  // Pick one clear head on first load unless a lesson or reader already picked one.
+  useEffect(() => {
+    if (autoPicked.current || tourId !== null || !headsSummary) return;
+    if (selLayer !== 0 || selHead !== 0) { autoPicked.current = true; return; }
+    const best = pickClearHead(headsSummary.prev);
+    if (best) {
+      autoPicked.current = true;
+      select({ selLayer: best.slot, selHead: best.head });
+    }
+  }, [headsSummary, tourId, selLayer, selHead, select]);
+
   if (info?.arch?.state?.enabled) {
     const s = info.arch.state;
     return (
@@ -254,34 +394,42 @@ export function Attention() {
   if (special) return <NotForModel title="Attention" info="attention" special={special} />;
   if (!state?.tokens.length) return <NoPrompt />;
   return (
-    <>
-      <TabHead
-        title="Attention"
-        info="attention"
-        sub="See which tokens each token looks at. A layer runs several of these searches side by side, called heads. Switch one off (ablate it) or change it, and see what happens to the guess."
-        analogy="Like a reader glancing back at earlier words to make sense of the current one."
-      />
-      <Card title="Heads in this layer" info="head" actions={<LayerPicker />}>
-        <HeadGrid />
-      </Card>
-      <div className="grid2">
+    <Page
+      tab="attention"
+      info="attention"
+      sentence="To guess the next token, the model looks back at earlier ones. This shows where."
+      picture={<SentenceAttention />}
+      next={<NextHead showLayer={showLayer} setShowLayer={setShowLayer} />}
+    >
+      <Fold id="attn-all-heads" hint="layer grid, full heatmap and head atlas">
+        <Card title="Heads in this layer" info="head" actions={<LayerPicker />}>
+          <HeadGrid />
+        </Card>
         <Card title={`${layerName(selLayer, state)} · head ${selHead}`} info="attention_pattern" hint="click a row to select that query token">
           <HeadDetail />
         </Card>
-        <div className="col" style={{ gap: 18, alignContent: "start" }}>
-          <Intervene />
-          <Explain title="Queries, keys and values" open>
-            <p>Every token produces a <b>query</b> <Info term="query" /> (what am I looking for?), a <b>key</b> <Info term="key" /> (what do I contain?) and a <b>value</b> <Info term="value" /> (what will I hand over?). The query of the current token is compared with the keys of all earlier tokens; softmax turns those scores into the weights you see. The head's output is the weighted mix of values.</p>
-            <p>Patterns to look for: a bright diagonal just below the main one (previous-token heads), a bright first column (attention sink), and off-diagonal stripes on repeated text (induction).</p>
-          </Explain>
-        </div>
-      </div>
-      <HeadAtlas />
-      <QkvWorkbench mode="v1" />
-      <PositionWorkbench mode="v1" />
-      <ScoresWorkbench mode="v1" />
-      <MixWorkbench mode="v1" />
-      <PositionView />
-    </>
+        <HeadAtlas />
+      </Fold>
+      <Fold id="attn-ablate" hint="ablation, temperature, block or force">
+        <Intervene />
+      </Fold>
+      <Fold id="attn-qkv" hint="queries, keys, values and matrix products">
+        <Explain title="Queries, keys and values" open>
+          <p>Every token produces a <b>query</b> <Info term="query" /> (what am I looking for?), a <b>key</b> <Info term="key" /> (what do I contain?) and a <b>value</b> <Info term="value" /> (what will I hand over?). The query of the current token is compared with the keys of all earlier tokens; softmax turns those scores into the weights you see. The head's output is the weighted mix of values.</p>
+          <p>Patterns to look for: a bright diagonal just below the main one (previous-token heads), a bright first column (attention sink), and off-diagonal stripes on repeated text (induction).</p>
+        </Explain>
+        <QkvWorkbench mode="v1" />
+      </Fold>
+      <Fold id="attn-positions" hint="positions and rotary angles (RoPE)">
+        <PositionWorkbench mode="v1" />
+        <PositionView />
+      </Fold>
+      <Fold id="attn-scores" hint="dot product, mask and softmax">
+        <ScoresWorkbench mode="v1" />
+      </Fold>
+      <Fold id="attn-mix" hint="pattern × V → z → output → residual">
+        <MixWorkbench mode="v1" />
+      </Fold>
+    </Page>
   );
 }

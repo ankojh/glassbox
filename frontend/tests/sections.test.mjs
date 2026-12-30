@@ -127,7 +127,8 @@ const TAB_FILES = {
   training: "tabs/Training.tsx", experiments: "tabs/Experiments.tsx",
   overview: "tabs/Overview.tsx", sampling: "tabs/Sampling.tsx",
   surgery: "tabs/Surgery.tsx", builder: "tabs/Builder.tsx",
-  tokens: "tabs/Tokens.tsx",
+  tokens: "tabs/Tokens.tsx", embeddings: "tabs/Embeddings.tsx",
+  attention: "tabs/Attention.tsx",
 };
 
 test("catalog has unique ids and labels, valid tabs, contiguous groups, and required sections", () => {

@@ -1,7 +1,7 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, decode } from "../api";
 import { useApi, useLab } from "../store";
-import { Card, Explain, Loading, Skeleton, Slider, TabHead } from "../components/ui";
+import { Explain, Loading, Skeleton, Slider } from "../components/ui";
 import { Info } from "../components/Info";
 import { VecStrip } from "../components/charts";
 import { fmt, getRamp, vis } from "../lib/color";
@@ -9,9 +9,165 @@ import { TokenPicker, tokDisplay } from "../panels/ContextPanel";
 import { EmbeddingWorkbench } from "../embed/EmbeddingWorkbench";
 import { embeddingTensor, some, useModelShape } from "../model/shape";
 import { NotForModel } from "../components/NotForModel";
+import { Fold, Page } from "../shell/Page";
 import type { Pt } from "../three/PointCloud3D";
 
 const PointCloud3D = lazy(() => import("../three/PointCloud3D"));
+
+type Picked = { id: number; text: string };
+
+/** Nearest-neighbour picture for the chosen token, using cosine similarity over all dimensions. */
+function NearestPicture({ token, dim, onPick }: { token: Picked | null; dim: number | null; onPick: (t: Picked) => void }) {
+  const modelRevision = useLab((s) => s.modelRevision);
+  const [res, setRes] = useState<{ forId: number; rows: { id: number; text: string; cosine: number }[]; error?: string } | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!token) { setRes(null); return; }
+    let live = true;
+    const ctrl = new AbortController();
+    setLoading(true);
+    api.post<any>("/embeddings/neighbors", { token_id: token.id, source: "stored", k: 6, limit: 6, offset: 0 }, { signal: ctrl.signal })
+      .then((d) => { if (live) setRes({ forId: token.id, rows: (d.rows ?? []).slice(0, 6) }); })
+      .catch((e) => { if (live && e?.name !== "AbortError") setRes({ forId: token.id, rows: [], error: String(e?.message || e) }); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; ctrl.abort(); };
+  }, [token?.id, modelRevision]);
+
+  if (!token) return <p className="empty">There is no token to inspect yet. Add a prompt in the Prompt panel or pick a token below.</p>;
+  const rows = res?.forId === token.id ? res.rows : [];
+  const err = res?.forId === token.id ? res.error : undefined;
+  return (
+    <figure className="emb-pic">
+      <div className="emb-head">
+        <span>Closest tokens to</span>
+        <span className="chip-tok">{tokDisplay(token.text)}</span>
+        <span className="emb-head-meta num">#{token.id}</span>
+      </div>
+      {err ? (
+        <p className="error">{err}</p>
+      ) : loading && !rows.length ? (
+        <Loading on kind="bars" rows={5} />
+      ) : (
+        <ul className="emb-list" aria-label={`Nearest neighbours of ${vis(token.text)}`}>
+          {rows.map((n) => {
+            const w = Math.max(0, Math.min(1, Number.isFinite(n.cosine) ? n.cosine : 0));
+            return (
+              <li key={n.id}>
+                <button type="button" className="emb-row" onClick={() => onPick({ id: n.id, text: n.text })}
+                  title={`Inspect nearest neighbours of ${vis(n.text)} (#${n.id})`}>
+                  <span className="emb-tok">{vis(n.text)}</span>
+                  <span className="emb-track" aria-hidden="true">
+                    <span className="emb-fill" style={{ width: `${(w * 100).toFixed(1)}%` }} />
+                  </span>
+                  <span className="emb-val num">{fmt(n.cosine, 2)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <figcaption className="faint">
+        Similarity runs from 0 (unrelated) to 1 (same direction) across all {dim === null ? "numbers" : `${dim.toLocaleString()} numbers`}. Tap any neighbour to inspect it next.
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Primary action: open a quick picker to inspect another token from the sentence or vocabulary. */
+function PickAnotherToken({ current, onPick }: { current: Picked | null; onPick: (t: Picked) => void }) {
+  const tokens = useLab((s) => s.state?.tokens ?? []);
+  const [open, setOpen] = useState(false);
+  const start = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (!open && wasOpen.current) start.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+
+  if (!open) {
+    return (
+      <button ref={start} type="button" className="btn primary" onClick={() => setOpen(true)}>
+        Try another token
+      </button>
+    );
+  }
+  const seen = new Set<number>();
+  const unique = tokens.filter((t) => {
+    if (seen.has(t.id)) return false;
+    seen.add(t.id);
+    return true;
+  }).slice(-20);
+
+  return (
+    <div className="emb-pick">
+      <span className="label">Pick a token from your text or search any token:</span>
+      {unique.length > 0 && (
+        <div className="emb-pick-toks">
+          {unique.map((t) => (
+            <button key={t.id} type="button" className={`btn sm${current?.id === t.id ? " on" : ""}`}
+              onClick={() => { onPick({ id: t.id, text: t.text }); setOpen(false); }}>
+              {vis(t.text)}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="emb-pick-row">
+        <div style={{ flex: 1, minWidth: 160 }}>
+          <TokenPicker placeholder="search any word or #id" onPick={(id) => {
+            api.get<any>("/vocab", { q: `#${id}`, limit: 1 })
+              .then((d) => {
+                const hit = d?.tokens?.find((x: any) => x.id === id);
+                onPick({ id, text: hit?.text ?? `#${id}` });
+                setOpen(false);
+              })
+              .catch(() => { onPick({ id, text: `#${id}` }); setOpen(false); });
+          }} />
+        </div>
+        <button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>Done</button>
+      </div>
+    </div>
+  );
+}
+
+/** Shows the raw list of numbers for the chosen token as a colour strip and paged table. */
+function TokenNumbers({ token }: { token: Picked | null }) {
+  const { data: list } = useApi<any>("/weights");
+  const table = embeddingTensor(list?.tensors ?? []);
+  const row = token && table && token.id < table.shape[0] ? token.id : null;
+  const { data } = useApi<any>(row !== null ? "/weights/view" : null, row !== null ? { name: table!.name, mode: "window", r0: row, rows: 1, c0: 0, cols: table!.shape[1] } : undefined);
+  const vec = decode(data?.data);
+  const [offset, setOffset] = useState(0);
+  useEffect(() => setOffset(0), [token?.id]);
+  if (!token) return <p className="faint">Pick a token above to inspect its numbers.</p>;
+  const vals = vec ? Array.from(vec.data) : [];
+  const page = vals.slice(offset, offset + 24);
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <p className="faint">Row {token.id} for <span className="chip-tok">{tokDisplay(token.text)}</span> <Info term="vector" /> — orange is positive, blue is negative.</p>
+      {vec ? (
+        <>
+          <VecStrip values={vals} label={`${vals.length.toLocaleString()} numbers`} />
+          <div className="scroll-x">
+            <table className="t small" aria-label={`Embedding values for ${vis(token.text)}`}>
+              <thead><tr><th>position</th><th style={{ textAlign: "right" }}>value</th></tr></thead>
+              <tbody>
+                {page.map((v, i) => (
+                  <tr key={offset + i}><td className="num">{offset + i}</td><td className="num" style={{ textAlign: "right" }}>{fmt(v, 5)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className="btn sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 24))}>← prev</button>
+            <span className="faint num">{vals.length ? `${offset + 1}–${Math.min(offset + 24, vals.length)} of ${vals.length}` : "0"}</span>
+            <button type="button" className="btn sm" disabled={offset + 24 >= vals.length} onClick={() => setOffset(offset + 24)}>next →</button>
+          </div>
+        </>
+      ) : <Loading on kind="bars" rows={3} />}
+    </div>
+  );
+}
 
 function Cloud({ extra }: { extra: { point: number[]; label: string } | null }) {
   const theme = useLab((s) => s.theme);
@@ -58,8 +214,13 @@ function Cloud({ extra }: { extra: { point: number[]; label: string } | null }) 
   }, [built, data, q, extra]);
   const normArr = useMemo(() => decode(data?.norms)?.data ?? null, [data]);
   return (
-    <Card title="Embedding space in 3D" info="pca" hint={data ? `${data.ids.length.toLocaleString()} tokens, projected from ${some(width, "dimensions")} with PCA` : ""}
-      actions={<input className="input" placeholder="find a token" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find token" />}>
+    <div className="col" style={{ gap: 10 }}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span className="faint">
+          {data ? `${data.ids.length.toLocaleString()} tokens, projected from ${some(width, "dimensions")} with PCA` : "Projecting tokens with PCA…"} <Info term="pca" />
+        </span>
+        <input className="input" placeholder="find a token" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find token" />
+      </div>
       {built ? (
         <Suspense fallback={<div style={{ padding: 20 }}><Skeleton kind="three" /></div>}>
           <PointCloud3D
@@ -81,7 +242,7 @@ function Cloud({ extra }: { extra: { point: number[]; label: string } | null }) 
         <p>Each dot is one row of the embedding table, the vector a token starts as. The model learned these so that tokens used in similar contexts sit near each other. Only 3 {width === null ? "directions" : <>of the {width.toLocaleString()} directions</>} can be shown, so true neighbours can look far apart here.</p>
         <p>Use the neighbour search to measure real similarity (cosine similarity in all {some(width, "dimensions")}).</p>
       </Explain>
-    </Card>
+    </div>
   );
 }
 
@@ -97,7 +258,8 @@ function Arithmetic({ onResult }: { onResult: (r: { point: number[]; label: stri
     onResult({ point: d.point, label: expr });
   };
   return (
-    <Card title="Vector arithmetic and neighbours" info="vector_arithmetic" hint={`cosine similarity over all ${some(width, "dimensions")}`}>
+    <div className="col" style={{ gap: 10 }}>
+      <p className="faint">Vector arithmetic and neighbours <Info term="vector_arithmetic" /> · cosine similarity over all {some(width, "dimensions")}</p>
       <div className="row" style={{ flexWrap: "nowrap" }}>
         <input className="input" style={{ flex: 1 }} value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} aria-label="Expression" />
         <button className="btn primary" onClick={go}>Compute</button>
@@ -129,31 +291,26 @@ function Arithmetic({ onResult }: { onResult: (r: { point: number[]; label: stri
         </>
       )}
       <p className="faint">Terms are words (their first token) or #ids. Words get a leading space, so "Paris" means the token " Paris". Similarity is cosine similarity <Info term="cosine_similarity" /> across all {some(width, "dimensions")} <Info term="dimensions" />.</p>
-    </Card>
+    </div>
   );
 }
 
-function SelectedEmbedding() {
+function SelectedEmbeddingEdit() {
   const state = useLab((s) => s.state)!;
   const selPos = useLab((s) => s.selPos);
   const act = useLab((s) => s.act);
-  const t = selPos !== null ? state.tokens[selPos] : null;
+  const t = (selPos !== null ? state.tokens[selPos] : null) ?? defaultToken(state.tokens);
   const { tied } = useModelShape();
-  // Models name and size this table differently, so ask what it is before asking for a row of it.
   const { data: list } = useApi<any>("/weights");
   const table = embeddingTensor(list?.tensors ?? []);
-  const row = t && table && t.id < table.shape[0] ? t.id : null;
-  const { data } = useApi<any>(row !== null ? "/weights/view" : null, row !== null ? { name: table!.name, mode: "window", r0: row, rows: 1, c0: 0, cols: table!.shape[1] } : undefined);
-  const vec = decode(data?.data);
   const [alpha, setAlpha] = useState(1);
   const [mixTok, setMixTok] = useState<number | null>(null);
   const [swapA, setSwapA] = useState<number | null>(null);
   const [std, setStd] = useState(0.5);
-  if (!t) return null;
+  if (!t) return <p className="faint">Add a prompt in the Prompt panel to edit a token's embedding.</p>;
   return (
-    <Card title={<>Embedding of <span className="chip-tok">{tokDisplay(t.text)}</span></>} info="vector" hint={`row ${t.id} of the table`}>
-      {vec && <VecStrip values={Array.from(vec.data)} label={`${vec.data.length.toLocaleString()} numbers (blue negative, orange positive)`} />}
-      <div className="divider" />
+    <div className="col" style={{ gap: 12 }}>
+      <p className="faint">Editing <span className="chip-tok">{tokDisplay(t.text)}</span> (row {t.id} of the table)</p>
       <div className="col">
         <span className="label-row"><span className="label">Blend with another token's embedding (soft token)</span><Info term="soft_token" /></span>
         <TokenPicker onPick={setMixTok} placeholder="token to blend in" />
@@ -178,28 +335,50 @@ function SelectedEmbedding() {
         <div style={{ flex: 1 }}><Slider label="noise on all input embeddings (relative σ)" info="noise" value={std} min={0} max={3} step={0.05} onChange={setStd} /></div>
         <button className="btn sm" onClick={() => act("/interventions", { type: "noise", hook: "embed", layer: "all", std, seed: 1 })}>Add noise</button>
       </div>
-    </Card>
+    </div>
   );
 }
 
+/** Pick the last ordinary word in the prompt when the reader hasn't selected a token yet. */
+function defaultToken(tokens: any[]): any | null {
+  if (!tokens.length) return null;
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const t = tokens[i];
+    if (t.special) continue;
+    const raw = String(t.text ?? "").trim();
+    if (/[A-Za-z0-9]{2,}/.test(raw) && raw !== "assistant" && raw !== "user" && raw !== "system" && raw !== "istant" && raw !== "ass") {
+      return t;
+    }
+  }
+  return tokens[tokens.length - 1];
+}
+
 export default function Embeddings() {
+  const tokens = useLab((s) => s.state?.tokens ?? []);
+  const selPos = useLab((s) => s.selPos);
+  const [picked, setPicked] = useState<Picked | null>(null);
   const [extra, setExtra] = useState<{ point: number[]; label: string } | null>(null);
   const { width, special } = useModelShape();
+  useEffect(() => { setPicked(null); }, [selPos]);
   if (special) return <NotForModel title="Embeddings" info="embedding" special={special} />;
+  const selTok = (selPos !== null ? tokens[selPos] : null) ?? defaultToken(tokens);
+  const active: Picked | null = picked ?? (selTok ? { id: selTok.id, text: selTok.text } : null);
+  const sentence = width === null
+    ? "Every token starts as a list of numbers. Similar tokens get similar lists."
+    : `Every token starts as a list of ${width.toLocaleString()} numbers. Similar tokens get similar lists.`;
   return (
-    <>
-      <TabHead
-        title="Embeddings"
-        info="embedding"
-        sub={`Explore the ${width === null ? "" : `${width.toLocaleString()}-number `}vector (list of numbers) each token starts as. Find its neighbours, add and subtract vectors, and blend or change them.`}
-        analogy="Like giving every token a street address on a map of meaning where similar words live in the same neighbourhood."
-      />
-      <EmbeddingWorkbench mode="v1" />
-      <Cloud extra={extra} />
-      <div className="grid2">
-        <Arithmetic onResult={setExtra} />
-        <SelectedEmbedding />
-      </div>
-    </>
+    <Page
+      tab="embeddings"
+      info="embedding"
+      sentence={sentence}
+      picture={<NearestPicture token={active} dim={width} onPick={setPicked} />}
+      next={<PickAnotherToken current={active} onPick={setPicked} />}
+    >
+      <Fold id="embedding-list" hint="vector strip and coordinate values"><TokenNumbers token={active} /></Fold>
+      <Fold id="embedding-arithmetic" hint="king − man + woman"><Arithmetic onResult={setExtra} /></Fold>
+      <Fold id="embedding-edit" hint="blend, swap rows, or add noise"><SelectedEmbeddingEdit /></Fold>
+      <Fold id="embedding-pipeline" hint="stored row, scale, occurrences, and isolated edits"><EmbeddingWorkbench mode="v1" /></Fold>
+      <Fold id="embedding-map" hint="PCA projection in 3D"><Cloud extra={extra} /></Fold>
+    </Page>
   );
 }

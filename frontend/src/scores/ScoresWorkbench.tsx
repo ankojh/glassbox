@@ -797,15 +797,16 @@ export function ScoresWorkbench({ mode, compact = false }: { mode: Mode; compact
                         const r = heatRows[ri], c = heatCols[ci], v = heatStage[ri]?.[ci];
                         const isSel = r === selInfo.token && c === selInfo.key;
                         const maskedCell = !!heatMasked?.[ri]?.[ci];
+                        const isInf = v === "-inf";
                         const code = heatCodes?.[ri]?.[ci] || "ok";
                         const missing = v === null || v === undefined;
-                        const value = missing ? "missing" : v === "-inf" ? "−inf" : fmtCell(v, 6);
+                        const value = missing ? "missing" : isInf ? "−inf" : fmtCell(v, 6);
                         return {
                           label: `query ${r}, key ${c}, value ${value}, ${maskedCell ? `masked: ${code.replaceAll("_", " ")}` : "not masked"}`,
-                          title: `query #${r} → key #${c} (${stageId})\nvalue ${missing ? "missing (null)" : v === "-inf" ? "−inf masked" : value}\nmask: ${code}${maskedCell ? " · −inf" : ""}\nclick to select row/col`,
-                          text: maskedCell ? "∞" : missing ? "?" : "",
-                          background: heatBackground(v, stageId, heatMaxAbs), border: maskedCell ? "1px solid #222" : undefined,
-                          color: maskedCell ? "#fff" : missing ? "#666" : "transparent",
+                          title: `query #${r} → key #${c} (${stageId})\nvalue ${missing ? "missing (null)" : isInf ? "−inf masked" : value}\nmask: ${code}${maskedCell ? " · −inf" : ""}\nclick to select row/col`,
+                          text: isInf ? "∞" : missing ? "?" : "",
+                          background: heatBackground(v, stageId, heatMaxAbs), border: isInf ? "1px solid #222" : maskedCell ? "1px dashed rgba(0,0,0,0.4)" : undefined,
+                          color: isInf ? "#fff" : missing ? "var(--text-2)" : "transparent",
                           selected: isSel, testId: isSel ? "scores-heatmap-selected-cell" : `scores-heat-cell-${r}-${c}`,
                         };
                       }}
