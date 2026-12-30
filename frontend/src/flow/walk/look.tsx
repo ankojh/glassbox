@@ -1,4 +1,5 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { create } from "zustand";
 import { useDetail } from "../glass/attnShared";
 import { quotedWord } from "../glass/partShared";
 import type { InsideData } from "../journey/data";
@@ -183,7 +184,7 @@ function Query({ W }: Props) {
       <Card kind="q" owner={W.me} values={query} />
       <OurWords />
     </Made>
-    <Line>{first(W.meLong)} needs something it doesn’t have yet. Its question, the <b>query</b>, is a list of {query.length} numbers.</Line>
+    <Line>{first(W.me)} looks for useful information in the text. Its question, the <b>query</b>, is a list of {query.length} numbers.</Line>
     <Extra title="See it in 3D">
       <QkvVectors3D W={W} stage="query" queryVec={query} selectedComp={col} onSelectComp={(c) => setPicked({ key: scope, col: c })}
         roleNote="Only the question so far. The label and the offer join it in the next steps." />
@@ -204,7 +205,7 @@ function Key({ W }: Props) {
       <Card kind="q" owner={W.me} values={more.query} />
       {label ? <Card kind="k" owner={W.name(W.sel)} values={label} /> : waiting}
     </div>
-    <Line>{W.has.several ? "Every token wears a label" : "The token wears a label of its own"}, the <b className="wl-key">key</b>. It has {more.query.length} numbers too, so the question can be checked against it.</Line>
+    <Line>{W.has.several ? "Every token wears a label" : "The token wears a label of its own"}, the <b className="wl-key">key</b>. It has {more.query.length} numbers too, so the question can be compared with it.</Line>
     <OurWords />
     <WordPicker W={W} label="See the label for" />
     {label && <Extra title="See it in 3D">
@@ -235,10 +236,10 @@ function Value({ W }: Props) {
     {match ? <div className="wq-pair">
       <Card kind="q" owner={view === "own" ? W.name(W.sel) : W.me} values={qVec} />
       <Card kind="k" owner={W.name(W.sel)} values={kVec} />
-      <p className="wq-meet">These two are checked against each other. That sets <b>how much</b> to take.</p>
+      <p className="wq-meet">These two are compared. That sets <b>how much</b> to take.</p>
       <Card kind="v" owner={W.name(W.sel)} values={vVec} />
     </div> : waiting}
-    <Line>The <b>query</b> asks. The <b className="wl-key">key</b> is what it is checked against. The <b className="wl-value">value</b> is what gets handed over.</Line>
+    <Line>The question (the <b>query</b>) is compared with each label (the <b className="wl-key">key</b>). The offer (the <b className="wl-value">value</b>) is what gets handed over.</Line>
     <OurWords />
     <div className="w-lead-tools">
       <WordPicker W={W} label="Compare with" />
@@ -283,7 +284,8 @@ function Table({ W }: Props) {
         {(made.bias !== 0 || W.ins?.biases?.includes("q")) && <div><span>Learned offset (bias)</span><b>{fmt(made.bias)}</b></div>}
         <div className="wq-total"><span>All added up</span><b>{fmt(made.total)}</b></div>
       </div>
-      <Line>{W.dim} notes, each times its own learned <b>weight</b>, add up to <b>{fmt(made.total)}</b>. The label and the offer have tables of their own.</Line>
+      <Line>The notes are {W.dim} numbers. Multiply each by its own learned <b>weight</b>, then add: <b>{fmt(made.total)}</b>.</Line>
+      <p className="w-note">The label and the offer have tables of their own.</p>
       <label className="w-word-picker">Make another number
         <select value={n} disabled={W.j.locked} onChange={e => setChoiceState({ key: scope, n: +e.target.value })}>
           {more.query.map((v, i) => <option key={i} value={i}>{i + 1} · {fmt(v)}</option>)}
@@ -316,10 +318,14 @@ function Position({ W }: Props) {
   if (!keys[W.pos] || !keys[W.sel]) return waiting;
   const diff = Math.abs(keys[W.pos].position - keys[W.sel].position);
   const angle = Math.acos(Math.max(-1, Math.min(1, Math.cos(diff * speeds[pair])))) * 180 / Math.PI;
+  const each = speeds[pair] * 180 / Math.PI, turned = diff * each;
+  const degrees = (x: number) => `${fmt(x, x < 10 ? 2 : 0)}°`;
   return <>
     <Clocks W={W} speed={speeds[pair]} shift={shift} />
-    <Line>{W.sel === W.pos ? <>Every place turns a hand a little further, so the turn says where a token stands. This is <b>RoPE</b>.</>
-      : <>Every place turns the hand a little further. {fmt(diff)} {diff === 1 ? "place" : "places"} apart means <b>{fmt(angle, angle < 10 ? 2 : 0)}° between the turns</b>. This is <b>RoPE</b>.</>}</Line>
+    <Line>{W.sel === W.pos ? <>Each place turns this hand {degrees(each)} further, so its turn says where a token stands. This is <b>RoPE</b>.</>
+      : <>Each place turns this hand {degrees(each)} further. After {fmt(diff)} {diff === 1 ? "place" : "places"} {turned > 360 ? "it has gone round more than once, and the two hands end up"
+        : turned > 180 ? `that makes ${degrees(turned)}, so the shorter way round the two hands are` : "the two hands are"} <b>{degrees(angle)} apart</b>. This is <b>RoPE</b>.</>}</Line>
+    {!shift && keys[W.pos].position === W.pos && keys[W.sel].position === W.sel && <p className="w-note">Places are counted from 0, so token 1 stands at place 0.</p>}
     <WordPicker W={W} label="Compare turns with" />
     <Slider label="Which hand, fast to slow" value={pair} max={speeds.length - 1} onChange={(v) => setHandState({ key: scope, v })} format={i => `${i + 1} of ${speeds.length}`} />
     <Slider label="Move the whole text along" value={shift} max={20} onChange={(v) => setShiftState({ key: scope, v })} format={n => "+" + n} />
@@ -405,7 +411,7 @@ function Reach({ W }: Props) {
   const reachVal = more?.reach.keys[W.sel]?.[0] ?? 0;
   return <>
     {more ? <Heights W={W} size={qSize} reach={(i) => more.reach.keys[i]?.[0] ?? 0} /> : waiting}
-    {more && match && <Line>The label on {W.name(W.sel)} reaches <b>{fmt(reachVal)}</b> along the question. Times the question’s length, {fmt(qSize, 1)}, that is the same sum: <b>{fmt(match.dot, 1)}</b>.</Line>}
+    {more && match && <Line>Seen from the question’s direction, the label on {W.name(W.sel)} is <b>{fmt(reachVal)}</b> high. Times the question’s length, {fmt(qSize, 1)}, that is the same sum: <b>{fmt(match.dot, 1)}</b>.</Line>}
     <WordPicker W={W} label="Measure the label on" />
     {more && match && <Extra title="See it in 3D"><ReachPicture W={W} /></Extra>}
   </>;
@@ -460,7 +466,7 @@ function Scores({ W }: Props) {
         <span className="wq-from-to">{mode !== "scaled" && <span><span className="w-sr">Sum </span>{fmt(keys[i].dot, 1)}</span>}{mode === "both" && " → "}{mode !== "raw" && <b><span className="w-sr">Score </span>{fmt(keys[i].score)}</b>}</span>
       </li>)}
     </ul>
-    <Line>{scaled ? <>Every sum is divided by {fmt(divisor(d))}</> : <>Every sum is multiplied by {fmt(d.query.scale, 4)}</>}, so big leads shrink. {first(W.bestName)} goes from {fmt(best.dot, 1)} to a <b>score</b> of <b>{fmt(best.score)}</b>.</Line>
+    <Line>{scaled ? <>Every sum is divided by {fmt(divisor(d))}</> : <>Every sum is multiplied by {fmt(d.query.scale, 4)}</>}{W.has.several && Math.abs(d.query.scale) < 1 && ", so the gaps between tokens get smaller"}. {first(W.bestName)} goes from {fmt(best.dot, 1)} to a <b>score</b> of <b>{fmt(best.score)}</b>.</Line>
     <Switch label="Scale the sums" value={mode} onChange={set} options={[
       { value: "both", label: "Compare both" },
       { value: "scaled", label: scaled ? "Divided" : "Scaled" },
@@ -562,7 +568,7 @@ function Mask({ W }: Props) {
       {summary.blocked > 0 ? <>. Crossed out: {reasonParts.join(", ")}.</> : isMeasuredRow && W.T > 1 ? ". Nothing comes after it." : "."}</Line>
     <p className="w-note">{W.has.several && "Pick a row to see what that token may look at. "}{isMeasuredRow && summary.measuredZeroCount !== null ? summary.measuredZeroCount > 0
       ? <>Of the allowed tokens, <b>{summary.measuredZeroCount}</b> got a share of exactly 0%.</>
-      : <>None of the allowed tokens got a share of exactly 0%.</>
+      : <>Every allowed token got some share, even if tiny.</>
       : !isMeasuredRow && <>The run records shares only for {place(W, W.pos)}, so this row shows only what is allowed.</>}</p>
     <ul className="wl-mask-legend" aria-label="What the squares mean">
       <li><i className="wl-cell wl-open" aria-hidden="true" />Allowed</li>
@@ -648,10 +654,27 @@ function Shares({ W }: Props) {
         : <p className="w-note">Used shares add up to <b>{pct(used.totalSum)}</b> after the edit, so they are not parts of one whole.</p>)}
     </section>
     {!allBlocked && <Line>{allowedCount > 1 ? edited ? "By score, a higher score takes a larger part of 100%." : "A higher score takes a larger part of 100%."
-      : "Only one token is available, so it gets all 100%."} {W.best.allowed && <>This head’s answer: <b>{W.best.i === W.pos ? "the token itself" : W.bestName}</b>.</>}</Line>}
+      : "Only one token is available, so it gets all 100%."} {W.best.allowed && <>This head looks most at <b>{W.best.i === W.pos ? "the token itself" : W.bestName}</b>.</>}</Line>}
     {keys.length > 1 && <WordPicker W={W} />}
     <Extra title="See it in 3D"><Shares3D W={W} /></Extra>
   </>;
+}
+
+/**
+ * The parts that get a line: the largest share first, then the parts that hand over most. A token the reader picked
+ * always gets one. How much a token hands over is the size of its part, not its share.
+ */
+export function takeRows(W: Walk, lines = 3): { i: number; part: number[] }[] {
+  const q = W.ins!.query, w = (i: number) => q.keys[i].w, m = matchFor(W);
+  const known = new Map(q.blend.rows.map(r => [r.i, r.part]));
+  if (m) known.set(W.sel, m.value.map(v => v * w(W.sel)));
+  known.set(W.pos, q.own_value.map(v => v * w(W.pos)));
+  if (W.best) known.set(W.best.i, q.best_value.map(v => v * w(W.best!.i)));
+  const must = [W.best?.i, m ? W.sel : undefined].filter((i, n, all): i is number => i !== undefined && all.indexOf(i) === n);
+  // The server's list is already sorted by size, so what is not in it hands over less than all of these.
+  const others = q.blend.rows.map(r => r.i).filter(i => !must.includes(i)).slice(0, Math.max(0, lines - must.length));
+  const [largest, ...rest] = [...must, ...others].map(i => ({ i, part: known.get(i)! }));
+  return largest ? [largest, ...rest.sort((a, b) => Math.hypot(...b.part) - Math.hypot(...a.part))] : [];
 }
 
 function Take({ W }: Props) {
@@ -664,22 +687,23 @@ function Take({ W }: Props) {
   const n = entry !== null && entry < q.mixed.length ? entry : strongest;
   const inTopArrows = W.more.arrows.tokens.includes(W.sel);
   const resultEdits = q.edits.filter(e => e.where === "result");
-  // The three largest parts get a line each. All others are added into one, so the lines still make the whole answer.
-  const top = q.blend.rows.slice(0, 3), more = q.blend.rows.slice(3);
-  const rest = q.blend.rest.map((v, k) => v + sum(more.map(r => r.part[k])));
-  const restCount = q.blend.rest_n + more.length, restShare = q.blend.rest_w + sum(more.map(r => q.keys[r.i].w));
+  const top = takeRows(W), given = new Set(top.map(r => r.i));
+  // All tokens without a line of their own are one last part, so the lines still make the whole answer.
+  const rest = q.mixed.map((v, k) => v - sum(top.map(r => r.part[k])));
+  const restCount = W.T - top.length, restShare = sum(q.keys.filter(k => !given.has(k.i)).map(k => k.w));
   const scale = peak([...top.flatMap(r => r.part), ...(restCount ? rest : []), ...q.mixed]);
   return <>
     <div className="wq-sum">
       {top.map((r, k) => <ListRow key={r.i} op={k ? "+" : ""} name={`${pct(q.keys[r.i].w)} of ${W.name(r.i)}`} values={r.part} color={orange} scale={scale} />)}
       {restCount > 0 && <ListRow op={top.length ? "+" : ""} name={`${restCount} other${restCount === 1 ? "" : "s"}`} note={`${pct(restShare)} together`} values={rest} color="var(--fi-mute)" scale={scale} />}
-      <ListRow op="=" name={`What ${W.me} gets`} note={`size ${fmt(q.mixed_norm)}`} values={q.mixed} scale={scale} />
-      {!W.ins.checks.mix && <ListRow op="" name="After the edit" note={`size ${fmt(q.used_norm)}`} values={q.used} />}
+      <ListRow op="=" name={`What ${W.me} gets`} values={q.mixed} scale={scale} />
+      {!W.ins.checks.mix && <ListRow op="" name="After the edit" values={q.used} />}
     </div>
     <Line>{W.has.several ? <>Each token hands over its share of its offer. {W.best && <>{W.best.i === W.pos ? "The token itself" : first(W.bestName)} gives the largest share, <b>{pct(W.best.w)}</b>. </>}Added up, the parts are the answer.</>
       : <>There is only one token, so its whole offer is the answer.</>}</Line>
+    {W.has.several && <WordPicker W={W} label="Show the part of" />}
+    {top.length > 2 && <p className="w-note">The largest share comes first. The others are sorted by how much each token hands over, so their order can differ from the shares.</p>}
     <Extra title="Follow one number">
-      <WordPicker W={W} label="Take from" />
       {m && q.mixed.length ? <>
         <Equation>
           <Term value={pct(m.w)} label={`Share (${place(W, W.sel)})`} tone="wl-key" /> ×
@@ -698,15 +722,34 @@ function Take({ W }: Props) {
     </Extra>
     {!W.ins.checks.mix && (
       <p className="w-note">
-        An edit ({resultEdits.length ? resultEdits.map(e => editName(e.type)).join(", ") : "change to the result"}) turns this answer from size <b>{fmt(q.mixed_norm)}</b> to <b>{fmt(q.used_norm)}</b> before it goes on.
+        An edit ({resultEdits.length ? resultEdits.map(e => editName(e.type)).join(", ") : "change to the result"}) changes this answer before it goes on.
       </p>
     )}
   </>;
 }
 
+/** The head being looked at on `heads`. The picture sets it, and "The exact numbers" beside it reads it. */
+export const useHeadLook = create<{ look: { key: string; head: number } | null }>(() => ({ look: null }));
+const headScope = (W: Walk) => `${W.ins?.slot ?? W.opened.slot}:${W.ins?.head ?? W.opened.head}:${W.pos}:${W.T}`;
+
+export function headSetText(heads: { head: number; kv_head: number }[], head: number) {
+  const h = heads.find(x => x.head === head);
+  if (!h) return `Head ${head} summary is unavailable.`;
+  const others = heads.filter(x => x.kv_head === h.kv_head && x.head !== head).map(x => x.head);
+  return `Head ${head} uses label and offer set ${h.kv_head}, ${others.length ? `shared with ${others.length === 1 ? "head" : "heads"} ${others.join(", ").replace(/, (\d+)$/, " and $1")}` : "which no other head uses"}.`;
+}
+
+export function HeadSet({ W }: Props) {
+  const look = useHeadLook(s => s.look), d = W.ins;
+  if (!d) return null;
+  const head = look?.key === headScope(W) && d.heads.some(x => x.head === look.head) ? look.head : d.head;
+  return <p>{headSetText(d.heads, head)} There are {d.dims.heads} question tables and {d.dims.kv_heads} sets of labels and offers.</p>;
+}
+
 function Heads({ W }: Props) {
-  const scope = `${W.ins?.slot ?? W.opened.slot}:${W.ins?.head ?? W.opened.head}:${W.pos}:${W.T}`;
-  const [choiceState, setChoiceState] = useState<{ key: string; head: number } | null>(null);
+  const scope = headScope(W);
+  const choiceState = useHeadLook(s => s.look);
+  useEffect(() => () => useHeadLook.setState({ look: null }), []);
   if (!W.ins) return waiting;
   const d = W.ins;
   const choice = choiceState?.key === scope ? choiceState.head : null;
@@ -715,7 +758,7 @@ function Heads({ W }: Props) {
   const h = d.heads.find(x => x.head === choice) ?? d.heads.find(x => x.head === d.head) ?? d.heads[0];
   if (!h) return <p className="w-note" role="status">Head summary data is unavailable for this layer.</p>;
   const isFollowing = h.head === d.head;
-  const setPreview = (head: number) => setChoiceState({ key: scope, head });
+  const setPreview = (head: number) => useHeadLook.setState({ look: { key: scope, head } });
 
   const { visible: listed, hiddenCount } = selectHeadSlice(d.heads.map(x => x.head), h.head, d.head, 9);
   return <>
@@ -830,11 +873,11 @@ function Join({ W }: Props) {
       </div>}>
       <ListRow name={`Update for ${W.me}`} note={`${W.dim} numbers`} values={o.strip} color={orange} />
     </Made>
-    <Line>{dims.heads > 1 ? <>{dims.heads} heads gave {dims.head_dim} numbers each. One more table turns all {dims.heads * dims.head_dim} into one <b>update</b> that fits the notes.</>
-      : <>The head gave {dims.head_dim} numbers. One more table turns them into an <b>update</b> that fits the notes.</>}</Line>
+    <Line>{dims.heads > 1 ? <>{dims.heads} heads gave {dims.head_dim} numbers each. One more table makes one list of {W.dim} numbers, the same length as the notes. This is the <b>update</b>.</>
+      : <>The head gave {dims.head_dim} numbers. One more table makes a list of {W.dim} numbers, the same length as the notes. This is the <b>update</b>.</>}</Line>
     {checks.heads_sum === false && <p className="w-note" role="status">After the edit, the table’s sum no longer matches the update.</p>}
     {checks.heads_sum === null && <p className="w-note" role="status">What each head adds after the table is not available here.</p>}
-    <Extra title="How much does each head add?">
+    <Extra title={dims.heads > 1 ? "How much does each head add?" : "How much does the head add?"}>
     <div className="w-join-heads" role="group" aria-label="Inspect each head contribution">
       <div className="w-join-heads-head">
         <span><b>{parts && checks.heads_sum ? "How far each head pushes the update" : parts ? "Size of each head’s part, after the table" : "Size of each head’s answer, before the table"}</b> ({dims.heads} {dims.heads === 1 ? "head" : "heads"})</span>
@@ -907,9 +950,9 @@ function Add({ W }: Props) {
   const scale = peak([...pre.strip, ...attn.strip, ...mid.strip]), edited = !checkSampleEquality(triples).allMatch;
   return <>
     <div className="wq-sum">
-      <ListRow op="" name="Notes before" note={`size ${size(pre.norm)}`} values={pre.strip} scale={scale} />
-      <ListRow op="+" name="What came back" note={`size ${size(attn.norm)}`} values={attn.strip} color={orange} scale={scale} />
-      <ListRow op={edited ? "" : "="} name="Notes after" note={`size ${size(mid.norm)}`} values={mid.strip} scale={scale} />
+      <ListRow op="" name="Notes before" values={pre.strip} scale={scale} />
+      <ListRow op="+" name="What came back" values={attn.strip} color={orange} scale={scale} />
+      <ListRow op={edited ? "" : "="} name="Notes after" values={mid.strip} scale={scale} />
     </div>
     <Line>{first(W.me)} keeps its old notes and adds what came back, number by number. {!W.ins.checks.mix ? "An edit changed what this head gave." : W.best && <>In head {W.opened.head}, the largest share came from {W.best.i === W.pos ? "the token itself" : <b>{W.bestName}</b>}.</>}{edited && W.ins.checks.mix && " An edit changed this sum."}</Line>
     <Extra title="Does the next-token guess change?">
@@ -944,7 +987,7 @@ const steps: Views = {
       return <>A token with big notes could win a comparison just by being loud. {sizes && Math.min(...sizes) > 0 && Math.max(...sizes) / Math.min(...sizes) >= 2 &&
         <>Here the largest list is {spread(sizes)} the size of the smallest.</>}</>;
     },
-    what: W => W.ins && <>{W.j.model.norm} {W.j.model.norm === "LayerNorm" && "subtracts each list’s average, then "}brings each list to a common scale. Learned settings adjust each number. For {W.me}, the size goes from <b>{fmt(W.ins.norm1.before, 1)} to {fmt(W.ins.norm1.after, 1)}</b>.{W.T > 1 && W.more && !W.more.empty && <> Across all {W.T} tokens, sizes run from {size(Math.min(...W.more.levels.before))} to {size(Math.max(...W.more.levels.before))} before, and from {size(Math.min(...W.more.levels.after))} to {size(Math.max(...W.more.levels.after))} after.</>}</>,
+    what: W => W.ins && <>{W.j.model.norm} {W.j.model.norm === "LayerNorm" ? "subtracts each list’s average, rescales the list by its own size, then" : "rescales each list by its own size, then"} applies learned settings. For {W.me}, the size goes from <b>{fmt(W.ins.norm1.before, 1)} to {fmt(W.ins.norm1.after, 1)}</b>.{W.T > 1 && W.more && !W.more.empty && <> Across all {W.T} tokens, sizes run from {size(Math.min(...W.more.levels.before))} to {size(Math.max(...W.more.levels.before))} before, and from {size(Math.min(...W.more.levels.after))} to {size(Math.max(...W.more.levels.after))} after.</>}</>,
     next: W => W.has.several ? `How much should ${W.me} take from each token?` : `How can ${W.me} say what it needs?`,
     value: W => W.ins && fmt(W.ins.norm1.after, 1),
     picture: Level,
@@ -1193,7 +1236,7 @@ const steps: Views = {
     exact: W => W.ins && W.match && <>
       <Where W={W} sel />
       <p>Answer = sum of share × value. First entry from {W.name(W.sel)} gives {fine(W.match.w)} × {paren(W.match.value[0])} ≈ {fine(W.match.w * W.match.value[0])}.</p>
-      <p>Including all {W.T} tokens gives {fine(W.ins.query.mixed[0])}. The whole list has size {fine(W.ins.query.mixed_norm)}. In 3D only the distance along the finished answer is exact. The sideways directions are squeezed together.{!W.ins.checks.mix ? ` An edit changed the head output size from ${fine(W.ins.query.mixed_norm)} to ${fine(W.ins.query.used_norm)}.` : ""}</p>
+      <p>Including all {W.T} tokens gives {fine(W.ins.query.mixed[0])}. The whole list has size {fine(W.ins.query.mixed_norm)}. Sizes don’t simply add up, because the lists point different ways. In 3D only the distance along the finished answer is exact. The sideways directions are squeezed together.{!W.ins.checks.mix ? ` An edit changed the head output size from ${fine(W.ins.query.mixed_norm)} to ${fine(W.ins.query.used_norm)}.` : ""}</p>
     </>,
   },
   heads: {
@@ -1214,10 +1257,9 @@ const steps: Views = {
     picture: Heads,
     exact: W => {
       if (!W.ins) return null;
-      const active = W.ins.heads.find(h => h.head === W.ins!.head);
       return <>
       <Where W={W} />
-      <p>{active ? `Head ${W.ins.head} uses label and offer set ${active.kv_head}. ` : `Head ${W.ins.head} summary is unavailable. `}There are {W.ins.dims.heads} question tables and {W.ins.dims.kv_heads} sets of labels and offers.</p>
+      <HeadSet W={W} />
       <p>The squares and the 3D bars show shares sent in 8 bits each, so they are rounded a little. A missing share is marked, never shown as 0%. The top token of each head and its percentage are exact and cover all {W.T} tokens, even ones that are not shown.</p>
     </>;
     },
@@ -1227,8 +1269,9 @@ const steps: Views = {
     lead: true,
     fold: "Why one more table?",
     head: W => [W.has.heads ? `${W.j.model.heads} answers become one.` : "One answer.", "Write it in the language of the notes."],
-    why: W => <>Each head gives {W.ins?.dims.head_dim} numbers in a language of its own. The notes have {W.dim} entries with the same job across heads.</>,
-    what: W => W.ins && <>{W.has.heads && <>Lay the answers end to end, <b>{W.ins.dims.heads} × {W.ins.dims.head_dim} = {W.ins.dims.heads * W.ins.dims.head_dim}</b>. </>}One more learned table mixes them into an update that fits the notes.</>,
+    why: W => W.has.heads ? <>Each head gives {W.ins?.dims.head_dim} numbers in a language of its own. The notes have {W.dim} entries with the same job across heads.</>
+      : <>The head gives {W.ins?.dims.head_dim} numbers in a language of its own. The notes are {W.dim} numbers, and every part of the model reads them the same way.</>,
+    what: W => W.ins && <>{W.has.heads && <>Lay the answers end to end, <b>{W.ins.dims.heads} × {W.ins.dims.head_dim} = {W.ins.dims.heads * W.ins.dims.head_dim}</b>. </>}One more learned table {W.has.heads ? "mixes" : "turns"} them into an update that fits the notes.</>,
     next: () => "Does it replace the notes?",
     value: W => W.ins && `size ${fmt(W.ins.output.norm)}`,
     picture: Join,
@@ -1240,8 +1283,8 @@ const steps: Views = {
       return <>
         <Where W={W} />
         <p>{d.dims.heads} × {d.dims.head_dim} = {d.dims.heads * d.dims.head_dim} numbers go in, {W.dim} come out.</p>
-        <p>Update = output table ({W.dim} rows × {d.dims.heads * d.dims.head_dim} columns) × joined list{o.bias_norm !== null && ` + offset (size ${fine(o.bias_norm)})`}. {pooled ? `Each head’s ${d.dims.head_dim} numbers are averaged into ${subLen} bars` : "Each head’s numbers are all shown"}, and {stripPooled ? `the update’s ${W.dim} numbers into ${o.strip.length} bars` : "so are the update’s"}.</p>
-        {o.parts && d.checks.heads_sum === true && towardSum !== null && <p>How far each head pushes along the update, in head order: {o.parts.map(p => fmt(p.toward, 3)).join(", ")}. Sum = {fine(towardSum)}{o.bias_norm ? ` (plus the offset)` : ""}, and the update has size {fine(o.norm)}.</p>}
+        <p>Update = output table ({W.dim} rows × {d.dims.heads * d.dims.head_dim} columns) × joined list{o.bias_norm !== null && ` + offset (size ${fine(o.bias_norm)})`}. {pooled ? `${d.dims.heads > 1 ? "Each" : "The"} head’s ${d.dims.head_dim} numbers are averaged into ${subLen} bars` : `${d.dims.heads > 1 ? "Each" : "The"} head’s numbers are all shown`}, and {stripPooled ? `the update’s ${W.dim} numbers into ${o.strip.length} bars` : "so are the update’s"}.</p>
+        {o.parts && d.checks.heads_sum === true && towardSum !== null && <p>{o.parts.length > 1 ? "How far each head pushes along the update, in head order" : "How far the head pushes along the update"}: {o.parts.map(p => fmt(p.toward, 3)).join(", ")}. Sum = {fine(towardSum)}{o.bias_norm ? ` (plus the offset)` : ""}, and the update has size {fine(o.norm)}.</p>}
         {d.checks.heads_sum === false && <p>Edited run: the output table alone does not give the recorded update (size {fine(o.norm)}).</p>}
         {d.checks.heads_sum === null && <p>What each head adds after the table is not available for this layer. The sizes before the table are shown instead.</p>}
       </>;
@@ -1265,7 +1308,7 @@ const steps: Views = {
       const ang = formatAngleBetween(attn.cos, attn.angle_deg);
       return <>
         <Where W={W} />
-        <p>Sizes: {fine(pre.norm)} before, {fine(attn.norm)} for the update, {fine(mid.norm)} after. {ang.summary}</p>
+        <p>Sizes: {fine(pre.norm)} before, {fine(attn.norm)} for the update, {fine(mid.norm)} after. Sizes don’t simply add up, because the lists point different ways. {ang.summary}</p>
         <p>{pre.strip.length < W.dim ? `The bars average the ${W.dim} numbers into ${pre.strip.length} groups. ` : ""}The first {triples.length} of {W.dim} numbers, exactly:</p>
         {!check.allMatch && <p><b>Edited run:</b> in at least one place, before + update is not after (largest difference {fine(check.maxDiff)}).</p>}
         {triples.map(([a, b, c], i) => <p key={i}>#{i + 1}: {fine(a)} + {paren(b)} {check.mismatches[i] ? "≠" : "≈"} <b>{fine(c)}</b></p>)}

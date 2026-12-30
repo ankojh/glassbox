@@ -1,9 +1,11 @@
 /**
- * The flat pictures of chapter 4. One question runs through all of them: which earlier token helps most?
+ * The flat pictures of chapter 4. One question runs through all of them: which earlier token does the last one look at most?
+ * A share says where a head looks, not what helped, so no text here may promise more than that.
  * `Path` is the small map that every step carries, with the current part lit and the answers found so far.
  * The cards give the question, the label and the offer the same look on every step that uses them.
  */
 import type { ReactNode } from "react";
+import { isBreak } from "../glass/partShared";
 import { BidiStrip } from "./kit";
 import type { Row, Walk } from "./data";
 import type { StepId } from "./plan";
@@ -27,12 +29,13 @@ const LIT: Partial<Record<StepId, readonly Part[]>> = {
 const ORDER: StepId[] = ["query", "key", "value", "tables", "position", "score", "reach", "scores", "mask", "shares", "take", "heads", "join", "add"];
 
 export function pathQuestion(W: Walk) {
-  if (W.T === 1) return `What does ${W.me} find?`;
-  return `Which ${W.best && W.best.i < W.pos ? "earlier " : ""}token helps ${W.me} most?`;
+  if (W.T === 1) return `What can ${W.me} look at?`;
+  return `Which ${W.best && W.best.i < W.pos ? "earlier " : ""}token does ${W.me} look at most?`;
 }
 
 export function Path({ W, at }: { W: Walk; at: StepId }) {
   const now = ORDER.indexOf(at), lit = LIT[at] ?? [];
+  const opens = W.steps.find((s) => s.ch === "look")?.id === at;
   const from = (step: StepId) => now >= ORDER.indexOf(step);
   const found: Partial<Record<Part, string>> = W.best ? {
     ...(from("query") && { Ask: bare(W.me) }),
@@ -42,6 +45,7 @@ export function Path({ W, at }: { W: Walk; at: StepId }) {
   } : {};
   return <div className="wq-path">
     <p>{pathQuestion(W)}</p>
+    {opens && isBreak(W.j.flow.tokens[W.pos].text) && <p className="w-note">{W.me} is a line break.</p>}
     <ol aria-label="The parts of one search">
       {PARTS.map((part) => <li key={part} className={lit.includes(part) ? "is-now" : found[part] ? "is-done" : ""}>
         <b>{part}{lit.includes(part) && <span className="w-sr"> (this step)</span>}</b>
@@ -114,9 +118,9 @@ export function Clocks({ W, speed, shift }: { W: Walk; speed: number; shift: num
   const own = W.sel === W.pos, turns = (i: number) => at(i) * speed;
   return <div className="wq-clocks">
     {!own && <figure><Dial turn={turns(W.sel)} tone="var(--fi-blue)" />
-      <figcaption><b className="wl-key">Label on <bdi>{W.name(W.sel)}</bdi></b><small>place {at(W.sel)}</small></figcaption></figure>}
+      <figcaption><b className="wl-key">Label on <bdi>{W.name(W.sel)}</bdi></b><small>token {W.sel + 1}, place {at(W.sel)}</small></figcaption></figure>}
     <figure><Dial turn={turns(W.pos)} tone="var(--fi-ink)" ghost={own ? undefined : { turn: turns(W.sel), tone: "var(--fi-blue)" }} />
-      <figcaption><b>{own ? "Question and label" : "Question"} from <bdi>{W.me}</bdi></b><small>place {at(W.pos)}</small></figcaption></figure>
+      <figcaption><b>{own ? "Question and label" : "Question"} from <bdi>{W.me}</bdi></b><small>token {W.pos + 1}, place {at(W.pos)}</small></figcaption></figure>
   </div>;
 }
 

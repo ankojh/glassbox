@@ -692,6 +692,7 @@ test("shareExamples keeps used and byScore separate and sums negative or unnorma
 const walkFor = (words, over = {}) => {
   const tokens = words.map((text, i) => ({ i, id: i, text }));
   return {
+    steps: [{ id: "level", ch: "look" }],
     T: words.length,
     pos: words.length - 1,
     sel: words.length > 1 ? 1 : 0,

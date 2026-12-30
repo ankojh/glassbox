@@ -4,7 +4,7 @@ import { useLab } from "../../store";
 import { layerName } from "../layerOrder";
 import { useDetail } from "../glass/attnShared";
 import { answerOf, piecesOf, type Answer, type Looks, type Piece } from "../glass/moments";
-import { isBreak, quotedWord } from "../glass/partShared";
+import { quotedWord } from "../glass/partShared";
 import type { FlowActs } from "../glass/outShared";
 import type { PartId } from "../glass/parts";
 import type { InsideData, Journey, KeyRow, MatchData, OpenMlp, MlpData, OutData } from "../journey/data";
@@ -64,8 +64,8 @@ export type Walk = Omit<Controls, "sel"> & {
   T: number; pos: number; layers: number; dim: number; vocab: number;
   /** Effective context length limit (learned table or arch effective_context_limit / max_position_embeddings). */
   contextLimit?: number | null;
-  /** The asking token: always the last one. `me` is its quoted name, `meLong` says what it is when that is not plain. */
-  me: string; meLong: string;
+  /** The asking token: always the last one. `me` is its quoted name. */
+  me: string;
   /** Names of the opened layer and head. */
   layer: string; lastLayer: string;
   ins: InsideData | null; more: AttnWalk | null; error: string | null;
@@ -164,7 +164,7 @@ export function useWalk(j: Journey, opened: Opened, requested: StepId, sketch: R
   const last = flow.tokens[pos].text;
   return {
     ...reader, j, has, steps, step, pieces, looks, opened, T, pos, layers: j.nLayers, dim: j.dim, vocab: j.vocab, contextLimit,
-    me: quotedWord(last), meLong: isBreak(last) ? `${quotedWord(last)}, a line break,` : quotedWord(last),
+    me: quotedWord(last),
     layer: layerName(flow.layers, opened.slot), lastLayer: layerName(flow.layers, j.nLayers - 1),
     ins, more: far && !more?.empty ? more : null,
     error: j.detailError ?? (far && !more ? moreError : null) ?? (chapter === "look" && !match ? matchError : null)

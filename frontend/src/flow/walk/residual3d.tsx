@@ -450,9 +450,8 @@ export function HeadJoin3D({
   );
 
   const legend: LegendItem[] = [
-    { color: c.blue, label: "Other heads (+)" },
-    { color: c.minus, label: "Other heads (−)" },
-    { color: c.spark, label: `Head ${activeHead} (selected)` },
+    ...(headCount > 1 ? [{ color: c.blue, label: "Other heads (+)" }, { color: c.minus, label: "Other heads (−)" }] : []),
+    { color: c.spark, label: headCount > 1 ? `Head ${activeHead} (selected)` : `Head ${activeHead}` },
     { color: c.zero, label: "Zero", shape: "line" },
   ];
 

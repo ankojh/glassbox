@@ -10,6 +10,7 @@ after(close);
 const F = await load("src/flow/walk/StepFrame.tsx");
 const D2 = await load("src/flow/walk/look2d.tsx");
 const P = await load("src/flow/walk/plan.ts");
+const L = await load("src/flow/walk/look.tsx");
 const all = Object.assign({}, ...(await Promise.all(["numbers", "problem", "look"].map((f) => load(`src/flow/walk/${f}.tsx`)))).map((m) => m.views));
 const HAS = { chat: true, several: true, rope: true, learnedPlaces: true, norm: true, causal: true, neurons: true, attention: true, below: true, above: true, heads: true };
 const steps = P.stepsFor(HAS);
@@ -57,7 +58,7 @@ test("a fold beside a picture makes its content only once it is opened", () => {
 });
 
 const lookIds = steps.filter((s) => s.ch === "look").map((s) => s.id);
-const searching = (over = {}) => ({ T: 3, pos: 2, me: "“is”", bestName: "“Paris”", best: { i: 1, w: 0.86, score: 11.06, allowed: true }, ...over });
+const searching = (over = {}) => ({ steps, j: { flow: { tokens: ["Hi", "Paris", "is"].map((t) => ({ text: t })) } }, T: 3, pos: 2, me: "“is”", bestName: "“Paris”", best: { i: 1, w: 0.86, score: 11.06, allowed: true }, ...over });
 const pathOf = (W, at) => renderToString(h(D2.Path, { W, at }));
 
 test("every step of chapter 4 carries the same path, lit where the step belongs and filled in as answers are found", () => {
@@ -65,7 +66,7 @@ test("every step of chapter 4 carries the same path, lit where the step belongs 
   for (const id of lookIds) {
     const html = pathOf(searching(), id), line = text(html);
     assert.equal((html.match(/<li/g) ?? []).length, 6, id);
-    assert.match(line, /Which earlier token helps “is” most\?/);
+    assert.match(line, /Which earlier token does “is” look at most\?/);
     assert.equal(/is-now/.test(html), !early.includes(id), id);
     const late = lookIds.indexOf(id) >= lookIds.indexOf("scores");
     assert.equal(line.includes("11.06"), late, `${id}: the score shows once it is found`);
@@ -75,9 +76,9 @@ test("every step of chapter 4 carries the same path, lit where the step belongs 
 });
 
 test("the path asks a true question for a token that picks itself, for a single token and before the run is there", () => {
-  assert.match(text(pathOf(searching({ best: { i: 2, w: 1, score: 1, allowed: true } }), "query")), /Which token helps “is” most\?/);
-  assert.match(text(pathOf(searching({ T: 1, pos: 0 }), "query")), /What does “is” find\?/);
-  assert.match(text(pathOf(searching({ best: null, bestName: "" }), "add")), /Which token helps “is” most\?/);
+  assert.match(text(pathOf(searching({ best: { i: 2, w: 1, score: 1, allowed: true } }), "query")), /Which token does “is” look at most\?/);
+  assert.match(text(pathOf(searching({ T: 1, pos: 0 }), "query")), /What can “is” look at\?/);
+  assert.match(text(pathOf(searching({ best: null, bestName: "" }), "add")), /Which token does “is” look at most\?/);
   assert.match(text(pathOf(searching({ best: { i: 1, w: 0, score: 3, allowed: false } }), "scores")), /blocked/);
 });
 
@@ -97,4 +98,68 @@ test("heights always show the question, the chosen token and the best one, also 
   assert.equal((html.match(/<li/g) ?? []).length, 5);
   for (const part of ["17.08", "t5", "t1", "−2"]) assert.ok(line.includes(part), part);
   assert.match(html, /is-down/);
+});
+
+test("a line break is named where chapter 4 starts, and only there", () => {
+  const breaks = { me: "“↵”", j: { flow: { tokens: ["Hi", "Paris", "\n"].map((t) => ({ text: t })) } } };
+  for (const id of lookIds) {
+    assert.equal(/“↵” is a line break\./.test(text(pathOf(searching(breaks), id))), id === lookIds[0], id);
+    assert.doesNotMatch(text(pathOf(searching(), id)), /line break/, id);
+  }
+});
+
+// Seven tokens. The largest share (token 0) hands over little, so the server's list by size leaves it out.
+const shares = [.4, .15, .14, .13, .12, .05, .01], lengths = [.1, 6, 5, 4, 3, 2, 1];
+const offer = (i) => [0, 1, 2].map((k) => (k === i % 3 ? lengths[i] : 0));
+const mixed = [0, 1, 2].map((k) => shares.reduce((a, w, i) => a + w * offer(i)[k], 0));
+const names = ["The", "a", "b", "c", "d", "e", "is"];
+const taking = (sel, over = {}) => {
+  const rows = names.map((_, i) => ({ i, part: offer(i).map((v) => v * shares[i]) })).sort((a, b) => Math.hypot(...b.part) - Math.hypot(...a.part)).slice(0, 5);
+  return {
+    steps, T: 7, pos: 6, sel, me: "“is”", best: { i: 0, w: shares[0], score: 1, allowed: true }, bestName: "“The”", name: (i) => `“${names[i]}”`,
+    opened: { slot: 0, head: 0 }, has: { several: true, heads: true }, dim: 576,
+    match: { slot: 0, head: 0, i: sel, w: shares[sel], value: offer(sel) },
+    ins: { slot: 0, head: 0, query: { keys: shares.map((w, i) => ({ i, w })), blend: { rows, rest_n: 2, rest_w: .06 }, best_value: offer(0), own_value: offer(6), mixed, used: mixed, mixed_norm: 1, used_norm: 1 } },
+    ...over,
+  };
+};
+
+test("the sum always shows the largest share first, then the largest other parts, and the token the reader picked", () => {
+  assert.ok(!taking(0).ins.query.blend.rows.some((r) => r.i === 0), "the case under test: the largest share is not in the list by size");
+  assert.deepEqual(L.takeRows(taking(0)).map((r) => r.i), [0, 1, 2]);
+  assert.deepEqual(L.takeRows(taking(5)).map((r) => r.i), [0, 1, 5], "a picked token takes the place of the smallest");
+  assert.deepEqual(L.takeRows(taking(6)).map((r) => r.i), [0, 1, 6]);
+  for (const sel of [0, 5, 6]) for (const { i, part } of L.takeRows(taking(sel)))
+    part.forEach((v, k) => assert.ok(Math.abs(v - shares[i] * offer(i)[k]) < 1e-9, `token ${i} hands over its own part`));
+});
+
+test("the exact numbers name the label and offer set of the head the reader looks at", () => {
+  const W = { T: 7, pos: 6, opened: { slot: 0, head: 0 }, ins: { slot: 0, head: 0, dims: { heads: 4, kv_heads: 2 }, heads: [0, 1, 2, 3].map((n) => ({ head: n, kv_head: n >> 1 })) } };
+  assert.match(text(renderToString(h(L.HeadSet, { W }))), /Head 0 uses label and offer set 0, shared with head 1\./);
+  // The server render reads the store's first state, so the look itself is checked through the function behind it.
+  assert.equal(L.headSetText(W.ins.heads, 3), "Head 3 uses label and offer set 1, shared with head 2.");
+  assert.equal(L.headSetText([{ head: 0, kv_head: 0 }], 0), "Head 0 uses label and offer set 0, which no other head uses.");
+});
+
+// The line under a picture, for a walk made by hand.
+const lineOf = (id, W) => text(renderToString(h(all[id].picture, { W })).match(/<p class="w-line[^>]*>(.*?)<\/p>/s)?.[1] ?? "");
+const flow = { version: { model_revision: "r" }, tokens: names.map((t, i) => ({ id: i, text: t })) };
+
+test("the clock says how far its own hand turns, and speaks of going round only when it does", () => {
+  const turning = (speed, sel) => ({ ...taking(sel), j: { flow }, rows: [], ins: { ...taking(sel).ins, query: { keys: names.map((_, i) => ({ i, w: 0, position: i * 2 })) }, rope: { enabled: true, speeds: [speed], n_pairs: 1 } } });
+  const fast = lineOf("position", turning(1, 1));
+  assert.match(fast, /Each place turns this hand 57° further\. After 10 places it has gone round more than once, and the two hands end up 147° apart/);
+  assert.match(lineOf("position", turning(1, 4)), /After 4 places that makes 229°, so the shorter way round the two hands are 131° apart/);
+  const slow = lineOf("position", turning(.01, 1));
+  assert.match(slow, /turns this hand 0\.57° further\. After 10 places the two hands are 5\.73° apart/);
+  assert.doesNotMatch(slow, /more than once/);
+});
+
+test("with one head, the last table speaks of one head", () => {
+  const joining = (heads) => ({ ...taking(0), j: { flow, model: { heads } }, has: { several: true, heads: heads > 1 }, ins: { slot: 0, head: 0, dims: { heads, kv_heads: heads, head_dim: 64 }, checks: { heads_sum: true }, output: { joined: Array(heads).fill([1, 2]), joined_norms: Array(heads).fill(1), parts: Array.from({ length: heads }, (_, head) => ({ head, toward: 1, norm: 1 })), strip: [1, 2], norm: 1, bias_norm: null } } });
+  assert.match(lineOf("join", joining(9)), /^9 heads gave 64 numbers each\. One more table makes one list of 576 numbers, the same length as the notes\./);
+  const one = joining(1), v = all.join;
+  assert.match(lineOf("join", one), /^The head gave 64 numbers\./);
+  for (const part of [renderToString(h(v.picture, { W: one })), renderToString(h("p", null, v.why(one))), renderToString(h("p", null, v.what(one)))])
+    assert.doesNotMatch(text(part), /each head|heads|end to end/i);
 });

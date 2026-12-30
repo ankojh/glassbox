@@ -2744,6 +2744,8 @@ async function checkContextLoss(ctx, failures) {
       await b.until(`document.querySelector('.w-scene[data-3d="on"] canvas') || document.querySelector('.w-scene[data-3d="list"]')`, 15000).catch(() => {});
       const had3d = await b.ev(`Boolean(document.querySelector('.w-scene[data-3d="on"] canvas'))`);
       if (!had3d) continue; // this machine drew a list already: the no-WebGL check covers it
+      // The canvas is on the page some 300 ms before it has a graphics context. There is nothing to take away until then.
+      await b.until(`window.__glTrack.created.some((x) => x.canvas.isConnected)`, 15000).catch(() => {});
       const lost = await b.ev(`(() => {
         let n = 0;
         for (const x of window.__glTrack.created) {
