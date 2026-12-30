@@ -33,8 +33,10 @@ def clean_session(client):
     clean()
 
 
-def weights():
-    return {n: w.clone() for n, w in server.current_runtime().model.W.items()}
+def weights(client):
+    """The weights this client's own tab uses. Tests that ran earlier may have made another tab the default one."""
+    tab = server._WORKSPACES[client.cookies[server.WORKSPACE_COOKIE]]
+    return {n: w.clone() for n, w in tab.runtime.model.W.items()}
 
 
 def test_the_guess_and_the_loss_belong_to_the_model_before_and_after(client):
@@ -66,12 +68,13 @@ def test_the_text_of_the_reader_and_old_callers_are_left_alone(client):
 
 
 def test_reset_after_training_gives_back_the_exact_weights(client):
-    old = weights()
-    client.post("/api/train", json=BODY)
-    assert any(not torch.equal(old[n], w) for n, w in weights().items())
+    old = weights(client)
+    r = client.post("/api/train", json=BODY)
+    assert r.status_code == 200, r.text
+    assert any(not torch.equal(old[n], w) for n, w in weights(client).items()), r.text[:400]
     state = client.post("/api/weights/edit", json={"op": "reset_all"}).json()["state"]
     assert state["modified_weights"] == []
-    new = weights()
+    new = weights(client)
     assert all(torch.equal(old[n], new[n]) for n in old)
 
 
