@@ -10,11 +10,12 @@ import { percent } from "./moments";
 import type { PartId } from "./parts";
 import { SeeAlsoSection, ShapesSection, cleanWord, quotedWord, shapesForPart, isBreak } from "./partShared";
 import { LitWords, signed, wordPlaces } from "./pictures";
+import { RowName, pickRows, topLook, topScore } from "./scoreRows";
 import type { WeightsSummary } from "./weights";
 
 /* Pieces shared by the attention screen and its nine step pages. */
 
-export { LitWords, signed, wordPlaces };
+export { LitWords, RowName, pickRows, signed, topLook, topScore, wordPlaces };
 
 export type AttnPageProps = { onOpen: (id: PartId) => void; weights: WeightsSummary | null };
 
@@ -41,13 +42,6 @@ export function sameShare(used: number, worked: number) {
   const text = fine(used) === fine(worked) || shortShare(used) !== shortShare(worked) ? fine : shortShare;
   return { text, sum: text(worked), agree: text(used) === text(worked) };
 }
-
-/** The strongest look among the tokens this one may read. */
-export const topLook = (keys: KeyRow[]): KeyRow | undefined =>
-  keys.reduce<KeyRow | undefined>((a, b) => (!a || b.w > a.w ? b : a), undefined);
-/** The best score. After an edit it need not be the token with the biggest share. */
-export const topScore = (keys: KeyRow[]): KeyRow | undefined =>
-  keys.filter((k) => k.allowed).reduce<KeyRow | undefined>((a, b) => (!a || b.score > a.score ? b : a), undefined);
 
 /** The token that gives more than half of what is taken home, if there is one. A big share of a small value is not much. */
 export function mostlyFrom(keys: KeyRow[]): KeyRow | undefined {
@@ -126,29 +120,6 @@ export function useDetail<T>(path: string, params: Record<string, unknown>, on =
       ? got.data
       : null;
   return { data, error };
-}
-
-/**
- * Tokens to list for one question: the reader's words, always with the strongest one, in reading order.
- * Long texts keep the strongest `max`; what is left out is counted so the page can say so.
- */
-export function pickRows(keys: KeyRow[], words: number[], max: number) {
-  const best = topLook(keys);
-  const inWords = new Set(words);
-  let rows = keys.filter((k) => inWords.has(k.i));
-  if (!rows.length) rows = [...keys];
-  if (best && !rows.includes(best)) rows = [best, ...rows];
-  if (rows.length > max) rows = [...rows].sort((a, b) => b.w - a.w).slice(0, max);
-  rows.sort((a, b) => a.i - b.i);
-  const shown = new Set(rows.map((k) => k.i));
-  const rest = keys.filter((k) => !shown.has(k.i));
-  return { rows, rest: rest.length, restW: rest.reduce((s, k) => s + k.w, 0) };
-}
-
-/** Token name for a list, with its place when the same token is listed twice. */
-export function RowName({ k, rows }: { k: { i: number; text: string }; rows: { text: string }[] }) {
-  const twice = rows.filter((r) => r.text === k.text).length > 1;
-  return <>{cleanWord(k.text)}{twice && <small className="fa-place"> at {k.i}</small>}</>;
 }
 
 /** Layer and head pickers in one line, the same on every attention page. */

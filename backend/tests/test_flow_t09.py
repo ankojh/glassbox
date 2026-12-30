@@ -406,3 +406,49 @@ def test_gpt2_projection_biases(tiny):
     _, a = tiny("gpt2_2l_byte", "bias", family="gpt2", norm_type="layernorm", activation="gelu_new",
                 position_scheme="learned_absolute_table")
     assert set(a.flow_inside(0)["biases"]) >= {"q", "k", "v", "up", "down"}
+
+
+# ------------------------------------------------------------ what ended the last run
+def test_a_stop_phrase_counts_only_in_new_words(client):
+    prompt(client)
+    s = session(client)
+    client.post("/api/sampler", json={"mode": "greedy", "stop_strings": ["capital"]})
+    assert get(client, "/api/flow")["run_end"] is None  # the reader's own text ended nothing
+    first = list(s.generate(1))
+    assert first[-1] == {"type": "done", "reason": "length"}
+    assert get(client, "/api/flow")["run_end"] == {"reason": "length", "phrase": None}
+    word = first[0]["chosen"]["text"]
+    prompt(client)
+    client.post("/api/sampler", json={"stop_strings": [word]})
+    r = client.post("/api/generate", json={"n": 5})
+    end = r.text.strip().splitlines()[-1]
+    assert '"stop string"' in end and word.strip() in end
+    assert get(client, "/api/flow")["run_end"] == {"reason": "stop string", "phrase": word}
+    prompt(client)
+    assert get(client, "/api/flow")["run_end"] is None  # another text, another story
+
+
+def test_a_stop_phrase_can_be_spread_over_the_rounds_of_one_run(client):
+    prompt(client)
+    client.post("/api/sampler", json={"mode": "greedy"})
+    s = session(client)
+    a, b = (r["chosen"]["text"] for r in list(s.generate(2))[:2])
+    client.post("/api/sampler", json={"stop_strings": [a + b]})
+
+    def two_rounds(**more):
+        prompt(client)
+        for body in ({"n": 1}, {"n": 1, **more}):
+            assert client.post("/api/generate", json=body).status_code == 200
+        return get(client, "/api/flow")["run_end"]
+
+    assert two_rounds() == {"reason": "length", "phrase": None}
+    assert two_rounds(continues=True) == {"reason": "stop string", "phrase": a + b}
+
+
+def test_stop_is_named_even_between_two_rounds(client):
+    prompt(client)
+    client.post("/api/generate", json={"n": 1})
+    client.post("/api/stop")
+    assert get(client, "/api/flow")["run_end"]["reason"] == "stopped"
+    client.post("/api/context", json={"op": "delete_uid", "uid": session(client).ctx[-1]["uid"]})
+    assert get(client, "/api/flow")["run_end"] is None

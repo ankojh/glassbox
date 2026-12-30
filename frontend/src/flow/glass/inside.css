@@ -2473,7 +2473,8 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 1px 14px;
 }
-.fa-rows button {
+.fa-rows button,
+.fa-rows > div {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
@@ -2487,8 +2488,8 @@
   color: var(--fi-ink);
   text-align: left;
   font-size: 17px;
-  cursor: pointer;
 }
+.fa-rows button { cursor: pointer; }
 .fa-rows button:hover:not(:disabled),
 .fa-rows button[aria-pressed="true"] {
   background: light-dark(rgba(0, 102, 204, .07), rgba(108, 178, 255, .1));
@@ -3078,7 +3079,8 @@
     grid-template-columns: 92px minmax(0, 1fr);
     gap: 14px;
   }
-  .fa-rows button {
+  .fa-rows button,
+  .fa-rows > div {
     font-size: 16px;
   }
   .fa-tri {

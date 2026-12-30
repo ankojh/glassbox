@@ -49,7 +49,7 @@ import {
   wordFromHash,
   type PartId,
 } from "../flow/glass/parts";
-import { OWN_CHANCES, PLAY_LIMIT, hitPhrase, lineOf } from "../flow/glass/out";
+import { OWN_CHANCES, PLAY_LIMIT, lineOf } from "../flow/glass/out";
 import { ChanceLine } from "../flow/glass/pictures";
 import type { FlowActs } from "../flow/glass/outShared";
 import { useModelWeights } from "../flow/glass/weights";
@@ -182,7 +182,7 @@ export function Flow() {
 
   // Keep going loop state
   const [playing, setPlaying] = useState(false);
-  const playRunRef = useRef<{ id: number; abort: AbortController } | null>(null);
+  const playRunRef = useRef<{ id: number; abort: AbortController; stopping?: Promise<unknown> } | null>(null);
   const playSeqRef = useRef(0);
   const tutorial = useTutorial();
   const glass = useRef<GlassHandle>(null);
@@ -856,39 +856,45 @@ export function Flow() {
   const handleStop = () => {
     const run = playRunRef.current;
     playRunRef.current = null;
-    if (run) run.abort.abort();
+    const stopping = api.post("/stop").catch(() => {});
+    if (run) {
+      run.stopping = stopping;
+      run.abort.abort();
+    }
     setPlaying(false);
-    api.post("/stop").catch(() => {});
   };
 
   const handlePlay = async () => {
     if (generating || playRunRef.current || editBusyRef.current || !canGenerate()) return;
     const myId = ++playSeqRef.current;
     const ac = new AbortController();
-    playRunRef.current = { id: myId, abort: ac };
+    const run: { id: number; abort: AbortController; stopping?: Promise<unknown> } = { id: myId, abort: ac };
+    playRunRef.current = run;
     setPlaying(true);
     setFlowState({ before: null, staleFrom: null });
     try {
-      let written = "";
       for (let step = 0; step < PLAY_LIMIT; step++) {
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
-        const r = await runMuted(() => generate(1, false));
+        const r = await runMuted(() => generate(1, false, step > 0));
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
         await fetchFlow({ keepChanges: true });
         if (ac.signal.aborted || playRunRef.current?.id !== myId) break;
         setFlowState({ before: null, staleFrom: null });
         const { lastStep, info: liveInfo, state: liveState } = useLab.getState();
         const lastId = lastStep?.chosen?.id;
-        written += lastStep?.chosen?.text ?? "";
         const ended = !liveState?.sampler?.ignore_eos && (lastId === liveInfo?.eos || lastId === 0);
-        // Each round asks for one token, so a stop phrase spread over several can only be seen here.
-        if (r.count === 0 || r.reason === "context_limit" || ended || hitPhrase(written, liveState?.sampler?.stop_strings)) break;
+        if (r.count === 0 || r.reason === "context_limit" || r.reason === "stop string" || ended) break;
         await sleepAbortable(400, ac.signal);
       }
     } finally {
       if (playRunRef.current?.id === myId) {
         playRunRef.current = null;
         setPlaying(false);
+      }
+      // Read the page again after Stop, so it can say that the reader ended the run.
+      if (run.stopping) {
+        await run.stopping;
+        if (!playRunRef.current && !useLab.getState().generating) await fetchFlow({ keepChanges: true });
       }
     }
   };

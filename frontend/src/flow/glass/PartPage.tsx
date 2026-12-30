@@ -42,6 +42,7 @@ import { NextPage } from "./NextPage";
 import { SamplingPage } from "./SamplingPage";
 import { StoppingPage } from "./StoppingPage";
 import { UnembeddingPage } from "./UnembeddingPage";
+import { cacheWarning } from "../journey/steps";
 import { endState, stopTokens } from "./out";
 import type { FlowActs, OutPageProps } from "./outShared";
 import { ModelFacts } from "./ModelFacts";
@@ -270,8 +271,11 @@ function headlineFor(
     return ["Next token.", ans ? `${quotedWord(ans.text)} joins the text, for good.` : part.line];
   }
   if (partId === "loop") return ["The loop.", over === "closed" ? "The reply is finished, so it stops here." : "Round and round, one token at a time."];
-  if (partId === "cache") return ["KV cache.", "The keys and values of earlier tokens are kept, so only the new one is worked out."];
-  if (partId === "stopping") return ["Stopping.", over === "closed" ? "The reply is finished." : "A reply ends when the model picks its end marker."];
+  if (partId === "cache") return ["KV cache.", cacheWarning(j) ? "The keys and values of earlier tokens are kept, but here they may not be enough." : "The keys and values of earlier tokens are kept, so only the new one is worked out."];
+  if (partId === "stopping") return ["Stopping.", over === "closed" ? "The reply is finished."
+    : j.flow.run_end?.reason === "stop string" ? "The model wrote your stop phrase, so it stopped."
+    : j.flow.run_end?.reason === "stopped" ? "You pressed Stop, so it stopped."
+    : "A reply ends when the model picks its end marker."];
   return [`${part.name}.`, part.line];
 }
 

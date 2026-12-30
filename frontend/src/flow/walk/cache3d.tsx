@@ -921,6 +921,7 @@ export type StopReason =
   | { kind: "eos"; label: string; detail: string; halted: true }
   | { kind: "context_limit"; label: string; detail: string; halted: true }
   | { kind: "stop_phrase"; label: string; detail: string; halted: true }
+  | { kind: "you"; label: string; detail: string; halted: true }
   | { kind: "ignored_eos"; label: string; detail: string; halted: false }
   | { kind: "about_eos"; label: string; detail: string; halted: false }
   | { kind: "continue"; label: string; detail: string; halted: false };
@@ -993,7 +994,7 @@ export function StopPath3D({
     { name: "2 · Check stop", value: stopChanceLabel, detail: reason.detail },
     {
       name: "3a · Continue",
-      value: halted ? "Blocked" : "Active",
+      value: !halted ? "Active" : reason.kind === "stop_phrase" || reason.kind === "you" ? "Not taken" : "Blocked",
       on: !halted,
       detail: room > 0 ? `${Math.max(0, room - W.T).toLocaleString()} places remaining` : "No fixed context limit reported",
     },
@@ -1003,12 +1004,14 @@ export function StopPath3D({
       on: halted || endAbout,
       detail: reason.label,
     },
-  ], [latestIsGenerated, W.T, W.j.last.text, stopChanceLabel, reason.detail, reason.label, halted, room, endAbout]);
+  ], [latestIsGenerated, W.T, W.j.last.text, stopChanceLabel, reason.detail, reason.label, reason.kind, halted, room, endAbout]);
 
   const stopBranchTag = halted
     ? reason.kind === "stop_phrase"
       ? "Stop: phrase hit"
-      : `Stop: ${reason.label}`
+      : reason.kind === "you"
+        ? "Stop: by you"
+        : `Stop: ${reason.label}`
     : endAbout
       ? "Stop next"
       : "Stop";
@@ -1020,6 +1023,8 @@ export function StopPath3D({
         ? "Limit hit"
         : reason.kind === "stop_phrase"
           ? "Phrase hit"
+          : reason.kind === "you"
+            ? "Stop pressed"
           : endAbout
             ? "Ends next"
             : "Check";

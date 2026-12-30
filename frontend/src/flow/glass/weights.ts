@@ -30,6 +30,11 @@ export type LayerWeights = {
   up: number;
   gate: number;
   down: number;
+  /** In a layer with experts: how many there are, their learned numbers, and those of the router that picks among them. */
+  experts: number;
+  expertNumbers: number;
+  shared: number;
+  router: number;
   other: number;
 };
 
@@ -67,6 +72,10 @@ const emptyLayer = (layer: number): LayerWeights => ({
   up: 0,
   gate: 0,
   down: 0,
+  experts: 0,
+  expertNumbers: 0,
+  shared: 0,
+  router: 0,
   other: 0,
 });
 
@@ -125,9 +134,18 @@ export function summarizeWeights(tensors: readonly WeightTensor[]): WeightsSumma
         } else if (/(?:o_proj|out_proj|c_proj|wo\b)/.test(name)) {
           lw.o += n;
         }
-      } else if (/(?:^|\.)(?:mlp|ffn|feed_forward)\./.test(name)) {
+      } else if (/(?:^|\.)(?:mlp|ffn|feed_forward|moe)\./.test(name)) {
         lw.mlp += n;
         allMlp += n;
+        const expert = /(?:^|\.)experts\.(\d+)\./.exec(name);
+        if (expert) {
+          lw.experts = Math.max(lw.experts, Number(expert[1]) + 1);
+          lw.expertNumbers += n;
+        } else if (/(?:^|\.)moe\.shared\./.test(name)) {
+          lw.shared += n;
+        } else if (/(?:^|\.)router\b/.test(name)) {
+          lw.router += n;
+        }
         if (/(?:gate_proj|w1\b)/.test(name)) {
           lw.gate += n;
         } else if (/(?:up_proj|c_fc|fc1|w3\b)/.test(name)) {
@@ -178,6 +196,33 @@ export function summarizeWeights(tensors: readonly WeightTensor[]): WeightsSumma
 export function weightsForLayer(w: WeightsSummary | null, layerNum: number): LayerWeights | null {
   if (!w) return null;
   return w.byLayer[layerNum] ?? w.sampleLayer;
+}
+
+export type LayerKind = { layers: number[]; each: LayerWeights };
+
+/** Layers with the same counts go together, so a page can give every layer its own numbers without a long list. */
+export function layerKinds(w: WeightsSummary | null): LayerKind[] {
+  const kinds = new Map<string, LayerKind>();
+  for (const each of Object.values(w?.byLayer ?? {}).sort((a, b) => a.layer - b.layer)) {
+    const key = JSON.stringify({ ...each, layer: 0 });
+    const kind = kinds.get(key);
+    if (kind) kind.layers.push(each.layer);
+    else kinds.set(key, { layers: [each.layer], each });
+  }
+  return [...kinds.values()];
+}
+
+/** 0, 1, 2, 5 becomes “Layers 0 to 2 and 5”. */
+export function nameLayers(layers: number[]): string {
+  const runs: number[][] = [];
+  for (const l of layers) {
+    const run = runs[runs.length - 1];
+    if (run && l === run[1] + 1) run[1] = l;
+    else runs.push([l, l]);
+  }
+  const names = runs.flatMap(([a, b]) => (a === b ? [`${a}`] : b === a + 1 ? [`${a}`, `${b}`] : [`${a} to ${b}`]));
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  return `${layers.length === 1 ? "Layer" : "Layers"} ${list}`;
 }
 
 /** Format a count in compact plain English (e.g. "134.5 million", "884,736"). */

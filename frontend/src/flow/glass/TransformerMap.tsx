@@ -6,6 +6,7 @@ import { visible } from "../journey/parts";
 import { answerOf, isPart, percent } from "./moments";
 import { layerOrder, type PartId } from "./parts";
 import { searchParts } from "./search";
+import { tileLooks } from "./scoreRows";
 import type { WeightsSummary } from "./weights";
 
 /** Compact positive bar sparkline matching the flow-inside design tiles. */
@@ -267,11 +268,7 @@ export function TransformerMap({
 
   const attnSpark = useMemo(() => {
     if (!insideReady || !j.inside?.query.keys.length) return { vals: [], hot: -1 };
-    const ks = j.inside.query.keys.slice(-24);
-    const vals = ks.map((k) => k.w);
-    let hot = 0;
-    vals.forEach((v, i) => { if (v > vals[hot]) hot = i; });
-    return { vals, hot };
+    return tileLooks(j.inside.query.keys, 24);
   }, [insideReady, j.inside]);
 
   const mlpSpark = useMemo(() => {

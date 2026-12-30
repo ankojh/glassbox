@@ -15,6 +15,7 @@ import {
   UpBars,
   quotedWord,
   shapesForPart, namedWord } from "./partShared";
+import { tileLooks } from "./scoreRows";
 import type { WeightsSummary } from "./weights";
 
 /** Compact early-guess card for one point inside the layer (pre, mid, post). */
@@ -137,11 +138,7 @@ export function LayerPage({
     if (!d || !d.query.keys.length) {
       return { vals: [] as number[], hot: -1, best: null as null | { text: string; w: number }, isStrongest: false };
     }
-    const ks = d.query.keys.slice(-28);
-    const vals = ks.map((k) => k.w);
-    let hot = 0;
-    vals.forEach((v, i) => { if (v > vals[hot]) hot = i; });
-    const best = ks[hot] ? { text: ks[hot].text, w: ks[hot].w } : null;
+    const { vals, hot, best = null } = tileLooks(d.query.keys, 28);
     const strongestHead = d.heads.reduce((a, b) => (b.top.w > a.top.w ? b : a), d.heads[0]);
     const isStrongest = Boolean(strongestHead && strongestHead.head === d.head);
     return { vals, hot, best, isStrongest };

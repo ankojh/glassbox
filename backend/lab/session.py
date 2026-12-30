@@ -148,6 +148,8 @@ class Trace:
 
 
 class Session:
+    run_end: dict | None = None  # how the last writing run ended, and after which token
+
     def __init__(self, model, tok, *, auto_compose: bool = True):
         self.m = model
         self.tok = tok
@@ -1458,8 +1460,20 @@ class Session:
             self.gen_log = (self.gen_log + [rec])[-200:]
             return rec
 
-    def generate(self, n: int):
-        """Yields one record per generated token."""
+    def last_run_end(self) -> dict | None:
+        """What ended the last writing run, while its last token is still the last of the text."""
+        end = self.run_end
+        if end is None or not self.ctx or end["uid"] != self.ctx[-1]["uid"]:
+            return None
+        # Stop can be pressed between two one-token rounds, when no loop is there to see it.
+        stopped = end["reason"] == "length" and self.stop_flag
+        return {"reason": "stopped" if stopped else end["reason"], "phrase": end["phrase"]}
+
+    def generate(self, n: int, continues: bool = False):
+        """Yields one record per generated token.
+
+        ``continues`` marks a further round of one long run, so a stop phrase can be spread over several rounds.
+        """
         if getattr(self.m, "arch_mode", "decoder") in ("encoder", "encoder_decoder"):
             raise ValueError(
                 "legacy causal Session.generate is disabled for encoder/encoder-decoder models; "
@@ -1469,24 +1483,34 @@ class Session:
         self.stop_flag = False
         stop_ids = set() if self.sampler.cfg.get("ignore_eos") else {self.tok.eos_id, 0}
         stop_strings = [s for s in self.sampler.cfg.get("stop_strings", []) if s]
-        gen_text = ""
+        before, self.run_end = self.run_end, None
+        joins = continues and before and self.ctx and before["uid"] == self.ctx[-1]["uid"] and before["reason"] == "length"
+        gen_text = before["text"] if joins else ""
+
+        def done(reason, phrase=None):
+            self.run_end = {"reason": reason, "phrase": phrase, "text": gen_text,
+                            "uid": self.ctx[-1]["uid"] if self.ctx else None}
+            return {"type": "done", "reason": reason, **({"phrase": phrase} if phrase else {})}
+
         for step in range(n):
             if self.stop_flag:
-                yield {"type": "done", "reason": "stopped"}
+                yield done("stopped")
                 return
             rec = self._generate_one()
-            yield rec
             if rec["type"] == "done":
+                yield {**rec, **done(rec["reason"])}
                 return
+            yield rec
             tid = rec["chosen_id"]
             gen_text += self.tok.text(tid)
             if tid in stop_ids:
-                yield {"type": "done", "reason": "eos"}
+                yield done("eos")
                 return
-            if any(s in gen_text for s in stop_strings):
-                yield {"type": "done", "reason": "stop string"}
+            phrase = next((s for s in stop_strings if s in gen_text), None)
+            if phrase:
+                yield done("stop string", phrase)
                 return
-        yield {"type": "done", "reason": "length"}
+        yield done("length")
 
     # ----------------------------------------------------------------- trace
     def ensure_trace(self, event_sink=_UNSET) -> Trace | None:

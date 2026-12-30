@@ -45,6 +45,8 @@ export type FlowData = {
   stops: NonNullable<FlowData["end"]>[];
   stop_after: number;
   finished: boolean;
+  /** What ended the last writing run. Null when nothing was written, or the text changed since. */
+  run_end?: { reason: "stopped" | "eos" | "stop string" | "length" | "context_limit"; phrase: string | null } | null;
   cache_warning: "ahead" | "hidden" | "evicted" | "edited" | null;
   /** The end-of-turn token as a candidate for the next token. */
   end: { id: number; text: string; p: number; logit: number; rank: number } | null;

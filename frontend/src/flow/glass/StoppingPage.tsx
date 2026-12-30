@@ -13,13 +13,16 @@ export function StoppingPage({ onOpen, weights, acts, stations }: OutPageProps) 
   const phrases: string[] = (Array.isArray(s.stop_strings) ? s.stop_strings : []).filter(Boolean);
   const stops = stopTokens(j.flow), names = stops.map(t => t.text).join(" or ");
   const e = j.flow.end, end = endState(j), step = stepById.loop, after = afterSettings(j);
+  // What ended the last run, as the server saw it. An end marker says so itself.
+  const run = end === "closed" ? null : j.flow.run_end;
+  const byYou = run?.reason === "stop string" || run?.reason === "stopped";
 
   return (
     <>
       <div className="fi-picture">
         <Finished j={j} />
         <div className="fo-stops">
-          <div className="hot">
+          <div className={byYou ? "" : "hot"}>
             <small>The model ends it</small>
             <b data-testid="stop-chance">{end === "closed" ? "Done" : stops.length ? chance(ownStopChance(j.flow)) : "–"}</b>
             <p>{end === "closed" ? <>It has written <code>{j.last.text}</code>, a token that means “I am done”.</>
@@ -31,10 +34,10 @@ export function StoppingPage({ onOpen, weights, acts, stations }: OutPageProps) 
             <b>{T.toLocaleString()}{room > 0 && ` of ${room.toLocaleString()}`}</b>
             <p>{room > 0 ? <>tokens in use. When all are, the reply has to stop.</> : <>tokens in use. This model states no longest text.</>}</p>
           </div>
-          <div>
+          <div className={byYou ? "hot" : ""} data-testid="stop-you">
             <small>You or the app stop it</small>
-            <b>{phrases.length ? `“${phrases[0]}”` : "Not set"}</b>
-            <p>{phrases.length ? <>{phrases.length === 1 ? "is your stop phrase." : `is one of your ${phrases.length} stop phrases.`} The reply ends as soon as it is written.</> : <>A stop phrase ends the reply as soon as it is written.</>}</p>
+            <b>{run?.reason === "stop string" ? `“${run.phrase}”` : run?.reason === "stopped" ? "Stopped by you" : phrases.length ? `“${phrases[0]}”` : "Not set"}</b>
+            <p>{run?.reason === "stop string" ? <>is your stop phrase. The model wrote it, so the last run ended.</> : run?.reason === "stopped" ? <>You pressed Stop, so the last run ended.</> : phrases.length ? <>{phrases.length === 1 ? "is your stop phrase." : `is one of your ${phrases.length} stop phrases.`} The reply ends as soon as the model writes it. The same words in your own text do not count.</> : <>A stop phrase ends the reply as soon as the model writes it.</>}</p>
           </div>
         </div>
         <Say>{s.ignore_eos ? "The settings ignore the end marker, so this reply goes on until the text is full, a limit is reached or you stop it."
@@ -58,7 +61,7 @@ export function StoppingPage({ onOpen, weights, acts, stations }: OutPageProps) 
           <p>{room > 0 ? <>Your text and the reply must fit into {room.toLocaleString()} tokens together. After that a reply stops, finished or not.</> : <>In practice, memory and time set the limit.</>}</p>
           <p>Most apps also set a limit of their own. “Keep going” on this page pauses after {PLAY_LIMIT} tokens, and you can start it again. A reply that ends in the middle of a sentence has usually hit such a limit.</p>
         </Sec>
-        <Sec t="The exact maths"><p>After each round: stop if the new token is an end marker (ID {stops.map((t) => t.id.toLocaleString()).join(" or ")}){s.ignore_eos && " (switched off in the settings)"}, if the reply contains a stop phrase, or if the limit is reached. If none of these is true, go round again.</p></Sec>
+        <Sec t="The exact maths"><p>After each round: stop if the new token is an end marker (ID {stops.map((t) => t.id.toLocaleString()).join(" or ")}){s.ignore_eos && " (switched off in the settings)"}, if the new words contain a stop phrase, or if the limit is reached. If none of these is true, go round again.</p></Sec>
         <StepTail
           partId="stopping" onOpen={onOpen} weights={weights} quiz={step.quiz}
           mixup={<p>“Answer in 50 words” sets no counter. It is part of the text the model reads, and it makes endings of about that length more likely. That is why it often misses the mark.</p>}

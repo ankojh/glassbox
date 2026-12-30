@@ -2,13 +2,46 @@ import React from "react";
 import { useLab, type TabId } from "../../store";
 import { useJourney } from "../journey/data";
 import { curveOf } from "./mlpShared";
-import { weightsForLayer, type WeightsSummary } from "./weights";
+import { xtcChoice } from "./out";
+import { layerKinds, nameLayers, type LayerWeights, type WeightsSummary } from "./weights";
 
 const fmtPct = (part: number, total: number) => {
   if (!total || part <= 0) return "0%";
   const p = (part / total) * 100;
   return p < 0.1 ? "<0.1%" : p < 10 ? `${p.toFixed(1)}%` : `${Math.round(p)}%`;
 };
+
+/** The learned numbers of each layer. Layers that are built alike share one line. */
+export function LayerCounts({ weights, gated, normKind }: { weights: WeightsSummary; gated: boolean; normKind: string }) {
+  const kinds = layerKinds(weights), n = (x: number) => <strong>{x.toLocaleString()}</strong>;
+  const inside = (l: LayerWeights) => (
+    <>
+      {n(l.attention)} in Attention (queries, keys, values and output table), {n(l.mlp)} in the MLP (
+      {l.experts > 0 ? (
+        <>
+          a <strong>mixture of experts</strong>: {l.expertNumbers.toLocaleString()} in {l.experts} smaller MLPs, the experts
+          {l.shared > 0 && <>, {l.shared.toLocaleString()} in one that every token uses</>}
+          {l.router > 0 && <>, and {l.router.toLocaleString()} in the router that picks the experts for each token</>}
+        </>
+      ) : gated ? "gate, widen and narrow tables" : "widen and narrow tables"}
+      ), and {n(l.norms)} in its two {normKind} steps{l.other > 0 && <>. {n(l.other)} more belong to neither</>}.
+    </>
+  );
+  if (kinds.length === 1) {
+    const { each, layers } = kinds[0];
+    return <p>{layers.length > 1 ? <>Each of the {layers.length} layers</> : "The only layer"} holds {n(each.total)} learned numbers: {inside(each)}</p>;
+  }
+  return (
+    <>
+      <p>The layers are not all alike, so here is each kind:</p>
+      <ul>
+        {kinds.map(({ each, layers }) => (
+          <li key={layers[0]}><b>{nameLayers(layers)}</b>: {n(each.total)} learned numbers{layers.length > 1 && " each"}. {inside(each)}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 export function ModelFacts({
   weights,
@@ -44,11 +77,13 @@ export function ModelFacts({
   const variantDesc = arch.variant?.description ? String(arch.variant.description) : null;
   const slidingWindow = arch.variant?.local_mask?.sliding_window ? Number(arch.variant.local_mask.sliding_window) : null;
 
-  const sampleLayer = weightsForLayer(weights, 0);
+  const kinds = layerKinds(weights);
+  const expertLayers = kinds.filter((k) => k.each.experts > 0).flatMap((k) => k.layers).sort((a, b) => a - b);
+  const alike = weights ? kinds.length < 2 : !arch.variant?.moe;
 
   const segments = weights
     ? [
-        { key: "mlp", label: "MLP", count: weights.allMlp, cls: "fi-seg-mlp" },
+        { key: "mlp", label: expertLayers.length ? "MLP, with its experts" : "MLP", count: weights.allMlp, cls: "fi-seg-mlp" },
         {
           key: "emb",
           label: tied ? "Embedding (shared with output)" : "Embedding",
@@ -122,7 +157,7 @@ export function ModelFacts({
           <small>Layers</small>
           <strong>{nLayers.toLocaleString()}</strong>
           <span>
-            one after another, all built the same way
+            one after another{alike ? ", all built the same way" : ", not all built the same way"}
             {weights ? ` (${weights.layersTotal.toLocaleString()} learned numbers together)` : ""}
           </span>
         </div>
@@ -155,6 +190,7 @@ export function ModelFacts({
           <strong>{dFf.toLocaleString()}</strong>
           <span>
             {gated ? `in each layer. A learned gate opens each one like a dimmer (${curve.gated ? curve.gated + ", " : ""}with the ${activation} curve)` : `in each layer, with the ${activation} curve`}
+            {expertLayers.length > 0 && `. ${nameLayers(expertLayers)} ${expertLayers.length === 1 ? "has" : "have"} experts instead, which are smaller MLPs`}
           </span>
         </div>
         <div className="fi-fact">
@@ -221,16 +257,11 @@ export function ModelFacts({
           </div>
         </details>
 
-        {sampleLayer && weights && (
+        {kinds.length > 0 && weights && (
           <details>
             <summary>Per-layer learned numbers</summary>
             <div className="fi-sec-body">
-              <p>
-                Each of the {nLayers} layers holds <strong>{sampleLayer.total.toLocaleString()}</strong> learned numbers:{" "}
-                <strong>{sampleLayer.attention.toLocaleString()}</strong> in Attention (queries, keys, values and output table),{" "}
-                <strong>{sampleLayer.mlp.toLocaleString()}</strong> in the MLP ({gated ? "gate, widen and narrow tables" : "widen and narrow tables"}), and{" "}
-                <strong>{sampleLayer.norms.toLocaleString()}</strong> in its two {normKind} steps.
-              </p>
+              <LayerCounts weights={weights} gated={gated} normKind={normKind} />
               <p>
                 Outside the layers: <strong>{weights.embedding.toLocaleString()}</strong> in the embedding table
                 {tied ? " (reused for unembedding)" : `, ${weights.output.toLocaleString()} in the separate output table`}{weights.positions > 0 && `, ${weights.positions.toLocaleString()} in the table of places`}, and{" "}
@@ -246,14 +277,19 @@ export function ModelFacts({
             <p>
               <strong>Arithmetic with learned numbers:</strong> the embedding table{!ropeOn ? ", learned position table" : ""},{" "}
               norms ({normKind === "LayerNorm" ? "gain and bias" : "gain"}), the query, key, value and
-              output tables in attention, the {gated ? "widen, gate and narrow" : "widen and narrow"} tables in the MLP, and unembedding.
+              output tables in attention, the {gated ? "widen, gate and narrow" : "widen and narrow"} tables in the MLP{expertLayers.length > 0 && " (and in its experts, with the router that picks them)"}, and unembedding.
             </p>
             <p>
               <strong>Fixed arithmetic (no learned numbers):</strong> {ropeOn ? "the turns that mark position (RoPE), " : ""}the scores in
-              attention, the causal mask, softmax, the weighted sum, both additions, and your sampling settings.
+              attention, the causal mask, softmax, the weighted sum, both additions, and your {xtcChoice(j) ? "other " : ""}sampling settings.
             </p>
             <p>
-              <strong>Chance:</strong> only the draw, at the very end. Greedy mode removes even that.
+              <strong>Chance:</strong>{" "}
+              {j.preview.greedy
+                ? "none now, because greedy mode always takes the best token."
+                : xtcChoice(j)
+                  ? "two steps with your settings. XTC uses a random number to decide whether the most obvious tokens are dropped, and then comes the draw at the very end. Greedy mode removes both."
+                  : "only the draw, at the very end. Greedy mode removes even that."}
             </p>
           </div>
         </details>

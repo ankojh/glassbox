@@ -1,15 +1,18 @@
 import { api } from "./api";
 import { useLab, Token } from "./store";
 
-/** Stream n tokens from the backend, updating the context live. Returns tokens, seconds and why it ended. */
-export async function generate(n: number, reseed = n > 1): Promise<{ count: number; seconds: number; reason: string | null }> {
+/**
+ * Stream n tokens from the backend, updating the context live. Returns tokens, seconds and why it ended.
+ * `continues` marks a further round of the same run, so the server can find a stop phrase spread over several rounds.
+ */
+export async function generate(n: number, reseed = n > 1, continues = false): Promise<{ count: number; seconds: number; reason: string | null }> {
   const { set, refresh } = useLab.getState();
   if (useLab.getState().generating) return { count: 0, seconds: 0, reason: null };
   set({ generating: true, error: null });
   const t0 = performance.now();
   let count = 0, reason: string | null = null;
   try {
-    await api.stream("/generate", { n, reseed }, (rec) => {
+    await api.stream("/generate", { n, reseed, continues }, (rec) => {
       if (rec.type === "done") reason = String(rec.reason ?? "") || null;
       if (rec.type !== "token") return;
       count++;
