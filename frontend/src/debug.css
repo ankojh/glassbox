@@ -222,7 +222,7 @@
   .dbg-hist-event { grid-template-columns: auto minmax(0, 1fr) auto; }
   .dbg-hist-pos, .dbg-hist-uids, .dbg-hist-addr, .dbg-hist-shape, .dbg-hist-metrics { display: none; }
 }
-.dbg-elsewhere-banner > span:nth-child(2) { flex: 1; min-width: 220px; }
+.dbg-elsewhere-banner > span:nth-child(2) { flex: 1 1 320px; min-width: 0; }
 .dbg-nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px rgba(154, 91, 0, 0.22); display: inline-block; }
 .dbg-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .dbg-composer { border-color: var(--border-strong); }

@@ -581,7 +581,7 @@ export function ScoresWorkbench({ mode, compact = false }: { mode: Mode; compact
     return (
       <Card title="Attention scores · masks · softmax · v2 workbench" info="attention">
         <p className="faint">
-          Start a manual control in Debug to dissect dot terms, scale, temperature, masks, row max, shifted exponentials,
+          Start a run in Debug to dissect dot terms, scale, temperature, masks, row max, shifted exponentials,
           denominator, softmax and post-hook mass, and edit allowed logits / temperature / visibility / force-block rules
           in an isolated workspace.
         </p>

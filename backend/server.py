@@ -8022,6 +8022,14 @@ def next_effect(request: Request, of: str):
     return _flow_detail(request, lambda: A.next_effect(of))
 
 
+@app.get("/api/next/without")
+def next_without(request: Request, first: int, last: int):
+    """The next token's chances with one token of the text hidden, for each token in the range. Only reads."""
+    if isinstance(current_runtime().model, (STATEMOD.StateModel, CROSSMOD.CrossModel)):
+        raise HTTPException(409, "This view needs an ordinary text model that predicts the next token.")
+    return _flow_detail(request, lambda: A.next_without(first, last))
+
+
 # ---------------------------------------------------------------- analysis
 @app.get("/api/flow")
 def flow():

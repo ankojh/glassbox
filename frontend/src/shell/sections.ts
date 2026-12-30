@@ -7,6 +7,8 @@ const NO_SAMPLING = "This page picks the next token of an ordinary text model.";
 /** Said where KV cache has none of its saved notes. */
 const NO_CACHE = "Only an ordinary text model that looks back at earlier tokens keeps saved keys and values.";
 
+/** Said where Debug has a stepping tool of its own for the loaded model. */
+const NO_STEPS = "These steps are made for ordinary text models. This kind has its own stepping tool on the page.";
 /** Said where Surgery has a workbench of its own for the loaded model instead of the switches. */
 const NO_SWITCHES = "These switches act on an ordinary text model. This kind has its own workbench on the page.";
 /** Said where Overview leaves something out for the loaded model. */
@@ -48,8 +50,7 @@ type Entry = {
 
 /**
  * The places a reader can go to directly inside a tab, in the order the page has them. Command search, Learn and lesson
- * steps use these ids, and so do the list under the heading of Experiments and the folds of a `Page`. Going
- * to one never runs anything.
+ * steps use these ids, and so do the folds of a `Page`. Going to one never runs anything.
  */
 export const SECTIONS = [
   { id: "quick-training", tab: "training", group: "Start here", label: "Teach it something else", words: "train teach the model something fact text learning rate steps adam sgd fine-tune what training actually does", names: ["quick training", "gradient descent"] },
@@ -69,20 +70,34 @@ export const SECTIONS = [
   { id: "distillation", tab: "training", group: "Longer training", label: "Let a small model copy a bigger one", words: "knowledge distill teacher student", names: ["distillation"] },
   { id: "evaluation", tab: "training", group: "Longer training", label: "How good is it on text it has not seen?", words: "evaluate held-out compare checkpoint snapshot calibration accuracy", names: ["evaluation and checkpoints", "evaluation"] },
 
-  { id: "compare", tab: "experiments", group: "Start here", label: "Compare with and without edits", words: "with vs without your edits difference kl" },
-  { id: "patching", tab: "experiments", group: "Start here", label: "Activation patching", words: "patch clean corrupted circuit eiffel ioi" },
-  { id: "attribution", tab: "experiments", group: "Start here", label: "Which input tokens mattered", words: "attribution gradient occlusion importance" },
-  { id: "attention-graph", tab: "experiments", group: "3D views", label: "Attention graph", words: "query key value 3d edges" },
-  { id: "activation-volume", tab: "experiments", group: "3D views", label: "Activation volume", words: "3d tensor slices" },
-  { id: "geometry", tab: "experiments", group: "3D views", label: "Embedding geometry", words: "3d residual paths basis" },
-  { id: "memory", tab: "experiments", group: "3D views", label: "Cache and parameters", words: "3d storage memory kv" },
-  { id: "circuits", tab: "experiments", group: "Find causes", label: "Patch and ablate a paused run", words: "circuits patching ablation attribution experiments debug control" },
-  { id: "search", tab: "experiments", group: "Find causes", label: "Branch search", words: "generation tree beam" },
-  { id: "features", tab: "experiments", group: "Find causes", label: "Sparse features and probes", words: "autoencoder sae linear probe steer" },
-  { id: "retrieval", tab: "experiments", group: "Documents and images", label: "Retrieval (RAG)", words: "retrieve local documents augmented generation search index" },
-  { id: "images", tab: "experiments", group: "Documents and images", label: "Image to tokens", words: "vision multimodal patches connector picture" },
-  { id: "runtime", tab: "experiments", group: "Cost and saved work", label: "Memory, precision and speed", words: "runtime profile quantization cost" },
-  { id: "saved-runs", tab: "experiments", group: "Cost and saved work", label: "Saved runs and sweeps", words: "notebook records manifest import export parameter sweep" },
+  { id: "compare", tab: "experiments", group: "Start here", label: "What do your changes do to the answer?", words: "with vs without your edits difference kl", names: ["with vs without", "compare with and without edits"] },
+  { id: "patching", tab: "experiments", group: "Start here", label: "Where inside does the answer come from?", words: "patch clean corrupted circuit eiffel ioi", names: ["activation patching"] },
+  { id: "attribution", tab: "experiments", group: "Start here", label: "Which tokens mattered, measured two ways", words: "gradient occlusion importance hide", names: ["which input tokens mattered", "input attribution", "attribution"] },
+  { id: "features", tab: "experiments", group: "Tools of their own", label: "Which patterns does it react to?", words: "autoencoder sae linear probe steer", names: ["sparse features and probes", "sparse features and linear probes"] },
+  { id: "retrieval", tab: "experiments", group: "Tools of their own", label: "Let it look things up in documents", words: "retrieve local documents augmented generation search index", names: ["retrieval (rag)", "retrieval", "rag"] },
+  { id: "images", tab: "experiments", group: "Tools of their own", label: "How does a picture become tokens?", words: "vision multimodal patches connector picture", names: ["image to tokens", "trace an image into language tokens"] },
+  { id: "runtime", tab: "experiments", group: "Tools of their own", label: "What does it cost to run?", words: "runtime profile quantization cost", names: ["memory, precision and speed"] },
+  { id: "saved-runs", tab: "experiments", group: "Tools of their own", label: "Save your experiments and compare them", words: "notebook records manifest import export parameter sweep", names: ["saved runs and sweeps"] },
+  { id: "circuits", tab: "experiments", group: "Look inside a paused run", label: "Swap or remove one part and measure", words: "circuits patching ablation attribution experiments debug control", names: ["patch and ablate a paused run"] },
+  { id: "search", tab: "experiments", group: "Look inside a paused run", label: "Follow several answers at once", words: "generation tree beam", names: ["branch search"] },
+  { id: "attention-graph", tab: "experiments", group: "Look inside a paused run", label: "Who looks back at whom", words: "query key value 3d edges", names: ["attention graph"] },
+  { id: "activation-volume", tab: "experiments", group: "Look inside a paused run", label: "All the numbers of a run as a block", words: "3d tensor slices", names: ["activation volume"] },
+  { id: "geometry", tab: "experiments", group: "Look inside a paused run", label: "The numbers of each layer as paths in 3D", words: "3d residual paths basis", names: ["embedding geometry"] },
+  { id: "memory", tab: "experiments", group: "Look inside a paused run", label: "Where the model keeps its numbers", words: "3d storage memory kv", names: ["cache and parameters"] },
+
+  { id: "debug-step", tab: "debug", group: "This step", label: "The exact numbers of this step", words: "operation boundary phase stage shape dtype pass cache positions details", names: ["current operation", "current and next operation"], textOnly: NO_STEPS },
+  { id: "debug-text", tab: "debug", group: "This step", label: "Your text, token by token", words: "pinned prompt rendered template token strip source words select", names: ["pinned prompt"], textOnly: NO_STEPS },
+  { id: "debug-output", tab: "debug", group: "This step", label: "What it wrote, and how it chose", words: "output summary sampler stages draw stop check", names: ["sampler stages and draw"], textOnly: NO_STEPS },
+  { id: "debug-jump", tab: "debug", group: "Move through the run", label: "Jump further than one step", words: "run until layer token word pause restart phase stage filter chunk", names: ["run until", "step layer", "step token", "step word"], textOnly: NO_STEPS },
+  { id: "debug-breakpoints", tab: "debug", group: "Move through the run", label: "Stop at a moment you choose", words: "breakpoint predicate threshold rank condition hit", names: ["breakpoints", "breakpoint"], textOnly: NO_STEPS },
+  { id: "debug-history", tab: "debug", group: "Move through the run", label: "Go back to an earlier step", words: "history events replay seek bookmarks branches recorded checkpoints", names: ["step history", "event index", "bookmarks"], textOnly: NO_STEPS },
+  { id: "debug-tensors", tab: "debug", group: "Look deeper", label: "Open any table of numbers", words: "tensor slices axes reduce chart csv pin counterfactual edit cell", names: ["tensor inspector"], textOnly: NO_STEPS },
+  { id: "debug-volume", tab: "debug", group: "Look deeper", label: "This run in 3D", words: "activation volume tokens slots features", names: ["activation volume in debug"], textOnly: NO_STEPS },
+  { id: "debug-change", tab: "debug", group: "Look deeper", label: "Change something while it waits", words: "edit paused run text embedding norm query key value position scores mix mlp readout sampling cache weights surgery workbench", names: ["edit a paused run"], textOnly: NO_STEPS },
+  { id: "debug-settings", tab: "debug", group: "Around the run", label: "Settings for a new run", words: "chat template raw prefill serial parallel max new tokens chunk lease", names: ["debug settings"], textOnly: NO_STEPS },
+  { id: "debug-saved", tab: "debug", group: "Around the run", label: "Load a saved copy of the weights", words: "checkpoint snapshot reopen training", names: ["saved checkpoints in debug"] },
+  { id: "debug-log", tab: "debug", group: "Around the run", label: "Connection and activity log", words: "status revision cursor lease transport pending commands retry", names: ["activity log"], textOnly: NO_STEPS },
+  { id: "debug-keys", tab: "debug", group: "Around the run", label: "Keyboard shortcuts for Debug", words: "keys keyboard s l t w r p x b f e", names: ["debug shortcuts"], textOnly: NO_STEPS },
 
   { id: "why-tokens", tab: "tokens", group: "Start here", label: "Why can it miscount letters?", words: "tokens matter spelling backwards arithmetic long numbers count letters building bricks" },
   { id: "try-text", tab: "tokens", group: "Start here", label: "How would any other text be cut?", words: "try type anything characters per token", names: ["tokenizer playground"] },

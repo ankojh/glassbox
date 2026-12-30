@@ -73,7 +73,7 @@ export function EvalDrilldownPanel() {
       return;
     }
     setDebug({ promptDraft: text, promptMode: "raw" });
-    setNotice("Copied the exact scored prefix into the Debug prompt draft (nothing was started; press Start control to step it).");
+    setNotice("Copied the exact scored prefix into the Debug prompt draft (nothing was started; press Start to step it).");
     setTab("debug");
   }, [data, setDebug, setTab]);
 

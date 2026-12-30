@@ -544,6 +544,8 @@ export type DebugState = {
   ownershipLost: boolean;
   ownershipMessage: string | null;
   runIntent: boolean;
+  /** A run is being set up for the tools outside Debug, and has not read the whole text yet. */
+  settingUp?: boolean;
   runChunks: number;
   statusSyncedAt: number | null;
   leaseSyncedAt: number;

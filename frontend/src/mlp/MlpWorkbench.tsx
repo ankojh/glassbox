@@ -698,7 +698,7 @@ export function MlpWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
     return (
       <Card title="MLP neurons · gate/up → activation → down → residual · v2 workbench" info="mlp">
         <p className="faint">
-          Start a manual control in Debug to inspect one neuron through normalized input, gate and up matmuls,
+          Start a run in Debug to inspect one neuron through normalized input, gate and up matmuls,
           activation curve, product, down column and signed residual write, with isolated channel/knob edits.
         </p>
       </Card>

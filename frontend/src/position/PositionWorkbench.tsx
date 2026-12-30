@@ -710,7 +710,7 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
     return (
       <Card title="Positions & rotary pairs · v2 workbench" info="rope">
         <p className="faint">
-          Start a manual control in Debug to inspect exact RoPE rotation, drag the unit circle, and edit positions or RoPE knobs in an isolated workspace.
+          Start a run in Debug to inspect exact RoPE rotation, drag the unit circle, and edit positions or RoPE knobs in an isolated workspace.
         </p>
       </Card>
     );

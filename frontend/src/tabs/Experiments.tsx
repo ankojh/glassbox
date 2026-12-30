@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { decode } from "../api";
 import { useLab, useRun } from "../store";
-import { Card, Check, ErrorBox, Explain, Field, Legend, Loading, Seg, TabHead } from "../components/ui";
+import { Card, Check, ErrorBox, Explain, Field, Legend, Loading, Seg } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { ProbBars, TokenHeat } from "../components/charts";
@@ -18,12 +18,17 @@ import { RetrievalWorkbench } from "../retrieval/RetrievalWorkbench";
 import { MultimodalWorkbench } from "../multimodal/MultimodalWorkbench";
 import { RuntimeWorkbench } from "../runtime/RuntimeWorkbench";
 import { FeaturesWorkbench } from "../features/FeaturesWorkbench";
-import { Section, SectionList } from "../shell/SectionNavigation";
+import { Fold, Page } from "../shell/Page";
+import { openSection, sectionById } from "../shell/sections";
+import { PausedRunGroup } from "../debug/PausedRun";
+import { MatteredPicture, useMattered } from "../experiments/MatteredPicture";
+import { useModelShape } from "../model/shape";
 
 function Compare() {
   const { state } = useLab();
   const cmp = useRun<any>();
   const [ex, setEx] = useState({ interventions: true, knobs: true, weights: true });
+  const none = !state!.interventions.some((i) => i.enabled) && !state!.modified_weights.length && JSON.stringify(state!.knobs) === JSON.stringify(state!.default_knobs);
   const exclude = Object.entries(ex).filter(([, v]) => v).map(([k]) => k);
   const d = cmp.data;
   return (
@@ -36,6 +41,8 @@ function Compare() {
         <button className="btn primary" onClick={() => cmp.run("/compare", { exclude, n: 32 })}>Compare</button>
         <Loading on={cmp.loading} />
       </div>
+      {none && !d && <p className="small muted">You have not changed the model yet, so both runs will be the same. Change something in Attention, Surgery or Weights first.</p>}
+      <ErrorBox error={cmp.error} />
       {d && (
         <>
           <p className="small">
@@ -82,6 +89,7 @@ function Attribution() {
         <button className="btn primary" onClick={() => at.run("/attribution", { method })}>Run</button>
         <Loading on={at.loading} label={method === "occlusion" ? "one forward pass per token…" : undefined} />
       </div>
+      <ErrorBox error={at.error} />
       {at.data && (
         <>
           <p className="small">Explaining the prediction <span className="chip-tok">{vis(at.data.target.text)}</span> (log-probability {fmt(at.data.logprob, 2)}). {method === "grad" ? "Orange tokens pushed toward it, blue against (first-order estimate)." : "Darker = hiding this token lowered the probability more."}</p>
@@ -147,29 +155,74 @@ function Patching() {
   );
 }
 
+const ABOUT = "Change one thing and measure the effect: compare the model with and without your edits, copy inner numbers (activations) from one run into another (patching), or see which input tokens mattered.";
+const ANALOGY = "Like a fair test in science: change one thing, keep the rest the same.";
+
 export function Experiments() {
+  const { special } = useModelShape();
+  return special ? <OtherModel /> : <TextModel />;
+}
+
+function TextModel() {
+  const m = useMattered();
+  const main = useRef<HTMLButtonElement>(null);
+  const word = (t: string) => `“${vis(t.trim() || t)}”`;
+  const label = m.hidden ? `Put ${word(m.hidden.text)} back` : m.top ? `Hide ${word(m.top.text)} and guess again` : "Hide a token and guess again";
+  const why = m.empty ? "The button is grey because there is no text yet." : !m.data ? (m.error ? null : "The button is grey while the server tries your tokens.") : !m.top ? "The button is grey because there is no token to hide." : null;
+  const off = !m.data || !m.top;
   return (
-    <>
-      <TabHead
-        title="Experiments"
-        sub="Change one thing and measure the effect: compare the model with and without your edits, copy inner numbers (activations) from one run into another (patching), or see which input tokens mattered."
-        analogy="Like a fair test in science: change one thing, keep the rest the same."
-      />
-      <SectionList tab="experiments" title="Experiments" />
-      <Section id="attention-graph"><AttentionGraphWorkbench mode="experiments" compact height={400} /></Section>
-      <Section id="activation-volume"><ActivationVolumeWorkbench mode="experiments" compact height={360} /></Section>
-      <Section id="geometry"><GeometryWorkbench mode="experiments" compact height={400} /></Section>
-      <Section id="memory"><Memory3DWorkbench mode="experiments" compact height={380} /></Section>
-      <Section id="circuits"><CircuitsWorkbench /></Section>
-      <Section id="search"><SearchWorkbench /></Section>
-      <Section id="retrieval"><RetrievalWorkbench /></Section>
-      <Section id="images"><MultimodalWorkbench /></Section>
-      <Section id="features"><FeaturesWorkbench /></Section>
-      <Section id="runtime"><RuntimeWorkbench /></Section>
-      <Section id="saved-runs"><NotebookWorkbench /></Section>
-      <Section id="compare"><Compare /></Section>
-      <Section id="patching"><Patching /></Section>
-      <Section id="attribution"><Attribution /></Section>
-    </>
+    <Page
+      tab="experiments"
+      sentence="Change one thing and measure what happens."
+      picture={<MatteredPicture m={m} />}
+      next={(
+        <>
+          <button ref={main} type="button" className="btn primary" data-testid="hide-token" aria-disabled={off || undefined} onClick={() => { if (!off) m.hide(m.hidden ? null : m.top); }}>{label}</button>
+          <button type="button" className="link-btn" onClick={() => openSection("compare")}>{sectionById("compare").label} →</button>
+          {why && <p className="small muted next-why" role="status">{why}</p>}
+        </>
+      )}
+      about={ABOUT}
+      analogy={ANALOGY}
+    >
+      {FOLDS}
+    </Page>
   );
 }
+
+/** The test hides tokens of the text of an ordinary text model. Encoders and state-space models have tools of their own. */
+function OtherModel() {
+  return (
+    <Page
+      tab="experiments"
+      sentence="Change one thing and measure what happens."
+      picture={<p data-testid="experiments-other-model">The first test on this page hides one token and looks at the guess for the next one. It works on ordinary text models, and the loaded
+          model is of another kind. Load an ordinary text model for it. The tools below that bring their own small model work with any model.</p>}
+      next={<button type="button" className="btn primary" onClick={() => openSection("choose-model")}>Choose a text model</button>}
+      about={ABOUT}
+      analogy={ANALOGY}
+    >
+      {FOLDS}
+    </Page>
+  );
+}
+
+const FOLDS = (
+  <>
+    <Fold id="compare" hint="With vs without your edits"><Compare /></Fold>
+    <Fold id="patching" hint="Activation patching: copy one inner number list from another run"><Patching /></Fold>
+    <Fold id="attribution" hint="input attribution: gradient × input, and occlusion"><Attribution /></Fold>
+    <Fold id="features" hint="Sparse features and linear probes"><FeaturesWorkbench /></Fold>
+    <Fold id="retrieval" hint="retrieval-augmented generation (RAG)"><RetrievalWorkbench /></Fold>
+    <Fold id="images" hint="Trace an image into language tokens"><MultimodalWorkbench /></Fold>
+    <Fold id="runtime" hint="memory, precision and speed"><RuntimeWorkbench /></Fold>
+    <Fold id="saved-runs" hint="notebook of saved runs and sweeps"><NotebookWorkbench /></Fold>
+    <PausedRunGroup />
+    <Fold id="circuits" hint="patching, ablation and attribution experiments"><CircuitsWorkbench /></Fold>
+    <Fold id="search" hint="branch search: greedy, beam and sampled"><SearchWorkbench /></Fold>
+    <Fold id="attention-graph" hint="attention graph in 3D"><AttentionGraphWorkbench mode="experiments" compact height={400} /></Fold>
+    <Fold id="activation-volume" hint="activation volume in 3D"><ActivationVolumeWorkbench mode="experiments" compact height={360} /></Fold>
+    <Fold id="geometry" hint="embedding geometry and residual paths in 3D"><GeometryWorkbench mode="experiments" compact height={400} /></Fold>
+    <Fold id="memory" hint="cache and parameters in 3D"><Memory3DWorkbench mode="experiments" compact height={380} /></Fold>
+  </>
+);

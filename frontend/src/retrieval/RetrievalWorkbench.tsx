@@ -265,7 +265,7 @@ export function RetrievalWorkbench() {
   const [excludedIds, setExcludedIds] = useState<string[]>([]);
   const [selectedChunkId, setSelectedChunkId] = useState<string | null>(null);
   const [target, setTarget] = useState(" Paris");
-  const [maxNewTokens, setMaxNewTokens] = useState(6);
+  const [maxNewTokens, setMaxNewTokens] = useState(16); // The bundled example says its answer after the sixth token.
   const [genMode, setGenMode] = useState<"greedy" | "sample">("greedy");
   const [temperature, setTemperature] = useState(0.7);
   const [seed, setSeed] = useState(42);

@@ -636,7 +636,7 @@ export function MixWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
     return (
       <Card title="Value transport · heads → output projection · v2 workbench" info="attention">
         <p className="faint">
-          Start a manual control in Debug to inspect pattern × V by key and dimension, signed z, head interventions,
+          Start a run in Debug to inspect pattern × V by key and dimension, signed z, head interventions,
           concatenation offsets, output projection slices, residual update and isolated value edits.
         </p>
       </Card>

@@ -444,7 +444,7 @@ export function MultimodalWorkbench() {
             <b>{connector?.trained ? "Connector trained on bundled synthetic fixture" : "Untrained example"}</b>
             {" · "}decoder: {decoder?.model_id || "—"} ({decoder?.params ?? "?"} params, untrained/random) · connector {connector?.param_count ?? "?"} params, {connector?.status}.
             {" "}Only connector parameters train; vision encoder and scratch decoder stay randomly initialized. Bundled fixture images are synthetic 16×16 shapes with synthetic captions; this is not general image understanding.
-            {" "}<span className="faint">Binding: model rev {binding?.model_revision ?? "—"}, connector rev {binding?.connector_revision ?? "—"}, digest {hexDigest(binding?.connector_digest)}.</span>
+            {" "}<span className="mm-binding">Binding: model rev {binding?.model_revision ?? "—"}, connector rev {binding?.connector_revision ?? "—"}, digest {hexDigest(binding?.connector_digest)}.</span>
           </div>
           {data.invalidated && (
             <div className="small warn" data-testid="mm-invalidated">

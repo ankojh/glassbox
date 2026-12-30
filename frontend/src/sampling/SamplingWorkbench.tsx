@@ -994,7 +994,7 @@ export function SamplingWorkbench({ mode, compact = false }: { mode: Mode; compa
     return (
       <Card title="Sampling decisions & random draws · v2 workbench" info="sample_mode">
         <p className="faint">
-          Start a manual control in Debug to pause at sampling, inspect every registered sampler stage and its real order,
+          Start a run in Debug to pause at sampling, inspect every registered sampler stage and its real order,
           edit parameters/order/seed/next ID on cloned RNG state, chart bounded empirical vs theoretical frequencies, and trace
           decoded bytes to appended text and stop reason.
         </p>

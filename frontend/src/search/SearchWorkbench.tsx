@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { noRunToRead } from "../debug/controller";
+import { NeedsPausedRun } from "../debug/PausedRun";
 import { useLab, viewportScopeKey } from "../store";
 import { refreshStatus, debugWorkspaceMounted, adoptControlFromSearchFork } from "../debug/controller";
 import { Search3D } from "../three/Search3D";
@@ -93,7 +95,7 @@ export function SearchWorkbench({ height = 380 }: { height?: number }) {
   const ownershipLost = debug.ownershipLost;
   const pendingMap = debug.pending;
   const pendingBusy = useMemo(() => Object.values(pendingMap || {}).some((p: any) => p && p.status === "inflight"), [pendingMap]);
-  const ready = !!snap && !!cap && !ownershipLost && !snap.closed;
+  const ready = !!snap && !!cap && !ownershipLost && !snap.closed && !noRunToRead(debug);
   const steppingHeld = !!snap && (pendingBusy || snap.state === "running" || snap.state === "pause_requested");
   const pausedReady = ready && !!snap && (snap.state === "ready" || snap.state === "paused" || snap.state === "complete");
   const base = useMemo<SearchAccess | null>(() => (snap && cap ? {
@@ -406,18 +408,17 @@ export function SearchWorkbench({ height = 380 }: { height?: number }) {
   const canStep = !!jobId && !!result && !result.complete && !!nextPhase && jobActive && pausedReady && !steppingHeld && !busy;
   const canPhase = canStep;
 
-  if (!snap || !cap || ownershipLost) {
+  if (!snap || !cap || ownershipLost || noRunToRead(debug)) {
     return (
       <section className="card srch-workbench" data-testid="search-workbench">
         <div className="srch-head">
           <h3>Branch generation & search tree</h3>
           <div className="row"><Pill tone="ghost">isolated · stepped · Python math</Pill></div>
         </div>
-        <p className="faint small">
-          Start a manual control in Debug and pause at a boundary (for example until operation <span className="mono">forward</span> completes).
+        <NeedsPausedRun id="search"><p className="faint small">
           Search branches run isolated forward passes on the current context with per-node KV caches and cloned RNG state; the live paused context, cache,
           sampler RNG, weights and cursor are never mutated, and results are bound to this control revision/cursor plus session/model revision.
-        </p>
+        </p></NeedsPausedRun>
       </section>
     );
   }

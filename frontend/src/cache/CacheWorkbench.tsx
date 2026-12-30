@@ -586,7 +586,7 @@ export function CacheWorkbench({ mode, compact = false }: { mode: Mode; compact?
     return (
       <Card title="KV cache audit · timeline, attention links & rebuilds" info="kv_cache">
         <p className="faint">
-          Start a manual control in Debug, then pause at a safe boundary (pending_input or sample) to inspect cached vs fresh output,
+          Start a run in Debug, then pause at a safe boundary (pending_input or sample) to inspect cached vs fresh output,
           link attention columns to storage, preview/apply cache edits with history checkpoints, and return to fresh after deliberate stale mode.
         </p>
       </Card>

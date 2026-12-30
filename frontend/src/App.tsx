@@ -7,7 +7,7 @@ import { Flow } from "./tabs/Flow";
 import { startFromHash } from "./flow/walk/plan";
 import { FLOW_HOME, isAzHash, parseFlowHash } from "./flow/glass/parts";
 import { Debug } from "./tabs/Debug";
-import { refreshStatus as refreshControlStatus } from "./debug/controller";
+import { refreshStatus as refreshControlStatus, returnLive, stopRun } from "./debug/controller";
 import { Overview } from "./tabs/Overview";
 import { Tokens } from "./tabs/Tokens";
 import { Attention } from "./tabs/Attention";
@@ -30,6 +30,7 @@ import { useLessonsSync } from "./lessons/LessonUi";
 import { SectionJump } from "./shell/SectionNavigation";
 import { ConnectionTrouble, Opening } from "./shell/Connection";
 import { DebugBanner } from "./shell/DebugBanner";
+import { focusOn } from "./shell/followSection";
 import { DESTINATIONS } from "./shell/sections";
 import { useUi } from "./shell/store";
 import { ownInput } from "./lib/ownText";
@@ -74,6 +75,13 @@ type MoreId = "layout" | "shortcuts" | "theme";
 
 /** The words the prompt bar shows: what the reader last wrote. */
 const promptLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 160);
+
+/** Ends the Debug run from another page. The banner with the button goes away, so the keyboard goes to the page's title. */
+async function endRun() {
+  returnLive();
+  if (!(await stopRun())) useUi.getState().setNotice("The run did not stop. Open Debug to see why.");
+  else focusOn(document.querySelector<HTMLElement>(".main h1"));
+}
 
 /**
  * Opening another tab starts at its heading. This sits before the page, so its effect runs first: a page that restores
@@ -213,12 +221,10 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [notice, setNotice]);
 
-  // If we land on the manual v1 Flow after using Debug, make sure v1 reads
-  // fresh committed server state (never generates).
+  // A Debug run changes the text of the session. Every other page reads it again when it opens (this never generates).
   useEffect(() => {
-    if (tab === "flow" && debug.snapshot && debug.snapshot.session_revision !== useLab.getState().state?.revision) {
-      refresh();
-    }
+    const run = debug.snapshot?.session_revision, shown = useLab.getState().state?.revision;
+    if (tab !== "debug" && run !== undefined && shown !== undefined && (tab === "flow" ? run !== shown : run > shown)) refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -482,7 +488,7 @@ export default function App() {
                   <button type="button" className="btn sm ghost" onClick={() => set({ error: null })}>dismiss</button>
                 </div>
               )}
-              {tab !== "debug" && debugActive && debug.snapshot && <DebugBanner snapshot={debug.snapshot} open={() => setTab("debug")} />}
+              {tab !== "debug" && debugActive && debug.snapshot && <DebugBanner snapshot={debug.snapshot} open={() => setTab("debug")} stop={() => void endRun()} />}
               {trouble && <ConnectionTrouble trouble={trouble} page={shut} retry={() => askNow.current()} />}
               {shut ? null : modelUnloaded && tab !== "builder" ? (
                 <div className="tab-stage">

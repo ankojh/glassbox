@@ -667,7 +667,7 @@ export function ReadoutWorkbench({ mode, compact = false }: { mode: Mode; compac
     return (
       <Card title="Readout · hidden → final norm → output matrix → bias → scale → softmax · v2 workbench" info="logits">
         <p className="faint">
-          Start a manual control in Debug to inspect the full readout chain, competing predictions across depth,
+          Start a run in Debug to inspect the full readout chain, competing predictions across depth,
           and isolated hidden/output-coefficient/logit-bias edits.
         </p>
       </Card>

@@ -15,7 +15,7 @@
  * What a fold does by itself:
  * - `openSection(id)` opens it, scrolls to it and focuses its title. Search, Learn topics (`section:` in concepts.ts)
  *   and lesson steps (`section:` in tour/lessons.tsx) all go through that, so nothing else needs to be wired up.
- * - A `<Section>` or another fold inside it is found too, once its id is listed in `holds`. With a fold in a fold,
+ * - Another fold inside it is found too, once its id is listed in `holds`. With a fold in a fold,
  *   list the innermost id in the `holds` of both.
  * - Its content is made when it is first opened and then stays, so what was typed, chosen or computed is kept.
  */

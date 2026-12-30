@@ -421,7 +421,7 @@ export function InputsSummary({ snapshot }: { snapshot: ControlSnapshot }) {
   const run = snapshot.run;
   const d: any = b?.details ?? {};
   const lookup = useMemo(() => tokenTextLookup(snapshot), [snapshot]);
-  if (!b) return <p className="faint">Nothing has run yet. Press Step operation to run the first one.</p>;
+  if (!b) return <p className="faint">Nothing has run yet. Press Next step to run the first one.</p>;
 
   if (Array.isArray(d.tokens) && Array.isArray(d.pending_indices)) {
     const eq = d.equivalence ?? run?.equivalence;
@@ -991,7 +991,7 @@ export function BoundaryDetailsPanel({ snapshot, mode }: { snapshot: ControlSnap
         <span className="faint">raw server metadata bound to this revision</span>
       </div>
       {!b ? (
-        <p className="faint">Nothing has run yet. Press Step operation to run the first one.</p>
+        <p className="faint">Nothing has run yet. Press Next step to run the first one.</p>
       ) : (
         <>
           <div className="row dbg-meta-row">
@@ -1121,7 +1121,7 @@ export function OutputPanel({
           <span className="pill warn">derived preview — stops before append</span>
           <span>
             Decoded text <strong className="chip-tok">{showWs(dec?.new_text ?? "")}</strong> (piece {JSON.stringify(dec?.piece ?? "")}) is staged.
-            It is not in the context or output yet; press Step operation to append.
+            It is not in the context or output yet; press Next step to append.
           </span>
         </div>
       )}

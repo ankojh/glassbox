@@ -6,6 +6,7 @@
 // Only Run (continuous mode) schedules the next bounded chunk, and only while
 // the Debug workspace is mounted and the user has not paused or stopped.
 import { api } from "../api";
+import { ownText } from "../lib/ownText";
 import {
   controlApi,
   type BookmarkRequest,
@@ -920,14 +921,14 @@ function stripPending(map: DebugState["pending"], id: string): DebugState["pendi
   return next;
 }
 
-async function sendStartRequest(cfg: DebugStartConfig, expectedRevision: number, attempt: number): Promise<void> {
+/** With `asIs` the run goes over the text the model holds now, and no prompt is sent that would replace it. */
+async function sendStartRequest(cfg: DebugStartConfig, expectedRevision: number, attempt: number, asIs = false): Promise<void> {
   const id = newCommandId("start");
   const payload: StartRequest = {
     command_id: id,
     expected_revision: expectedRevision,
     lease_seconds: cfg.leaseSeconds,
-    prompt: cfg.prompt,
-    prompt_mode: cfg.promptMode,
+    ...(asIs ? {} : { prompt: cfg.prompt, prompt_mode: cfg.promptMode }),
     generate: true,
     prefill: cfg.prefill,
     max_tokens: cfg.maxTokens,
@@ -967,16 +968,16 @@ async function sendStartRequest(cfg: DebugStartConfig, expectedRevision: number,
       return;
     }
     useLab.getState().setState(sres.value);
-    await sendStartRequest(cfg, sres.value.revision, attempt + 1);
+    await sendStartRequest(cfg, sres.value.revision, attempt + 1, asIs);
     return;
   }
-  handleStructuredError(err, "start", "Start control", id);
+  handleStructuredError(err, "start", "Start", id);
 }
 
 async function startFresh(cfg: DebugStartConfig): Promise<void> {
   if (restartBusy) return;
   if (!cfg.prompt.length) {
-    setD({ notice: "Enter a prompt before starting a manual control." });
+    setD({ notice: "Write a text before you start a run." });
     return;
   }
   const startedWithPrevious = !!D().snapshot;
@@ -1188,12 +1189,59 @@ export async function startNewControl() {
   await startFresh(draftConfig());
 }
 
+/**
+ * For tools outside Debug that look inside a paused run: starts one over the text as it is now, lets the model read
+ * all of it, and stops before a token is picked. What the reader set up in Debug stays as it was.
+ * Resolves to true once a run is waiting there.
+ */
+export async function setUpPausedRun(): Promise<boolean> {
+  if (restartBusy || pendingBlocks()) return false;
+  setD({ settingUp: true });
+  try { return await setUp(); } finally { setD({ settingUp: false }); }
+}
+
+async function setUp(): Promise<boolean> {
+  if (!isControlActiveSnapshot(D().snapshot) || D().ownershipLost) {
+    restartBusy = true;
+    try {
+      const read = await callApi(() => api.get<LabState>("/state"));
+      if (!read.ok) {
+        setD({ actionError: { code: "transport", message: `Your text could not be read. ${read.err.message}`, action: "start", at: Date.now() } });
+        return false;
+      }
+      useLab.getState().setState(read.value);
+      const { compose, revision } = read.value;
+      const { promptDraft, promptMode, leaseSeconds } = D();
+      const cfg: DebugStartConfig = { ...draftConfig(), prompt: ownText(compose), promptMode: compose.mode === "chat" ? "chat" : "raw", leaseSeconds: Math.max(leaseSeconds, 120) };
+      beginNewLocal(cfg);
+      setD({ promptDraft, promptMode, leaseSeconds });
+      await sendStartRequest(cfg, revision, 0, true);
+    } finally {
+      restartBusy = false;
+    }
+  }
+  if (!isControlActiveSnapshot(D().snapshot)) return false;
+  await sendRunUntil({ kind: "operation", operation: "forward" }, "until the whole text has been read", { autoChain: false });
+  return isControlActiveSnapshot(D().snapshot);
+}
+
+/** While a tool outside Debug shows a paused run, keep it from ending by itself. Returns a function that stops this. */
+export function keepRunAlive(): () => void {
+  const timer = window.setInterval(() => {
+    const d = D();
+    if (document.visibilityState !== "visible" || workspaceMounted || d.ownershipLost || pendingBlocks(d) || !isControlActiveSnapshot(d.snapshot)) return;
+    const lease = d.snapshot!.lease, left = (lease?.remaining_ms ?? 0) - (Date.now() - d.leaseSyncedAt);
+    if (left < (lease?.seconds ?? 30) * 650) void refreshStatus({ quiet: true, reason: "Lease heartbeat" });
+  }, 5000);
+  return () => window.clearInterval(timer);
+}
+
 export async function restartControl() {
   const d = D();
   if (restartBusy || pendingBlocks(d) || d.ownershipLost || d.viewKey) return;
   const cfg = d.startConfig ?? configFromSnapshot(d.snapshot) ?? draftConfig();
   if (!cfg.prompt.length) {
-    setD({ notice: "Nothing to restart yet — enter a prompt first." });
+    setD({ notice: "There is nothing to restart yet. Write a text and press Start." });
     return;
   }
   await startFresh(cfg);
@@ -1378,7 +1426,7 @@ async function handleRunUntilResult(
       return;
     }
     if (snap.state === "paused" && snap.stop_reason === "pause_requested") {
-      setD({ runIntent: false, notice: "Paused at a real operation boundary. Nothing advances while paused." });
+      setD({ runIntent: false, notice: "Paused between two steps. Nothing moves until you press Next step or Run." });
       return;
     }
     if (snap.state === "paused" && snap.stop_reason === "target_reached") {
@@ -1451,7 +1499,7 @@ export function runContinuous() {
   const snap = d.snapshot;
   if (!snap || !d.capability || d.ownershipLost || d.viewKey || pendingBlocks(d)) return;
   if (!(snap.state === "ready" || snap.state === "paused") || !snap.valid_actions.includes("run_until")) return;
-  setD({ runIntent: true, runChunks: 0, notice: "Run started — bounded chunks continue until Pause, Stop, or completion.", actionError: null });
+  setD({ runIntent: true, runChunks: 0, notice: "Running until you press Pause or Stop, or until the end.", actionError: null });
   void sendRunUntil({ kind: "complete" }, "Run · bounded chunks until pause/complete", { autoChain: true });
 }
 
@@ -1510,7 +1558,7 @@ export function runToToken() {
   const idx = d.selToken;
   const tok = idx != null ? tokens[idx] : null;
   if (!tok) {
-    setD({ notice: "Select a prompt token first (click a token chip) to run to it." });
+    setD({ notice: "Choose a token first, in “Your text, token by token”." });
     return;
   }
   const span = targetSpan([tok.rendered_span[0], tok.rendered_span[1]]);
@@ -1535,7 +1583,7 @@ export function runToWord() {
   const idx = d.selWord;
   const unit = idx != null ? units[idx] : null;
   if (!unit) {
-    setD({ notice: "Select a source word first to run to it." });
+    setD({ notice: "Choose a word first, in “Your text, token by token”." });
     return;
   }
   if (!unit.token_indices.length) {
@@ -2217,7 +2265,7 @@ async function handlePauseResponse(
       expectedControlId: payload.control_id,
       clearError: true,
     });
-    setD({ runIntent: false, notice: "Paused at a real operation boundary. Nothing advances while paused." });
+    setD({ runIntent: false, notice: "Paused between two steps. Nothing moves until you press Next step or Run." });
     return;
   }
   const err = res.err;
@@ -2305,6 +2353,24 @@ export async function stopControl() {
   await handleCancelResponse(id, payload, res);
 }
 
+/**
+ * Tools outside Debug offer to set up a run while this is true: there is none, it was stopped, it failed or was left
+ * alone, or it is still being set up and cannot be read yet.
+ */
+export const noRunToRead = ({ snapshot, settingUp }: Pick<DebugState, "snapshot" | "settingUp">) =>
+  !snapshot || !!settingUp || snapshot.state === "cancelled" || snapshot.state === "failed" || snapshot.state === "expired";
+
+/** Stops the run, also while it moves: a stop that the moving run overtook is sent again as soon as the run rests. */
+export async function stopRun(): Promise<boolean> {
+  for (let tries = 0; tries < 4 && isControlActiveSnapshot(D().snapshot); tries++) {
+    await stopControl();
+    if (!isControlActiveSnapshot(D().snapshot)) break;
+    for (let i = 0; i < 100 && pendingList().some((p) => p.status === "inflight"); i++) await sleep(100);
+    if (pendingBlocks() || D().viewKey || D().ownershipLost) break;
+  }
+  return !isControlActiveSnapshot(D().snapshot);
+}
+
 async function handleCancelResponse(id: string, payload: CancelRequest, res: CallResult<ControlResponse>) {
   if (res.ok) {
     const snap = res.value as ControlSnapshot;
@@ -2323,7 +2389,7 @@ async function handleCancelResponse(id: string, payload: CancelRequest, res: Cal
     });
     setD({
       runIntent: false,
-      notice: "Stopped. Uncommitted staged state was discarded; already committed context and cache remain.",
+      notice: "Stopped. What the unfinished step was doing was dropped. Everything finished before it stays.",
     });
     return;
   }
@@ -2414,7 +2480,7 @@ export async function retryPending(id: string) {
       const sres = await callApi(() => api.get<LabState>("/state"));
       if (sres.ok) {
         useLab.getState().setState(sres.value);
-        await sendStartRequest(draftConfig(), sres.value.revision, 1);
+        await sendStartRequest(draftConfig(), sres.value.revision, 1, (payload as StartRequest).prompt === undefined);
       } else if (sres.err.kind === "transport") {
         markLost(id, sres.err.message, "start retry state");
       } else {
@@ -2808,7 +2874,7 @@ export async function inspectTensorEvent(eventIndex: number) {
   const snap = d.snapshot;
   const cap = d.capability;
   if (!snap || !cap || d.ownershipLost) {
-    setD((s) => ({ slice: { ...s.slice, notice: "No owned live control to inspect. Start a control first." } }));
+    setD((s) => ({ slice: { ...s.slice, notice: "There is no run to look inside. Press Start first." } }));
     return;
   }
   const eventMeta = d.events.find((e) => e.index === eventIndex) ?? null;

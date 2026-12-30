@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { noRunToRead } from "../debug/controller";
+import { NeedsPausedRun } from "../debug/PausedRun";
 import { useLab, viewportScopeKey } from "../store";
 import { controlApi } from "../control";
 import { debugWorkspaceMounted, refreshStatus } from "../debug/controller";
@@ -74,7 +76,7 @@ export function Memory3DWorkbench({
   const ownershipLost = debug.ownershipLost;
   const pendingMap = debug.pending;
   const pendingBusy = useMemo(() => Object.values(pendingMap || {}).some((p: any) => p && p.status === "inflight"), [pendingMap]);
-  const ready = !!snap && !!cap && !ownershipLost && !snap.closed;
+  const ready = !!snap && !!cap && !ownershipLost && !snap.closed && !noRunToRead(debug);
   const steppingHeld = !!snap && (pendingBusy || snap.state === "running" || snap.state === "pause_requested");
   const pausedReady = ready && !!snap && (snap.state === "ready" || snap.state === "paused" || snap.state === "complete");
   const base = useMemo(() => (snap && cap ? {
@@ -342,17 +344,18 @@ export function Memory3DWorkbench({
     data.labels?.footprint,
   ].filter(Boolean) as string[] : [];
 
-  if (!snap || !cap || ownershipLost) {
+  if (!snap || !cap || ownershipLost || noRunToRead(debug)) {
     return (
       <section className="card mem-workbench" data-testid="memory-workbench" data-memory-mode={mode}>
         <div className="mem-head">
           <h3>Cache & parameter storage in 3D</h3>
           <Pill>model math in Python</Pill>
         </div>
-        <p className="faint small">
-          Start a manual control in Debug and pause at a boundary (for example until operation <span className="mono">forward</span> completes prefill).
-          This view is read-only and never runs the control forward or autoplays; use the Debug editor jumps to rebuild/repair stale entries or patch parameters.
-        </p>
+        <NeedsPausedRun id="memory">
+          <p className="faint small">
+            This view is read-only and never runs the control forward or autoplays; use the Debug editor jumps to rebuild/repair stale entries or patch parameters.
+          </p>
+        </NeedsPausedRun>
       </section>
     );
   }

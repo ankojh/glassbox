@@ -120,7 +120,7 @@ export const CONCEPTS: Concept[] = [
   // Look inside for yourself (17)
   { id: "debug", group: "How it predicts", sub: "Look inside for yourself", tab: "debug", title: "Debug: stop inside the model", aliases: ["debugger", "step operation", "breakpoint"],
     body: "Debug runs the model one real operation at a time and waits after each one. You can read the numbers in between, change some of them, and see what follows. Several 3D views and experiments need a paused Debug run to read from.",
-    try: "Press Start control, then Step operation, and read what changed.",
+    try: "Press Start, then Next step, and read what changed.",
     limit: "Encoders and state-space models have their own stepping tools on this page instead." },
   { id: "lens", group: "How it predicts", sub: "Look inside for yourself", tab: "residual", title: "Logit lens",
     body: "Take the residual stream after any layer and decode it as if it were the last layer. You see the model's 'current best guess' forming layer by layer, often settling only in the last third." },

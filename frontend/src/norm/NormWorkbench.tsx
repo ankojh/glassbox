@@ -465,7 +465,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
     return (
       <Card title="Normalization & residual sums · v2 debugger">
         <p className="faint">
-          Start a manual control in the Debug tab to inspect norm and residual paths and preview isolated gain, epsilon,
+          Start a run in Debug to inspect norm and residual paths and preview isolated gain, epsilon,
           branch-multiplier and bypass edits against that paused run.
         </p>
       </Card>

@@ -479,14 +479,8 @@ button.ov-stop strong { color: var(--accent); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .scroll-x { overflow-x: auto; max-width: 100%; }
 .scroll-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* A long tab's list of sections, and where each one starts (shell/SectionNavigation). */
-.section-stop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; scroll-margin-top: 10px; }
-.section-list { display: grid; gap: 4px; }
-.section-group { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 2px 8px; align-items: baseline; }
-.section-links { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+/* Why a section is left out for the loaded model (shell/SectionNavigation). */
 .section-note { margin: 4px 0 0; padding: 8px 10px; border: 1px solid var(--warn); border-radius: var(--radius-sm); background: var(--warn-soft); max-width: 76ch; }
-@media (max-width: 900px) { .section-group { grid-template-columns: minmax(0, 1fr); } }
-@media (pointer: coarse) { .section-links .btn { min-height: 32px; } }
 /* A heatmap of buttons (components/CellGrid). The lines are only there for screen readers. */
 .cell-scroll { overflow: auto; }
 .cell-grid { display: inline-grid; gap: 1px; align-items: center; }
@@ -1107,3 +1101,50 @@ tr.sel .faint { color: var(--text-2); }
 .conn p { color: var(--text-2); max-width: 64ch; text-wrap: pretty; }
 .conn-page { flex-direction: column; align-items: flex-start; padding: 24px; gap: 14px; }
 .conn-page .conn-words { flex: none; gap: 8px; }
+
+/* Experiments: which tokens mattered, and the tools that need a paused run. */
+.next-why { flex-basis: 100%; margin: 0; }
+.mattered, .run-pic { margin: 0; display: grid; gap: 10px; min-width: 0; }
+.mattered > p, .run-now p { margin: 0; font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.mattered figcaption { font-size: 12px; }
+.mattered-toks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; max-height: 236px; overflow-y: auto; }
+.mattered-toks button { display: grid; justify-items: center; gap: 2px; min-width: 40px; height: 100%; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.mattered-toks button:hover { border-color: var(--accent); }
+.mattered-toks button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mattered-toks button.top { border-color: var(--accent); background: var(--accent-soft); }
+.mattered-toks button.off { border-style: dashed; border-color: var(--text-3); background: var(--surface-2); }
+.mattered-toks button.off .mattered-tok { text-decoration: line-through; }
+.mattered-bar { display: flex; align-items: flex-end; width: 100%; height: 34px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.mattered-bar > span { width: 100%; background: var(--accent); }
+.mattered-tok { font-family: var(--mono); font-weight: 600; white-space: pre; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+.fold-group { padding-top: 10px; }
+.fold-group h2 { margin: 0; font-size: 15px; }
+.fold-group p { margin: 2px 0 0; color: var(--text-2); }
+.needs-run { display: grid; gap: 10px; max-width: 68ch; }
+.needs-run p { margin: 0; }
+
+/* Debug: where the run is. */
+.run-way { list-style: none; margin: 0; padding: 0; display: flex; gap: 14px; }
+.run-stop { position: relative; flex: 1 1 0; min-width: 0; display: grid; gap: 4px; align-content: start; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 13px; color: var(--text-2); }
+.run-stop.at-layers { flex-grow: 3; }
+.run-stop:not(:last-child)::after { content: "→"; position: absolute; right: -14px; top: 8px; width: 14px; text-align: center; color: var(--text-3); }
+.run-stop.past { background: var(--surface-2); color: var(--text); }
+.run-stop.here { border-color: var(--accent); background: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+.run-name { font-weight: 600; }
+.run-here { font-size: 12px; color: var(--text); }
+.run-layers { display: flex; gap: 1px; height: 12px; }
+.run-layers > span { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: var(--border-strong, var(--border)); }
+.run-layers > span.past { background: var(--text-3); }
+.run-layers > span.here { background: var(--accent); }
+.run-now { display: grid; gap: 6px; }
+.run-now .run-numbers { font-size: 13px; color: var(--text-2); }
+.dbg-keys { margin: 0; display: grid; gap: 6px; }
+.dbg-keys > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; }
+.dbg-keys dd { margin: 0; }
+@media (max-width: 700px) {
+  .run-way { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 6px; }
+  .run-stop { grid-column: span 2; padding: 5px 8px; }
+  .run-stop.at-text, .run-stop.at-tokens { grid-column: span 3; }
+  .run-stop.at-layers { grid-column: span 6; }
+  .run-stop:not(:last-child)::after { content: none; }
+}

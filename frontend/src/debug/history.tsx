@@ -48,7 +48,9 @@ function Field({
   );
 }
 
-export function HistoryPanel() {
+/** `part` shows only the breakpoints with the rule builder, or everything else. Both read the same run. */
+export function HistoryPanel({ part }: { part: "history" | "breakpoints" }) {
+  const rules = part === "breakpoints";
   const debug = useLab((s) => s.debug);
   const setDebug = useLab((s) => s.setDebug);
   const live = debug.snapshot;
@@ -87,10 +89,10 @@ export function HistoryPanel() {
   const liveEvent = live?.history?.live_event ?? (events.length ? events[events.length - 1].index : -1);
 
   return (
-    <section className="card dbg-card dbg-history-card" aria-label="Event index, replay and breakpoints" data-history-mode={mode}>
+    <section className="card dbg-card dbg-history-card" aria-label={rules ? "Breakpoints" : "Event index and replay"} data-history-mode={mode}>
       <div className="card-head">
         <h3>
-          Event index, replay &amp; breakpoints
+          {rules ? "Breakpoints" : <>Event index &amp; replay</>}
           <span className={`pill ${modeTone}`} data-history-mode-pill>
             {mode}
           </span>
@@ -111,241 +113,265 @@ export function HistoryPanel() {
       </div>
 
       {!live ? (
-        <p className="faint">Start a control to record real operation events, checkpoints and deterministic replay metadata.</p>
+        <p className="faint">Press Start at the top of the page to record real operation events, checkpoints and deterministic replay metadata.</p>
       ) : (
         <>
-          <div className="dbg-hist-summary">
-            <span className="pill" title="Events recorded in this control timeline (bounded index)">
-              real events {hist?.events_count ?? 0}
-            </span>
-            <span className="pill" title="Last executed event in the live control timeline">
-              live event #{liveEvent}
-            </span>
-            <span className="pill" title="Retained real events in the bounded index (event rows loaded may be capped)">
-              retained {hist?.events_retained ?? events.length} · showing {events.length} · floor #{hist?.event_floor ?? debug.eventFloor}
-            </span>
-            <span className="pill" title="Checkpoints store cloned session state for deterministic replay">
-              checkpoints {hist?.checkpoints.length ?? 0}
-            </span>
-            <span className="pill" title="Estimated bytes for events and checkpoints">
-              history {fmtBytes(hist?.total_bytes ?? 0)}
-            </span>
-            {hist?.fingerprints?.model && (
-              <span className="pill mono" title={`model ${hist.fingerprints.model} · tokenizer ${hist.fingerprints.tokenizer ?? "?"} · knobs ${hist.fingerprints.knobs ?? "?"}`}>
-                model {String(hist.fingerprints.model).slice(0, 16)}… · tok {String(hist.fingerprints.tokenizer ?? "").slice(0, 12)}…
-              </span>
-            )}
-          </div>
-
-          {eviction && (
-            <div className="dbg-hist-box" data-eviction-cost>
-              <div className="dbg-subhead">
-                <span>Eviction cost</span>
-                <span className="faint">
-                  bounds: events ≤ {hist?.max_events} · checkpoints ≤ {hist?.max_checkpoints} · bytes ≤ {fmtBytes(hist?.max_bytes ?? 0)}
+          {!rules && (
+            <>
+              <div className="dbg-hist-summary">
+                <span className="pill" title="Events recorded in this control timeline (bounded index)">
+                  real events {hist?.events_count ?? 0}
                 </span>
+                <span className="pill" title="Last executed event in the live control timeline">
+                  live event #{liveEvent}
+                </span>
+                <span className="pill" title="Retained real events in the bounded index (event rows loaded may be capped)">
+                  retained {hist?.events_retained ?? events.length} · showing {events.length} · floor #{hist?.event_floor ?? debug.eventFloor}
+                </span>
+                <span className="pill" title="Checkpoints store cloned session state for deterministic replay">
+                  checkpoints {hist?.checkpoints.length ?? 0}
+                </span>
+                <span className="pill" title="Estimated bytes for events and checkpoints">
+                  history {fmtBytes(hist?.total_bytes ?? 0)}
+                </span>
+                {hist?.fingerprints?.model && (
+                  <span className="pill mono" title={`model ${hist.fingerprints.model} · tokenizer ${hist.fingerprints.tokenizer ?? "?"} · knobs ${hist.fingerprints.knobs ?? "?"}`}>
+                    model {String(hist.fingerprints.model).slice(0, 16)}… · tok {String(hist.fingerprints.tokenizer ?? "").slice(0, 12)}…
+                  </span>
+                )}
               </div>
-              <div className="dbg-hist-kv">
-                <span><b>{eviction.events}</b> event(s) evicted</span>
-                <span><b>{eviction.checkpoints}</b> checkpoint(s) evicted</span>
-                <span><b>{fmtBytes(eviction.bytes)}</b> reclaimed</span>
-                <span>event floor <b>#{eviction.event_floor}</b></span>
-                <span>replay floor <b>#{eviction.replay_floor}</b> (earliest checkpoint state)</span>
-                <span>reasons: {eviction.last_reason ? String(eviction.last_reason).replaceAll("_", " ") : "none yet"}{eviction.last_at ? ` · ${fmtClock(eviction.last_at)}` : ""}</span>
-              </div>
-            </div>
-          )}
 
-          {lastReplay && (
-            <div className="dbg-hist-box" data-last-replay>
-              <div className="dbg-subhead">
-                <span>Last recomputation</span>
-                <span className="faint">{lastReplay.mode} · {lastReplay.reason ?? lastReplay.stop_reason ?? ""}</span>
-              </div>
-              <div className="dbg-hist-kv">
-                <span>target event <b>#{lastReplay.event_index}</b></span>
-                <span>checkpoint <b>{lastReplay.from_checkpoint}</b> @ event #{lastReplay.from_checkpoint_event}</span>
-                <span>replayed <b>{lastReplay.replayed_steps}</b> op(s) · matched {lastReplay.matched_events}</span>
-                <span>cache evictions <b>{lastReplay.cache_evictions}</b> · cache slots {lastReplay.cache_slots ?? "—"} ({fmtBytes(lastReplay.cache_bytes ?? 0)})</span>
-                <span>discarded future events <b>{lastReplay.discarded_events ?? 0}</b></span>
-                <span>elapsed <b>{fmtMs(lastReplay.elapsed_ms)}</b></span>
-              </div>
-            </div>
-          )}
-
-          <div className="dbg-hist-toolbar">
-            <button
-              type="button"
-              id="dbg-prev-event"
-              data-dbg-focus="dbg-prev-event"
-              className="btn sm"
-              disabled={!canSeek || liveEvent <= 0}
-              onClick={() => void ctl.previousEvent()}
-              title="Recompute to the previous real event (live state rewinds; future events are discarded and eviction cost is shown)"
-            >
-              ← Previous event
-            </button>
-            <button
-              type="button"
-              id="dbg-seek-event"
-              data-dbg-focus="dbg-seek-event"
-              className="btn sm"
-              disabled={!canSeek || selected == null}
-              onClick={() => selected != null && void ctl.seekToEvent(selected)}
-              title="Recompute deterministically from the nearest checkpoint to the selected event and resume live paused there"
-            >
-              Seek to selected event {selected != null ? `#${selected}` : ""}
-            </button>
-            <button
-              type="button"
-              id="dbg-inspect-tensor"
-              data-dbg-focus="dbg-inspect-tensor"
-              className="btn sm"
-              disabled={selected == null || !live || !debug.capability || debug.ownershipLost || viewingRecorded}
-              onClick={() => ctl.inspectSelectedEvent()}
-              title="Read a versioned tensor descriptor and paged slice of the selected event via isolated read-only recapture (never seeks or changes live state/history/RNG)"
-            >
-              Inspect tensor {selected != null ? `#${selected}` : ""}
-            </button>
-            <span className="faint">
-              {selectedSummary ? `selected: ${selectedSummary}` : "select an event row to seek, bookmark, branch or describe"}
-            </span>
-          </div>
-
-          <div className="dbg-hist-events" role="listbox" aria-label="Real event index">
-            {debug.eventsLoading && events.length === 0 && <span className="faint">Loading event index…</span>}
-            {debug.eventError && <span className="dbg-error-box">{debug.eventError}</span>}
-            {!debug.eventsLoading && events.length === 0 && <span className="faint">No events recorded yet. Step or Run to record real operation boundaries.</span>}
-            {events.map((ev) => (
-              <EventRow
-                key={`${live?.control_id ?? "c"}-${ev.index}`}
-                ev={ev}
-                selected={selected === ev.index}
-                liveEvent={liveEvent}
-                onSelect={() => ctl.selectEvent(ev.index)}
-              />
-            ))}
-          </div>
-
-          <div className="dbg-hist-grid2">
-            <div className="dbg-hist-panel">
-              <div className="dbg-subhead">
-                <span>Bookmarks</span>
-                <span className="faint">{bookmarks.length} saved · click to seek</span>
-              </div>
-              <div className="row dbg-hist-inline">
-                <input
-                  type="text"
-                  className="input"
-                  aria-label="Bookmark label"
-                  data-dbg-focus="dbg-bookmark-label"
-                  placeholder="label (optional)"
-                  value={debug.bookmarkLabel}
-                  maxLength={80}
-                  onChange={(e) => setDebug({ bookmarkLabel: e.target.value })}
-                />
-                <button
-                  type="button"
-                  id="dbg-bookmark-add"
-                  data-dbg-focus="dbg-bookmark-add"
-                  className="btn sm"
-                  disabled={!canCommand || selected == null}
-                  onClick={() => void ctl.addBookmarkSelected()}
-                  title="Bookmark the selected event"
-                >
-                  Bookmark selected
-                </button>
-              </div>
-              <div className="dbg-hist-list">
-                {bookmarks.length === 0 && <span className="faint">No bookmarks yet.</span>}
-                {bookmarks.map((bm) => (
-                  <div className={`dbg-hist-row ${bm.stale ? "stale" : ""}`} key={bm.id}>
-                    <span className="mono faint">#{bm.event_index}</span>
-                    <span className="dbg-hist-row-main">
-                      <strong>{bm.label}</strong>
-                      <span className="faint">{bm.operation ?? "evicted"}{bm.phase ? ` · ${bm.phase}/${bm.stage ?? ""}` : ""}</span>
+              {eviction && (
+                <div className="dbg-hist-box" data-eviction-cost>
+                  <div className="dbg-subhead">
+                    <span>Eviction cost</span>
+                    <span className="faint">
+                      bounds: events ≤ {hist?.max_events} · checkpoints ≤ {hist?.max_checkpoints} · bytes ≤ {fmtBytes(hist?.max_bytes ?? 0)}
                     </span>
-                    {bm.stale && <span className="pill danger" title={bm.stale_reason ?? "event evicted or discarded"}>stale</span>}
-                    <button
-                      type="button"
-                      className="btn sm"
-                      disabled={!canSeek || bm.stale}
-                      onClick={() => void ctl.seekBookmark(bm.id)}
-                    >
-                      Seek
-                    </button>
-                    <button
-                      type="button"
-                      className="btn sm ghost"
-                      disabled={!canCommand}
-                      onClick={() => void ctl.removeBookmark(bm.id)}
-                    >
-                      Remove
-                    </button>
                   </div>
-                ))}
-              </div>
+                  <div className="dbg-hist-kv">
+                    <span><b>{eviction.events}</b> event(s) evicted</span>
+                    <span><b>{eviction.checkpoints}</b> checkpoint(s) evicted</span>
+                    <span><b>{fmtBytes(eviction.bytes)}</b> reclaimed</span>
+                    <span>event floor <b>#{eviction.event_floor}</b></span>
+                    <span>replay floor <b>#{eviction.replay_floor}</b> (earliest checkpoint state)</span>
+                    <span>reasons: {eviction.last_reason ? String(eviction.last_reason).replaceAll("_", " ") : "none yet"}{eviction.last_at ? ` · ${fmtClock(eviction.last_at)}` : ""}</span>
+                  </div>
+                </div>
+              )}
 
-              <div className="dbg-subhead dbg-hist-gap">
-                <span>Branches from history</span>
-                <span className="faint">parent state/cache/history stay unchanged</span>
-              </div>
-              <div className="row dbg-hist-inline">
-                <input
-                  type="text"
-                  className="input"
-                  aria-label="Branch name"
-                  data-dbg-focus="dbg-branch-name"
-                  placeholder="branch name (optional)"
-                  value={debug.branchName}
-                  maxLength={80}
-                  onChange={(e) => setDebug({ branchName: e.target.value })}
-                />
+              {lastReplay && (
+                <div className="dbg-hist-box" data-last-replay>
+                  <div className="dbg-subhead">
+                    <span>Last recomputation</span>
+                    <span className="faint">{lastReplay.mode} · {lastReplay.reason ?? lastReplay.stop_reason ?? ""}</span>
+                  </div>
+                  <div className="dbg-hist-kv">
+                    <span>target event <b>#{lastReplay.event_index}</b></span>
+                    <span>checkpoint <b>{lastReplay.from_checkpoint}</b> @ event #{lastReplay.from_checkpoint_event}</span>
+                    <span>replayed <b>{lastReplay.replayed_steps}</b> op(s) · matched {lastReplay.matched_events}</span>
+                    <span>cache evictions <b>{lastReplay.cache_evictions}</b> · cache slots {lastReplay.cache_slots ?? "—"} ({fmtBytes(lastReplay.cache_bytes ?? 0)})</span>
+                    <span>discarded future events <b>{lastReplay.discarded_events ?? 0}</b></span>
+                    <span>elapsed <b>{fmtMs(lastReplay.elapsed_ms)}</b></span>
+                  </div>
+                </div>
+              )}
+
+              <div className="dbg-hist-toolbar">
                 <button
                   type="button"
-                  id="dbg-branch-from-event"
-                  data-dbg-focus="dbg-branch-from-event"
+                  id="dbg-prev-event"
+                  data-dbg-focus="dbg-prev-event"
+                  className="btn sm"
+                  disabled={!canSeek || liveEvent <= 0}
+                  onClick={() => void ctl.previousEvent()}
+                  title="Recompute to the previous real event (live state rewinds; future events are discarded and eviction cost is shown)"
+                >
+                  ← Previous event
+                </button>
+                <button
+                  type="button"
+                  id="dbg-seek-event"
+                  data-dbg-focus="dbg-seek-event"
                   className="btn sm"
                   disabled={!canSeek || selected == null}
-                  onClick={() => void ctl.branchFromSelectedEvent()}
-                  title="Recompute an isolated child branch from the selected event without modifying the parent control/session/cache"
+                  onClick={() => selected != null && void ctl.seekToEvent(selected)}
+                  title="Recompute deterministically from the nearest checkpoint to the selected event and resume live paused there"
                 >
-                  Branch from selected event {selected != null ? `#${selected}` : ""}
+                  Seek to selected event {selected != null ? `#${selected}` : ""}
                 </button>
+                <button
+                  type="button"
+                  id="dbg-inspect-tensor"
+                  data-dbg-focus="dbg-inspect-tensor"
+                  className="btn sm"
+                  disabled={selected == null || !live || !debug.capability || debug.ownershipLost || viewingRecorded}
+                  onClick={() => ctl.inspectSelectedEvent()}
+                  title="Read a versioned tensor descriptor and paged slice of the selected event via isolated read-only recapture (never seeks or changes live state/history/RNG)"
+                >
+                  Inspect tensor {selected != null ? `#${selected}` : ""}
+                </button>
+                <span className="faint">
+                  {selectedSummary ? `selected: ${selectedSummary}` : "select an event row to seek, bookmark, branch or describe"}
+                </span>
               </div>
-              <div className="dbg-hist-list">
-                {branches.length === 0 && <span className="faint">No branches stored yet.</span>}
-                {branches.map((br) => (
-                  <div className="dbg-hist-row" key={br.id}>
-                    <span className="pill ghost">branch</span>
-                    <span className="dbg-hist-row-main">
-                      <strong>{br.name}</strong>
-                      <span className="faint">
-                        {br.id} · parent {br.parent_control_id ?? "?"} b{br.parent_branch_id ?? "?"} @ event #{br.parent_event_index ?? "?"} · here #{br.event_index} · {fmtBytes(br.bytes)}
-                        {br.resumed_control_id ? ` · resumed as ${br.resumed_control_id}` : ""}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      data-dbg-focus={`dbg-branch-resume-${br.id}`}
-                      disabled={!canResumeBranch || !!br.resumed_control_id}
-                      onClick={() => void ctl.resumeBranch(br.id)}
-                      title={
-                        br.resumed_control_id
-                          ? "This branch was already resumed into a control"
-                          : activeControl
-                            ? "Stop or close the active control first (one live control per session)"
-                            : "Resume this branch as a new paused control"
-                      }
-                    >
-                      Resume
-                    </button>
-                  </div>
+
+              <div className="dbg-hist-events" role="listbox" aria-label="Real event index">
+                {debug.eventsLoading && events.length === 0 && <span className="faint">Loading event index…</span>}
+                {debug.eventError && <span className="dbg-error-box">{debug.eventError}</span>}
+                {!debug.eventsLoading && events.length === 0 && <span className="faint">No events recorded yet. Press Next step or Run to record real operation boundaries.</span>}
+                {events.map((ev) => (
+                  <EventRow
+                    key={`${live?.control_id ?? "c"}-${ev.index}`}
+                    ev={ev}
+                    selected={selected === ev.index}
+                    liveEvent={liveEvent}
+                    onSelect={() => ctl.selectEvent(ev.index)}
+                  />
                 ))}
               </div>
-            </div>
 
+              <div className="dbg-hist-panel">
+                <div className="dbg-subhead">
+                  <span>Bookmarks</span>
+                  <span className="faint">{bookmarks.length} saved · click to seek</span>
+                </div>
+                <div className="row dbg-hist-inline">
+                  <input
+                    type="text"
+                    className="input"
+                    aria-label="Bookmark label"
+                    data-dbg-focus="dbg-bookmark-label"
+                    placeholder="label (optional)"
+                    value={debug.bookmarkLabel}
+                    maxLength={80}
+                    onChange={(e) => setDebug({ bookmarkLabel: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    id="dbg-bookmark-add"
+                    data-dbg-focus="dbg-bookmark-add"
+                    className="btn sm"
+                    disabled={!canCommand || selected == null}
+                    onClick={() => void ctl.addBookmarkSelected()}
+                    title="Bookmark the selected event"
+                  >
+                    Bookmark selected
+                  </button>
+                </div>
+                <div className="dbg-hist-list">
+                  {bookmarks.length === 0 && <span className="faint">No bookmarks yet.</span>}
+                  {bookmarks.map((bm) => (
+                    <div className={`dbg-hist-row ${bm.stale ? "stale" : ""}`} key={bm.id}>
+                      <span className="mono faint">#{bm.event_index}</span>
+                      <span className="dbg-hist-row-main">
+                        <strong>{bm.label}</strong>
+                        <span className="faint">{bm.operation ?? "evicted"}{bm.phase ? ` · ${bm.phase}/${bm.stage ?? ""}` : ""}</span>
+                      </span>
+                      {bm.stale && <span className="pill danger" title={bm.stale_reason ?? "event evicted or discarded"}>stale</span>}
+                      <button
+                        type="button"
+                        className="btn sm"
+                        disabled={!canSeek || bm.stale}
+                        onClick={() => void ctl.seekBookmark(bm.id)}
+                      >
+                        Seek
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        disabled={!canCommand}
+                        onClick={() => void ctl.removeBookmark(bm.id)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="dbg-subhead dbg-hist-gap">
+                  <span>Branches from history</span>
+                  <span className="faint">parent state/cache/history stay unchanged</span>
+                </div>
+                <div className="row dbg-hist-inline">
+                  <input
+                    type="text"
+                    className="input"
+                    aria-label="Branch name"
+                    data-dbg-focus="dbg-branch-name"
+                    placeholder="branch name (optional)"
+                    value={debug.branchName}
+                    maxLength={80}
+                    onChange={(e) => setDebug({ branchName: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    id="dbg-branch-from-event"
+                    data-dbg-focus="dbg-branch-from-event"
+                    className="btn sm"
+                    disabled={!canSeek || selected == null}
+                    onClick={() => void ctl.branchFromSelectedEvent()}
+                    title="Recompute an isolated child branch from the selected event without modifying the parent control/session/cache"
+                  >
+                    Branch from selected event {selected != null ? `#${selected}` : ""}
+                  </button>
+                </div>
+                <div className="dbg-hist-list">
+                  {branches.length === 0 && <span className="faint">No branches stored yet.</span>}
+                  {branches.map((br) => (
+                    <div className="dbg-hist-row" key={br.id}>
+                      <span className="pill ghost">branch</span>
+                      <span className="dbg-hist-row-main">
+                        <strong>{br.name}</strong>
+                        <span className="faint">
+                          {br.id} · parent {br.parent_control_id ?? "?"} b{br.parent_branch_id ?? "?"} @ event #{br.parent_event_index ?? "?"} · here #{br.event_index} · {fmtBytes(br.bytes)}
+                          {br.resumed_control_id ? ` · resumed as ${br.resumed_control_id}` : ""}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        data-dbg-focus={`dbg-branch-resume-${br.id}`}
+                        disabled={!canResumeBranch || !!br.resumed_control_id}
+                        onClick={() => void ctl.resumeBranch(br.id)}
+                        title={
+                          br.resumed_control_id
+                            ? "This branch was already resumed into a control"
+                            : activeControl
+                              ? "Stop or close the active control first (one live control per session)"
+                              : "Resume this branch as a new paused control"
+                        }
+                      >
+                        Resume
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <details className="dbg-details">
+                <summary>Checkpoints ({hist?.checkpoints.length ?? 0}) · deterministic replay bases with fingerprints</summary>
+                <div className="dbg-details-body">
+                  {(!hist || hist.checkpoints.length === 0) && <span className="faint">No checkpoints.</span>}
+                  <div className="dbg-hist-list">
+                    {(hist?.checkpoints ?? []).map((cp) => (
+                      <div className="dbg-hist-row" key={cp.id}>
+                        <span className="pill accent">cp</span>
+                        <span className="dbg-hist-row-main">
+                          <strong>{cp.id} · event #{cp.event_index}</strong>
+                          <span className="faint">
+                            {cp.reason} · {cp.label} · {fmtBytes(cp.bytes)} · cache {cp.cache.slots} slot(s) ({cp.cache.hits} hits / {cp.cache.misses} misses) · model {String(cp.fingerprints.model ?? "").slice(0, 14)}… · state {String(cp.fingerprints.context ?? "").slice(0, 12)}…
+                          </span>
+                        </span>
+                        <span className="mono faint">{cp.state_kind}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </details>
+            </>
+          )}
+          {rules && (
             <div className="dbg-hist-panel">
               <div className="dbg-subhead">
                 <span>Typed predicate builder</span>
@@ -665,28 +691,7 @@ export function HistoryPanel() {
                 </div>
               )}
             </div>
-          </div>
-
-          <details className="dbg-details">
-            <summary>Checkpoints ({hist?.checkpoints.length ?? 0}) · deterministic replay bases with fingerprints</summary>
-            <div className="dbg-details-body">
-              {(!hist || hist.checkpoints.length === 0) && <span className="faint">No checkpoints.</span>}
-              <div className="dbg-hist-list">
-                {(hist?.checkpoints ?? []).map((cp) => (
-                  <div className="dbg-hist-row" key={cp.id}>
-                    <span className="pill accent">cp</span>
-                    <span className="dbg-hist-row-main">
-                      <strong>{cp.id} · event #{cp.event_index}</strong>
-                      <span className="faint">
-                        {cp.reason} · {cp.label} · {fmtBytes(cp.bytes)} · cache {cp.cache.slots} slot(s) ({cp.cache.hits} hits / {cp.cache.misses} misses) · model {String(cp.fingerprints.model ?? "").slice(0, 14)}… · state {String(cp.fingerprints.context ?? "").slice(0, 12)}…
-                      </span>
-                    </span>
-                    <span className="mono faint">{cp.state_kind}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </details>
+          )}
         </>
       )}
     </section>

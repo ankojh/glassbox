@@ -632,7 +632,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
   if (mode === "control" && !snap) {
     return (
       <Card title="Embeddings · v2 debugger" info="embedding">
-        <p className="faint">Start a manual control in the Debug tab to inspect embedding rows and isolated occurrence/row edits against that paused run.</p>
+        <p className="faint">Start a run in Debug to inspect embedding rows and isolated occurrence/row edits against that paused run.</p>
       </Card>
     );
   }

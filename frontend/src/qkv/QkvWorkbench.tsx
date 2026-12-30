@@ -468,7 +468,7 @@ export function QkvWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
     return (
       <Card title="Matrix products & grouped heads · v2 debugger">
         <p className="faint">
-          Start a manual control in Debug to inspect Q/K/V projections, shared KV groups and isolated activation edits.
+          Start a run in Debug to inspect Q/K/V projections, shared KV groups and isolated activation edits.
         </p>
       </Card>
     );

@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { noRunToRead } from "../debug/controller";
+import { NeedsPausedRun } from "../debug/PausedRun";
 import { useLab } from "../store";
 import { Card } from "../components/ui";
 import { controlApi } from "../control";
@@ -95,7 +97,7 @@ export function AttentionGraphWorkbench({
   const snap = debug.snapshot;
   const cap = debug.capability;
   const ownershipLost = debug.ownershipLost;
-  const ready = !!snap && !!cap && !ownershipLost && !snap.closed;
+  const ready = !!snap && !!cap && !ownershipLost && !snap.closed && !noRunToRead(debug);
   const snapKey = snap ? `${snap.control_id}:${snap.revision}:${snap.cursor}:${snap.session_revision ?? ""}:${snap.state}` : "";
   const base = useMemo(() => (snap && cap ? {
     control_id: snap.control_id,
@@ -531,22 +533,16 @@ export function AttentionGraphWorkbench({
     return (
       <Card
         title="Attention graph · query → key → shared value (3D)"
-        hint="manual · paused control required"
         info="attention"
       >
         <p className="small">
           Follow one query through source keys, shared values and signed output on a selectable 3D attention graph:
           query tokens on X, key tokens on Z and heads or execution slots stacked on Y, with score / mask / probability /
           signed-contribution surfaces, sparse top-N edges, exact edge math, layer comparison and isolated block/force and
-          ablation edits. It needs a live manual Debug control so every value is bound to a revision, paused cursor and
+          ablation edits. It needs a paused Debug run, so that every value is bound to a revision, paused cursor and
           authoritative graph plan.
         </p>
-        <div className="row">
-          <button type="button" className="btn primary" onClick={() => setTab("debug")} data-testid="attn-open-debug">
-            Open Debug workspace
-          </button>
-          <span className="faint">Start a control, then Step or Run to an attention boundary and pause. Nothing runs automatically here.</span>
-        </div>
+        <NeedsPausedRun id="attention-graph" openId="attn-open-debug" />
       </Card>
     );
   }

@@ -1529,6 +1529,56 @@ class Analysis:
             "gen_with": ga["text"], "gen_without": gb["text"], "exclude": exclude,
         }
 
+    def next_without(self, first: int, last: int, k: int = 5, most: int = 48, budget: int = 6000) -> dict:
+        """The next token's chances now, and with one token of the text hidden, for each token in ``[first, last)``.
+
+        Every row comes from a full run in which no token may look at the hidden one, so it is a measured effect and
+        not an estimate. The last token is never hidden, because the guess is made there. The reader's own edits count
+        on both sides, and nothing is changed by asking. A long text costs more per run, so then only the last tokens
+        of the range are tried: ``skipped`` says how many were left out.
+        """
+        s = self.s
+        T = len(s.ctx)
+        if not T:
+            raise ValueError("context is empty")
+        if not 0 <= first <= last <= T:
+            raise ValueError(f"first and last must be inside the text of {T} tokens")
+        idx = [i for i in range(first, min(last, T - 1)) if not s.ctx[i]["hidden"]]
+        kept = idx[-min(most, max(4, budget // T)):]
+        ids = torch.tensor([[t["id"] for t in s.ctx]])
+        pos = torch.tensor([s.eff_pos(i) for i in range(T)])
+        kvis = torch.tensor([not t["hidden"] for t in s.ctx])
+
+        def chances(hide: list[int | None]):
+            see = kvis[None].repeat(len(hide), 1).clone()
+            for row, i in enumerate(hide):
+                if i is not None:
+                    see[row, i] = False
+            with torch.no_grad():
+                out = self.m.forward(ids.repeat(len(hide), 1), pos, key_visible=see, hook=s.make_hook(range(T), list(range(T))))
+            return [torch.softmax(row, -1) if torch.isfinite(row).all() else None for row in out.logits]
+
+        def word(tid: int) -> dict:
+            return {"id": tid, "text": self.tok.text(tid)}
+
+        now = chances([None])[0]
+        out = {"n_tokens": T, "first": first, "last": last, "skipped": len(idx) - len(kept), "guess": None, "rows": []}
+        if now is None:
+            return out
+        best = torch.topk(now, k).indices.tolist()
+        out["guess"] = {**word(best[0]), "p": float(now[best[0]])}
+        for start in range(0, len(kept), 12):
+            part = kept[start:start + 12]
+            for i, p in zip(part, chances(part)):
+                row = {"i": i, "text": self.tok.text(int(s.ctx[i]["id"])), "p": None, "guess": None, "chances": []}
+                if p is not None:
+                    top = torch.topk(p, k).indices.tolist()
+                    row["p"] = float(p[best[0]])
+                    row["guess"] = {**word(top[0]), "p": float(p[top[0]])}
+                    row["chances"] = [{**word(t), "before": float(now[t]), "now": float(p[t])} for t in dict.fromkeys(best + top)]
+                out["rows"].append(row)
+        return out
+
     def next_effect(self, of: str, k: int = 5) -> dict:
         """The next token's chances now, and without one kind of change: "knobs" (Surgery) or "weights".
 

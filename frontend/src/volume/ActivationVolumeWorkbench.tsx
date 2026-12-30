@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { NeedsPausedRun } from "../debug/PausedRun";
+import { useModelShape } from "../model/shape";
 import { useLab } from "../store";
 import { Card } from "../components/ui";
 import * as ctl from "../debug/controller";
@@ -271,6 +273,10 @@ function ExplodedGraph({
   );
 }
 
+/** The server draws at most this many cells: tokens × execution slots × bins. */
+const MOST_CELLS = 4096;
+export const fitBins = (columns: number) => Math.max(1, Math.min(8, Math.floor(MOST_CELLS / Math.max(1, columns))));
+
 // ------------------------------------------------------------------- workbench
 export function ActivationVolumeWorkbench({
   mode = "control",
@@ -285,10 +291,11 @@ export function ActivationVolumeWorkbench({
   const state = useLab((s) => s.state);
   const setTab = useLab((s) => s.setTab);
   const theme = useLab((s) => s.theme);
+  const { layers } = useModelShape();
   const snap = debug.snapshot;
   const cap = debug.capability;
   const ownershipLost = debug.ownershipLost;
-  const ready = !!snap && !!cap && !ownershipLost && !snap.closed;
+  const ready = !!snap && !!cap && !ownershipLost && !snap.closed && (mode === "debug" || !ctl.noRunToRead(debug));
   const snapKey = snap ? `${snap.control_id}:${snap.revision}:${snap.cursor}:${snap.session_revision ?? ""}` : "";
   const base = useMemo(() => (snap && cap ? {
     control_id: snap.control_id,
@@ -315,8 +322,10 @@ export function ActivationVolumeWorkbench({
   const [statistic, setStatistic] = useState<VolumeStatistic>("mean");
   const [feature, setFeature] = useState(0);
   const [featureDraft, setFeatureDraft] = useState("0");
-  const [bins, setBins] = useState(8);
-  const [binsDraft, setBinsDraft] = useState("8");
+  // Eight bins of a long text are more cells than the server gives at once. The first picture uses as many as fit.
+  const [bins, setBins] = useState(() => fitBins((snap?.run?.prompt?.encoding?.tokens?.length ?? state?.tokens.length ?? 0) * (state?.knobs?.layer_order?.length ?? layers)));
+  const [binsDraft, setBinsDraft] = useState(String(bins));
+  const binsPicked = useRef(false);
   const [view, setView] = useState<VolumeView>("parent");
   const [displayMode, setDisplayMode] = useState<"height" | "color">("height");
   const [thresholdMin, setThresholdMin] = useState("");
@@ -406,6 +415,13 @@ export function ActivationVolumeWorkbench({
       })
       .catch((e) => {
         if (isAbort(e)) return;
+        const over = String(e?.message ?? "").match(/has (\d+) cells, above the (\d+)-cell/);
+        const fewer = over ? Math.floor((bins * Number(over[2])) / Number(over[1])) : 0;
+        if (over && !binsPicked.current && featureMode === "binned") {
+          // The text grew, or the first count was too low: ask again for less, and for one layer when even one bin is too much.
+          if (fewer >= 1) { setBins(fewer); setBinsDraft(String(fewer)); return; }
+          if (slotFilter === "all") { setSlotFilter("0"); return; }
+        }
         setVolumeError(volumeErrText(e));
       })
       .finally(() => {
@@ -711,21 +727,15 @@ export function ActivationVolumeWorkbench({
     return (
       <Card
         title="Activation volume · 3D tensor slices"
-        hint="manual · paused control required"
         info="activation"
       >
         <p className="small">
           The activation volume lays out <b>tokens × execution slots × selected feature or statistic</b>, explodes a block
           into recorded Python operation nodes with directed parent links, and drills any cell to its exact scalar,
-          row, reduction terms and matrix. It needs a live manual Debug control so every cell is bound to a revision,
+          row, reduction terms and matrix. It needs a paused Debug run, so that every cell is bound to a revision,
           paused cursor and authoritative graph plan.
         </p>
-        <div className="row">
-          <button type="button" className="btn primary" onClick={() => setTab("debug")} data-testid="vol-open-debug">
-            Open Debug workspace
-          </button>
-          <span className="faint">Start a control, then Step or Run to a boundary and pause. Nothing runs automatically here.</span>
-        </div>
+        <NeedsPausedRun id="volume" openId="vol-open-debug" />
       </Card>
     );
   }
@@ -807,7 +817,7 @@ export function ActivationVolumeWorkbench({
           {featureMode === "binned" && (
             <label className="vol-field"><span className="faint">Feature bins (1–32)</span>
               <span className="row vol-inline">
-                <input className="input mono vol-num" type="number" min={1} max={32} value={binsDraft} onChange={(e) => setBinsDraft(e.target.value)} onBlur={() => { const n = Math.max(1, Math.min(32, Math.trunc(Number(binsDraft) || 8))); setBinsDraft(String(n)); if (n !== bins) setBins(n); }} onKeyDown={(e) => { if (e.key === "Enter") { const n = Math.max(1, Math.min(32, Math.trunc(Number(binsDraft) || 8))); setBinsDraft(String(n)); setBins(n); } }} data-testid="vol-bins-input" />
+                <input className="input mono vol-num" type="number" min={1} max={32} value={binsDraft} onChange={(e) => { binsPicked.current = true; setBinsDraft(e.target.value); }} onBlur={() => { const n = Math.max(1, Math.min(32, Math.trunc(Number(binsDraft) || 8))); setBinsDraft(String(n)); if (n !== bins) setBins(n); }} onKeyDown={(e) => { if (e.key === "Enter") { const n = Math.max(1, Math.min(32, Math.trunc(Number(binsDraft) || 8))); setBinsDraft(String(n)); setBins(n); } }} data-testid="vol-bins-input" />
                 <button type="button" className="btn sm" onClick={() => { const n = Math.max(1, Math.min(32, Math.trunc(Number(binsDraft) || 8))); setBinsDraft(String(n)); setBins(n); }} data-testid="vol-bins-apply">Set</button>
               </span>
             </label>

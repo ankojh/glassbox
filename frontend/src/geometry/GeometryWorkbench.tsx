@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { NeedsPausedRun } from "../debug/PausedRun";
 import { useLab } from "../store";
 import { Card } from "../components/ui";
 import { controlApi } from "../control";
@@ -175,7 +176,7 @@ export function GeometryWorkbench({
   const snap = debug.snapshot;
   const cap = debug.capability;
   const ownershipLost = debug.ownershipLost;
-  const ready = !!snap && !!cap && !ownershipLost && !snap.closed;
+  const ready = !!snap && !!cap && !ownershipLost && !snap.closed && !ctl.noRunToRead(debug);
   const snapKey = snap ? `${snap.control_id}:${snap.revision}:${snap.cursor}:${snap.session_revision ?? ""}:${snap.state}` : "";
   const base = useMemo(() => (snap && cap ? {
     control_id: snap.control_id,
@@ -775,21 +776,16 @@ export function GeometryWorkbench({
 
   if (!ready) {
     return (
-      <Card title="Embedding geometry & residual paths · fixed 3D basis" hint="manual · paused control required" info="embedding">
+      <Card title="Embedding geometry & residual paths · fixed 3D basis" info="embedding">
         <p className="small">
           Explore vocabulary embedding rows and context residual paths (embed → slot 0 → slot 1 → …) in a fixed 3D basis:
           named raw hidden dimensions, centered PCA or a seeded random projection, with fitted-sample details, centering,
           explained variance, coordinate loadings, projection error, frozen before/after bases, original-space distances,
           lasso summaries, vocabulary search, exact hidden-vector drilldown, token path comparison and an explicitly
-          constrained inverse-projection edit. It needs a live manual Debug control so every point is bound to a
+          constrained inverse-projection edit. It needs a paused Debug run, so that every point is bound to a
           revision, paused cursor and authoritative graph plan.
         </p>
-        <div className="row">
-          <button type="button" className="btn primary" onClick={() => setTab("debug")} data-testid="geom-open-debug">
-            Open Debug workspace
-          </button>
-          <span className="faint">Start a control, then Step or Run to an embed/resid_post boundary and pause. Nothing runs automatically here.</span>
-        </div>
+        <NeedsPausedRun id="geometry" openId="geom-open-debug" />
       </Card>
     );
   }

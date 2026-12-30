@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "../components/ui";
 import { Heatmap } from "../components/Heatmap";
+import { noRunToRead } from "../debug/controller";
+import { NeedsPausedRun } from "../debug/PausedRun";
 import { useLab, viewportScopeKey } from "../store";
 import { layerPrefix, modelShape } from "../model/shape";
 import { refreshStatus, debugWorkspaceMounted } from "../debug/controller";
@@ -126,7 +128,7 @@ export function CircuitsWorkbench({ height = 380 }: { height?: number }) {
   const ownershipLost = debug.ownershipLost;
   const pendingMap = debug.pending;
   const pendingBusy = useMemo(() => Object.values(pendingMap || {}).some((p: any) => p && p.status === "inflight"), [pendingMap]);
-  const ready = !!snap && !!cap && !ownershipLost && !snap.closed;
+  const ready = !!snap && !!cap && !ownershipLost && !snap.closed && !noRunToRead(debug);
   const steppingHeld = !!snap && (pendingBusy || snap.state === "running" || snap.state === "pause_requested");
   const pausedReady = ready && !!snap && (snap.state === "ready" || snap.state === "paused" || snap.state === "complete");
   const base = useMemo<CircuitsAccess | null>(() => (snap && cap ? {
@@ -463,18 +465,19 @@ export function CircuitsWorkbench({ height = 380 }: { height?: number }) {
   const jobActive = ["queued", "running"].includes(jobStatus);
   const canResume = jobStatus === "cancelled" || jobStatus === "failed";
 
-  if (!snap || !cap || ownershipLost) {
+  if (!snap || !cap || ownershipLost || noRunToRead(debug)) {
     return (
       <section className="card ckt-workbench" data-testid="circuits-workbench">
         <div className="ckt-head">
           <h3>Patching & attribution experiments</h3>
           <div className="row"><Pill tone="ghost">explicit · isolated · Python math</Pill></div>
         </div>
-        <p className="faint small">
-          Start a run in Debug and pause it (for example until operation <span className="mono">forward</span> completes).
-          The experiments here run separately on the prompts you enter. They never change the paused run, its text, its KV cache or the
-          weights. While this view is open it also keeps the paused run from ending by itself.
-        </p>
+        <NeedsPausedRun id="circuits">
+          <p className="faint small">
+            The experiments here run separately on the prompts you enter. They never change the paused run, its text, its KV cache or the
+            weights. While this view is open it also keeps the paused run from ending by itself.
+          </p>
+        </NeedsPausedRun>
       </section>
     );
   }

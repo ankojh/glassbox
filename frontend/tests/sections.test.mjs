@@ -2,19 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { createElement as h } from "react";
-import { renderToString } from "react-dom/server";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
 import { close, load } from "./load.mjs";
 
 const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
-let DESTINATIONS, SECTIONS, sectionsOf, sectionById, sectionBlocked, openSection, followSection, SectionList, LESSONS, useLab, useUi, initialLab, initialUi;
+let DESTINATIONS, SECTIONS, sectionsOf, sectionById, sectionBlocked, openSection, followSection, LESSONS, useLab, useUi, initialLab, initialUi;
 
 before(async () => {
   ({ DESTINATIONS, SECTIONS, sectionsOf, sectionById, sectionBlocked, openSection } = await load("/src/shell/sections.ts"));
   ({ followSection } = await load("/src/shell/followSection.ts"));
-  ({ SectionList } = await load("/src/shell/SectionNavigation.tsx"));
   ({ LESSONS } = await load("/src/tour/lessons.tsx"));
   ({ useLab } = await load("/src/store.ts"));
   ({ useUi } = await load("/src/shell/store.ts"));
@@ -24,9 +21,6 @@ before(async () => {
 beforeEach(() => { useLab.setState(initialLab, true); useUi.setState(initialUi, true); });
 after(() => { useLab.setState(initialLab, true); useUi.setState(initialUi, true); close(); });
 
-const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] ?? null;
-const tags = (html, name) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, "g"))].map((m) => m[0]);
-const buttons = (html) => [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map((m) => ({ tag: `<button${m[1]}>`, text: m[2] }));
 const walkAst = (node, fn) => {
   if (!node || typeof node !== "object") return;
   fn(node);
@@ -47,16 +41,6 @@ const specialArch = (kind) => (kind === "state" ? { state: { enabled: true } } :
 const setModel = (tab, kind = null, extraInfo = {}) =>
   useLab.setState({ tab, state: { model_revision: 1 }, info: { model_revision: 1, arch: specialArch(kind), ...extraInfo } });
 const noFetch = () => { throw new Error("unexpected fetch"); };
-
-function renderList(tab, title, kind = null) {
-  const first = useLab.getInitialState();
-  const kept = { tab: first.tab, state: first.state, info: first.info };
-  const patch = { tab, state: { model_revision: 1 }, info: { model_revision: 1, arch: specialArch(kind) } };
-  useLab.setState(patch);
-  Object.assign(first, patch); // Zustand SSR reads the initial state object.
-  try { return renderToString(h(SectionList, { tab, title })); }
-  finally { Object.assign(first, kept); }
-}
 
 function withGlobals(overrides, fn) {
   const saved = Object.keys(overrides).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
@@ -130,7 +114,7 @@ const TAB_FILES = {
   tokens: "tabs/Tokens.tsx", embeddings: "tabs/Embeddings.tsx",
   attention: "tabs/Attention.tsx", mlp: "tabs/Mlp.tsx",
   residual: "tabs/Residual.tsx", cache: "tabs/Cache.tsx",
-  weights: "tabs/Weights.tsx",
+  weights: "tabs/Weights.tsx", debug: "tabs/Debug.tsx",
 };
 
 test("catalog has unique ids and labels, valid tabs, contiguous groups, and required sections", () => {
@@ -153,7 +137,7 @@ test("catalog has unique ids and labels, valid tabs, contiguous groups, and requ
   }
 });
 
-test("every tab with sections renders each catalog Section id exactly once", () => {
+test("every tab with sections renders each catalog fold id exactly once", () => {
   assert.deepEqual([...new Set(SECTIONS.map((s) => s.tab))].sort(), Object.keys(TAB_FILES).sort());
   for (const [tab, file] of Object.entries(TAB_FILES)) {
     const found = [];
@@ -206,23 +190,6 @@ test("sectionBlocked matches textOnly for special models and Training guards opt
     if (call?.type === "CallExpression" && call.callee?.name === "sectionBlocked" && call.arguments[0]?.value === "optimizer") guarded = true;
   });
   assert.ok(guarded, "Training.tsx must guard optimizer section with !sectionBlocked(\"optimizer\", ...)");
-});
-
-test("SectionList renders a labeled nav of grouped buttons and marks only blocked items", () => {
-  for (const [tab, title] of [["training", "Training"], ["experiments", "Experiments"]]) {
-    const html = renderList(tab, title, null);
-    assert.ok(attr(tags(html, "nav")[0] ?? "", "aria-label"), `${tab} nav needs aria-label`);
-    assert.deepEqual(tags(html, "div").filter((t) => attr(t, "role") === "group").map((t) => attr(t, "aria-label")), [...new Set(sectionsOf(tab).map((s) => s.group))]);
-    const btns = buttons(html);
-    assert.deepEqual(btns.map((b) => attr(b.tag, "data-go")), sectionsOf(tab).map((s) => s.id));
-    for (const b of btns) assert.equal(attr(b.tag, "type"), "button");
-    assert.ok(!html.includes("not for this model"), `${tab} normal model must have no blocked mark`);
-  }
-  for (const kind of ["encoder", "encoder_decoder", "state"]) {
-    const marked = buttons(renderList("training", "Training", kind)).filter((b) => b.text.includes("not for this model")).map((b) => attr(b.tag, "data-go"));
-    assert.deepEqual(marked, ["optimizer"], kind);
-    assert.ok(!renderList("experiments", "Experiments", kind).includes("not for this model"), kind);
-  }
 });
 
 test("openSection sets a fresh target, skips redundant setTab, and never fetches", () => {
