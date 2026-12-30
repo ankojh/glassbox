@@ -190,12 +190,13 @@
   .shortcut-list li { grid-template-columns: minmax(0, 1fr); gap: 3px; }
 }
 @media (max-width: 700px) {
-  /* One line: the dot, three ways to a page, and the tools. A long page name is cut short before anything wraps. */
-  .topbar { padding: 6px 10px; gap: 6px; flex-wrap: nowrap; }
+  /* One line: the dot, three ways to a page, and the tools. A long page name is cut short first. It wraps when even
+     that does not fit: with the "untrained" label on a small phone, or while the wide header is still being replaced. */
+  .topbar { padding: 6px 10px; gap: 4px 6px; }
   .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .topright { margin-left: auto; gap: 2px; flex: none; }
+  .topright { margin-left: auto; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
   .topright .btn { padding-inline: 7px; }
-  .nav { flex: 1 1 0; gap: 2px; flex-wrap: nowrap; }
+  .nav { flex: 1 1 0; gap: 2px; flex-wrap: nowrap; min-width: 160px; }
   .nav-btn { padding: 5px 7px; min-height: 30px; }
   .nav .nav-menu-wrap, .nav .nav-drop { min-width: 0; }
   .nav .nav-drop > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
