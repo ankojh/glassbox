@@ -575,7 +575,7 @@ export function RetrievalWorkbench() {
         <div className="col" style={{ gap: 8 }}>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <span className="label">Workspace files ({files.length})</span>
-            {files.length === 0 && <span className="small faint">No private workspace files yet — save a local text document below or in Overview → Private workspace.</span>}
+            {files.length === 0 && <span className="small faint">No private workspace files yet — save a local text document below, or in Overview under “Your saved work”.</span>}
           </div>
           {files.length > 0 && (
             <div className="retr-file-list" data-testid="retrieval-file-list">

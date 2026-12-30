@@ -115,7 +115,7 @@ export function BuilderBindingPanel({
           </select>
         </Field>
         {exportsList.length === 0 && (
-          <p className="faint small" data-testid="builder-vocab-empty">No trained exports yet. Export one from Training → Byte-level BPE tokenizer lab, then return here to bind it.</p>
+          <p className="faint small" data-testid="builder-vocab-empty">No trained exports yet. Export one in Training, under “Learn where to cut the text”, then return here to bind it.</p>
         )}
         {loading && <p className="faint small">Reading binding info…</p>}
         {error && <div className="error small" role="alert" data-testid="builder-vocab-error">{error}</div>}

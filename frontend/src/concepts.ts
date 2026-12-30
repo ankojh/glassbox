@@ -50,7 +50,7 @@ export const CONCEPTS: Concept[] = [
     try: "Fork the context at a token, pick a different next token, and compare branches." },
   { id: "images-sound", group: "How it predicts", tab: "experiments", section: "images", aliases: ["multimodal", "vision-language", "audio", "speech", "diffusion"], title: "How can a model work with pictures and sound?",
     body: "The picture or sound is cut into small pieces and turned into lists of numbers, which the model reads much like text.",
-    try: "Load synthetic circle in Experiments → Image to tokens, run forward & trace patch, then press a square in the picture.",
+    try: "Load synthetic circle in Experiments, under “How does a picture become tokens?”, run forward & trace patch, then press a square in the picture.",
     limit: "SmolLM2-135M reads only text. The image tool uses a tiny separate model with random numbers, and the app has nothing for sound." },
 
   // The text going in (4)
@@ -259,7 +259,7 @@ export const CONCEPTS: Concept[] = [
     limit: "Text can look like careful work and still be wrong. On a public test of school maths questions, this model scored 1.4 out of 100." },
   { id: "tools", group: "How to use it well", tab: "experiments", section: "retrieval", aliases: ["tool calling", "function calling", "agent", "AI agent"], title: "How can it look things up or use tools?",
     body: "The model only writes text; the app around it can read that text, do the job, and put the result back in front of the model.",
-    try: "Save a short document in Experiments → Retrieval (RAG), set max new tokens to 16, and compare with vs without context.",
+    try: "Save a short document in Experiments, under “Let it look things up in documents”, set max new tokens to 16, and compare with vs without context.",
     limit: "The app never runs a real tool. SmolLM2-135M's chat training left tool calls out on purpose." },
 
   // Go further (2)
@@ -304,7 +304,7 @@ export const CONCEPTS: Concept[] = [
   // First (4)
   { id: "speed-cost", group: "How it runs", tab: "experiments", section: "runtime", aliases: ["latency", "token price", "memory", "energy", "quantization", "cost"], title: "What makes a model fast or slow, cheap or expensive?",
     body: "The model must run again for each new token, so long answers, long texts and big models usually take more time and money.",
-    try: "Open Experiments → Memory, precision and speed and press Profile (start + run).",
+    try: "In Experiments, open “What does it cost to run?” and press Profile (start + run).",
     limit: "Rounded weights are kept at normal size in this app, so quantization shows quality loss rather than memory or speed savings." },
   { id: "kv", group: "How it runs", tab: "cache", aliases: ["KV cache"], title: "Saving earlier work in memory",
     body: "The keys and values of past tokens never change once computed (in a normal causal model), so they're stored and reused. Each new token then needs one forward pass instead of re-reading the whole context. The cache is the model's working memory, and you can edit it directly.",

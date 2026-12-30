@@ -489,7 +489,7 @@ function TextDebug() {
             {composing && startWhy && <p className="small muted next-why" role="status">{startWhy}</p>}
             <p className="small muted next-why">
               {activeControl ? "While this run is open, editing and generating are paused on the other pages. Press Stop to free them."
-                : "Start puts this text in the Prompt panel, in place of what is there, and gets the model ready. Then each press of Next step runs one small calculation. While a run is open, editing and generating are paused on the other pages."}
+                : "Start puts this text in “Your text”, in place of what is there, and gets the model ready. Then each press of Next step runs one small calculation. While a run is open, editing and generating are paused on the other pages."}
             </p>
           </>
         )}

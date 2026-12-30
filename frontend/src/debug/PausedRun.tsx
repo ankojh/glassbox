@@ -15,7 +15,7 @@ export function NeedsPausedRun({ id, openId, children }: { id: string; openId?: 
   const { special } = useModelShape();
   const wait = special ? "The button is grey because this tool reads ordinary text models, and the loaded model is of another kind."
     : hasText === null ? "The button is grey until your session has opened."
-    : !hasText ? "The button is grey because there is no text yet. Write one in the Prompt panel first."
+    : !hasText ? "The button is grey because there is no text yet. Write one under “Your text” first."
       : generating ? "The button is grey until the model stops writing."
         : lost ? "An earlier step got no answer from the server. Open Debug to send it again." : null;
   // The tool takes the place of the button that was pressed, so the keyboard goes to the title of its fold.
