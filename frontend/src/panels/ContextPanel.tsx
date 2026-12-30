@@ -62,8 +62,8 @@ function YourText({ draft: { c, setC, dirty, apply, discard }, onCollapse }: { d
               type="button"
               className="btn ghost sm"
               data-panel-toggle
-              aria-label="Close the Prompt panel"
-              title="Close the Prompt panel"
+              aria-label="Close Your text"
+              title="Close Your text"
               onClick={onCollapse}
             >
               «

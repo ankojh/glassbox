@@ -191,8 +191,8 @@ export function commandItems(arch: any, special: ModelShape["special"], operatio
       run: () => { const st = useLab.getState(); st.set({ theme: st.theme === "dark" ? "light" : "dark" }); },
     },
     {
-      id: "action:rail", group: "Actions", title: "Open or close the Prompt panel", desc: "Your text, Generate and the tokens, beside the page",
-      find: { names: ["Open or close the Prompt panel"], aliases: ["collapse / open context panel", "context generation dock side rail toggle"] },
+      id: "action:rail", group: "Actions", title: "Open or close Your text", desc: "Your text, Generate and the tokens, beside the page",
+      find: { names: ["Open or close Your text"], aliases: ["prompt panel", "collapse / open context panel", "context generation dock side rail toggle"] },
       run: () => { const st = useLab.getState(); st.toggleRail(st.tab); },
     },
     {

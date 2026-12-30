@@ -32,7 +32,7 @@ function Ruler({ status, onSelectQuery }: { status: any; onSelectQuery: (i: numb
   const cw = status?.window?.cache_window;
   const vis0 = status?.visibility?.layers?.[0];
   const visible0 = new Set<number>(vis0?.visible_key_indices || []);
-  if (!tokens.length) return <Empty>There is no text to look at yet. Write a prompt in the Prompt panel and press <b>Apply prompt</b>, or use the demo prompt below.</Empty>;
+  if (!tokens.length) return <Empty>There is no text to look at yet. Write a prompt in “Your text” and press <b>Apply prompt</b>, or use the demo prompt below.</Empty>;
   return (
     <div className="col" style={{ gap: 8 }} data-testid="context-ruler">
       <div className="scroll-x" style={{ paddingBottom: 6 }}>

@@ -295,7 +295,7 @@ test("the menus and command search describe a page in the same words", () => {
     assert.ok(!app.includes(desc), id);
   }
   assert.match(app, /DESTINATIONS\.filter/);
-  assert.match(text(renderToString(h(NoPrompt))), /Prompt panel and press Apply prompt/);
+  assert.match(text(renderToString(h(NoPrompt))), /“Your text” and press Apply prompt/);
 });
 
 test("no page explains itself with internal names or promises what sampling and training cannot do", () => {

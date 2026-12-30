@@ -27,7 +27,7 @@ export const CONCEPTS: Concept[] = [
   // First (9)
   { id: "llm", group: "How it predicts", tab: "overview", title: "What a language model does",
     body: "A language model reads a sequence of tokens and outputs, for every position, a probability for each token in its vocabulary coming next. Generation is just: run the model, pick one token from that distribution, append it, repeat. No step checks whether the text is true, so it can sound sure and still make things up.",
-    try: "Press Step in the Prompt panel and watch one token get chosen." },
+    try: "Press Step under “Your text” and watch one token get chosen." },
   { id: "flow", group: "How it predicts", tab: "flow", title: "Follow one prediction step by step",
     aliases: ["Flow", "Flow: follow one prediction"],
     body: "Flow follows your text through the model one step at a time, up to the choice of the next token. Every part has its own page with a picture and the real numbers. It is the place to start if the other pages use words you don't know yet.",
@@ -58,12 +58,12 @@ export const CONCEPTS: Concept[] = [
     body: "The tokenizer starts from raw bytes and repeatedly merges the most frequent adjacent pair it learned during tokenizer training (48,900 merge rules in SmolLM2-135M). The order of the rules decides how any text gets split." },
   { id: "special", group: "How it predicts", sub: "The text going in", tab: "tokens", section: "chat-format", title: "Special tokens and chat templates",
     body: "Tokens like <|im_start|> and <|im_end|> never appear in normal text. A chat model was trained on conversations wrapped in them, so it learns 'after <|im_start|>assistant comes my reply' and '<|im_end|> means stop'. The chat template is just a string format; you can break it and see what happens.",
-    try: "Switch to raw text under “Roles, chat format and raw text” in the Prompt panel, or remove the assistant header, and generate." },
+    try: "Switch to raw text under “Roles, chat format and raw text” in “Your text”, or remove the assistant header, and generate." },
   { id: "tied", group: "How it predicts", sub: "The text going in", tab: "embeddings", title: "Tied embeddings",
     body: "Many models, SmolLM2 included, reuse the same table to turn the final vector back into token scores (the unembedding). Editing a token's embedding in one of them therefore changes both how it's read and how likely it is to be written. Other models keep a separate output table." },
   { id: "position", group: "How it predicts", sub: "The text going in", tab: "attention", aliases: ["position", "RoPE", "positional encoding"], title: "Positions and RoPE",
     body: "Attention by itself has no sense of order. GPT-2 style models add a learned vector for each position to the token's embedding. Llama-style models use RoPE (rotary position embedding) instead, which rotates pairs of numbers in each query and key by an angle proportional to the position. The dot product between a query and a key then depends on how far apart they are. Fast-rotating pairs encode fine, local order; slow ones encode long range.",
-    try: "In the Prompt panel, open “Look at one token or change it” and give a token a fake position, or, on a model with RoPE, change the RoPE base in Surgery." },
+    try: "In “Your text”, open “Look at one token or change it” and give a token a fake position, or, on a model with RoPE, change the RoPE base in Surgery." },
 
   // Inside the model (13)
   { id: "transformer", group: "How it predicts", sub: "Inside the model", tab: "overview", section: "overview-map", title: "Transformer block",
@@ -97,7 +97,7 @@ export const CONCEPTS: Concept[] = [
 
   // Choosing the token (7)
   { id: "entropy", group: "How it predicts", sub: "Choosing the token", tab: "residual", title: "Entropy and surprisal",
-    body: "Surprisal is −log₂ p of the token that actually came: how surprised the model was, in bits. Entropy is the expected surprisal: how unsure the model is before seeing the token. Colour the tokens by either in the Prompt panel." },
+    body: "Surprisal is −log₂ p of the token that actually came: how surprised the model was, in bits. Entropy is the expected surprisal: how unsure the model is before seeing the token. Colour the tokens by either in “Your text”." },
   { id: "topk", group: "How it predicts", sub: "Choosing the token", tab: "sampling", section: "sampler", aliases: ["top-k", "top-p", "min-p", "typical-p", "nucleus sampling", "decoding", "sampling"], title: "Top-k, top-p, min-p, typical",
     body: "Truncation samplers remove unlikely tokens before drawing. Top-k keeps the k best; top-p keeps the smallest set covering probability p; min-p keeps tokens at least a fraction of the best one; typical keeps tokens whose surprise is close to the average. They cut off the long tail of nonsense." },
   { id: "penalties", group: "How it predicts", sub: "Choosing the token", tab: "sampling", section: "sampler", title: "Repetition penalties",

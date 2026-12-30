@@ -36,7 +36,7 @@ function NearestPicture({ token, dim, onPick }: { token: Picked | null; dim: num
     return () => { live = false; ctrl.abort(); };
   }, [token?.id, modelRevision]);
 
-  if (!token) return <p className="empty">There is no token to inspect yet. Add a prompt in the Prompt panel or pick a token below.</p>;
+  if (!token) return <p className="empty">There is no token to inspect yet. Add a prompt in “Your text” or pick a token below.</p>;
   const rows = res?.forId === token.id ? res.rows : [];
   const err = res?.forId === token.id ? res.error : undefined;
   return (
@@ -310,7 +310,7 @@ function SelectedEmbeddingEdit() {
   const [mixTok, setMixTok] = useState<number | null>(null);
   const [swapA, setSwapA] = useState<number | null>(null);
   const [std, setStd] = useState(0.5);
-  if (!t) return <p className="faint">Add a prompt in the Prompt panel to edit a token's embedding.</p>;
+  if (!t) return <p className="faint">Add a prompt in “Your text” to edit a token's embedding.</p>;
   return (
     <div className="col" style={{ gap: 12 }}>
       <p className="faint">Editing <span className="chip-tok">{tokDisplay(t.text)}</span> (row {t.id} of the table)</p>

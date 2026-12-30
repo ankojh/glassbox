@@ -408,7 +408,7 @@ function ChancesPicture({ rec, loading, error, retry, temp, setTemp, onCommitTem
         {greedy && <span className="pill warn">greedy mode</span>}
       </div>
       {!hasText ? (
-        <p className="faint">Write a prompt in the Prompt panel and press Apply prompt to see the chances.</p>
+        <p className="faint">Write a prompt in “Your text” and press Apply prompt to see the chances.</p>
       ) : error && !rec ? (
         <div className="row" style={{ gap: 8 }}>
           <span className="error" role="alert">{error}</span>
