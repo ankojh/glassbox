@@ -1433,19 +1433,16 @@ def _make_room(now: float, *, release: bool = True) -> None:
             retry_after_seconds=FULL_RETRY_SECONDS,
         )
 
-    def enough(least: int) -> bool:
-        free = MEMMOD.free_bytes()
-        return free is None or free >= least
-
     def need(least: int) -> None:
-        if enough(least):
-            return
-        TRIMMER.run_once()  # Closed workspaces may still wait for their cleanup.
-        if not enough(least):
+        free = MEMMOD.free_bytes()
+        if free is not None and free < least:
+            # Never clean up here: that can wait for a job or for a lock somebody else holds. The page asks again soon.
+            TRIMMER.released()
             raise full()
 
     if len(held()) < MAX_WORKSPACES:
-        if held():
+        # The very first model always loads, however small the computer. One that is still being let go counts.
+        if held() or TRIMMER.closing():
             need(LEAST_FREE_BYTES)
         return
     if sum(not ws.silent(now, WORKSPACE_SILENCE) for ws in held()) >= MAX_WORKSPACES:
@@ -1464,7 +1461,7 @@ def _make_room(now: float, *, release: bool = True) -> None:
     count = len(held())
     if count >= MAX_WORKSPACES + MAX_KEPT_WORKSPACES:
         raise full()
-    if count:
+    if count or TRIMMER.closing():
         need(LEAST_FREE_BYTES if count < MAX_WORKSPACES else KEEP_FREE_BYTES)
 
 

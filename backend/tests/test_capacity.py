@@ -194,10 +194,23 @@ def test_short_of_memory_refuses_even_with_places_left(places):
     places.setattr(server.MEMMOD, "free_bytes", lambda: 1)
     assert Visitor().opened.status_code == 429
     assert a.ws
-    # What closed workspaces still hold counts as soon as it is handed back.
-    left = iter([1, server.KEEP_FREE_BYTES])
-    places.setattr(server.MEMMOD, "free_bytes", lambda: next(left, server.KEEP_FREE_BYTES))
+    places.setattr(server.MEMMOD, "free_bytes", lambda: server.LEAST_FREE_BYTES)
     assert Visitor().opened.status_code == 200
+
+
+def test_the_last_one_closed_counts_until_its_memory_is_back(places):
+    a = Visitor()
+    trimmer = memory.Trimmer(trim=lambda: None)  # Its thread is not started, so nothing is cleaned up by itself.
+    places.setattr(server, "TRIMMER", trimmer)
+    places.setattr(server.MEMMOD, "free_bytes", lambda: 1)
+    assert a.post("/workspace/delete").status_code == 200
+    assert not server._WORKSPACES and trimmer.closing()
+    asked = time.monotonic()
+    assert Visitor().opened.status_code == 429
+    assert trimmer.closing() and time.monotonic() - asked < 2  # refused at once, without cleaning up itself
+    trimmer.run_once()
+    assert not trimmer.closing()
+    assert Visitor().opened.status_code == 200  # the first one always gets in
 
 
 def test_losing_the_last_place_to_another_visitor_leaves_no_record(places):
