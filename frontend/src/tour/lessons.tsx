@@ -137,7 +137,7 @@ const LESSON_LIST: Lesson[] = [
         text: (c) => <>Press <b>Step</b> in the Prompt panel three times. Each press runs {passes(c.s, c.m) === 1 ? "the model's one layer" : passes(c.s, c.m) === null ? "every layer" : `all ${passes(c.s, c.m)} layers`} once and adds exactly one token.<Hint>({Math.min(3, genTokens(c.s).length)}/3 so far)</Hint></>,
         action: { label: "Step once", run: () => generate(1, false) }, check: (c) => genTokens(c.s).length >= 3,
       },
-      { text: (c) => <>In <b>How the next token is chosen</b>, the first card is the model's raw opinion over {c.m.vocab === null ? "every token it knows" : `all ${c.m.vocab.toLocaleString()} tokens it knows`}. The cards after it are the sampler trimming that list. Follow the chosen token's probability from card to card.</>, tab: "sampling" },
+      { text: (c) => <>Open <b>How the next token is chosen</b> below. The first card is the model's raw opinion over {c.m.vocab === null ? "every token it knows" : `all ${c.m.vocab.toLocaleString()} tokens it knows`}. The cards after it are the sampler trimming that list. Follow the chosen token's probability from card to card.</>, tab: "sampling", section: "sampling-stages" },
       { text: <>Switch the sampler to <b>Greedy</b>, then Step again. Now there's no draw: the top token always wins, and the dice bar disappears.</>, action: { label: "Set greedy", run: () => sampler({ mode: "greedy" }) }, check: (c) => c.s.sampler.mode === "greedy" },
     ],
     takeaway: "The model only ever gives chances (a probability distribution). Everything you read was picked from them one token at a time, and every pick becomes input for the next one.",
@@ -148,10 +148,10 @@ const LESSON_LIST: Lesson[] = [
     goal: "Feel how temperature, and dropping unlikely tokens, trade predictable text for varied text.",
     steps: [
       { text: "Clean model and a creative prompt.", action: { label: "Reset + prompt “Write a one-line story about a robot.”", run: async () => { await cleanSlate(); await chat("Write a one-line story about a robot."); } }, check: (c) => noEdits(c.s) && c.s.compose.messages.some((m) => m.content.includes("robot")) },
-      { text: <>Set temperature to <b>0.3</b>, then press <b>Sample</b> in the <b>Many futures</b> card. The six continuations should be much alike.</>, action: { label: "Temperature 0.3", run: () => sampler({ temperature: 0.3 }) }, check: (c) => c.s.sampler.temperature <= 0.35 },
+      { text: <>Set temperature to <b>0.3</b>, then press <b>Sample</b> in the <b>Many futures</b> card. The six continuations should be much alike.</>, tab: "sampling", section: "futures", action: { label: "Temperature 0.3", run: () => sampler({ temperature: 0.3 }) }, check: (c) => c.s.sampler.temperature <= 0.35 },
       { text: <>Now temperature <b>1.6</b> and Sample again. The futures split apart early and drift into nonsense.</>, action: { label: "Temperature 1.6", run: () => sampler({ temperature: 1.6, top_k: 0, top_p: 1 }) }, check: (c) => c.s.sampler.temperature >= 1.5 },
       { text: <>Keep temperature 1.6 but add <b>min-p 0.1</b>, then Sample once more. Min-p drops every token below 10% of the leader, so you keep the variety and lose most of the junk.</>, action: { label: "Add min-p 0.1", run: () => sampler({ min_p: 0.1 }) }, check: (c) => c.s.sampler.min_p >= 0.1 && c.s.sampler.temperature >= 1.5 },
-      { text: <>Press Step once, then drag the slider in <b>Temperature, by hand</b> from 0 to 4 and watch the leading token's share collapse.</> },
+      { text: <>Press <b>Step</b> once, then drag the <b>temperature</b> slider under the chances on Sampling from 0 to 3 and watch the leading token's share collapse.</>, tab: "sampling" },
       { text: <>Set the seed to 42 (it is by default), Generate 10 tokens, delete them with <b>Cut after</b> on the last prompt token, and Generate again. Same seed, same random draws, same text.</> },
     ],
     takeaway: "Randomness lives only in the sampler. Temperature reshapes the distribution; top-k, top-p and min-p cut its tail; the seed fixes the dice.",
@@ -248,11 +248,11 @@ const LESSON_LIST: Lesson[] = [
     goal: "Make the model remember a word that's no longer in its context.",
     steps: [
       { text: "Clean model, greedy, and a prompt that ends right before a word it should recall.", action: { label: "Prompt “The password is banana. Remember: the password is”", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("The password is banana. Remember: the password is"); } }, check: (c) => c.s.text.includes("banana") && c.s.compose.mode === "raw" },
-      { text: (c) => <>Preview the next token. “ banana” should lead.{c.data.kv1 && <Hint>{showTop(c.data.kv1)}</Hint>}</>, action: { label: "Preview", run: async () => remember({ kv1: await peekTop() }) }, check: (c) => !!c.data.kv1 },
-      { text: <>Switch the cache policy to <b>keep stale entries</b> and freeze every token's position, so that deleting a token won't shift the others.</>, tab: "cache", action: { label: "Keep stale + freeze positions", run: async () => { await act("/policy", { policy: "keep" }); await act("/context", { op: "freeze_pos" }); await act("/cache/process"); } }, check: (c) => c.s.cache.policy === "keep" && c.s.tokens.every((t) => t.custom_pos) },
-      { text: <>Delete “ banana” from the context. The text no longer contains it, but its keys and values stay in the cache as a <b>ghost</b> slot (purple in the 3D view).</>, action: { label: "Delete “ banana”", run: async () => { const s = L().state!; const idx = s.tokens.filter((t) => t.text.trim() === "banana").map((t) => t.i).sort((a, b) => b - a); for (const i of idx) await act("/context", { op: "delete", start: i }); } }, check: (c) => !c.s.tokens.some((t) => t.text.trim() === "banana") && c.s.cache.ghost > 0 },
+      { text: (c) => <>Preview the next token. “ banana” should lead.{c.data.kv1 && <Hint>{showTop(c.data.kv1)}</Hint>}</>, action: { label: "Preview", run: async () => { remember({ kv1: await peekTop() }); await act("/cache/process"); } }, check: (c) => !!c.data.kv1 },
+      { text: <>Switch the cache policy to <b>keep stale entries</b> and freeze every token's position, so that deleting a token won't shift the others.</>, tab: "cache", section: "cache-edit", action: { label: "Keep stale + freeze positions", run: async () => { await act("/policy", { policy: "keep" }); await act("/context", { op: "freeze_pos" }); await act("/cache/process"); } }, check: (c) => c.s.cache.policy === "keep" && c.s.tokens.every((t) => t.custom_pos) },
+      { text: <>Delete “ banana” from the context. The text no longer contains it, but its keys and values stay in the cache as a <b>ghost</b> slot (purple in the 3D view).</>, tab: "cache", section: "cache-inside", action: { label: "Delete “ banana”", run: async () => { const s = L().state!; const idx = s.tokens.filter((t) => t.text.trim() === "banana").map((t) => t.i).sort((a, b) => b - a); for (const i of idx) await act("/context", { op: "delete", start: i }); } }, check: (c) => !c.s.tokens.some((t) => t.text.trim() === "banana") && c.s.cache.ghost > 0 },
       { text: (c) => <>Preview again. The model still says “ banana”: it's reading the ghost.{c.data.kv2 && <Hint>{showTop(c.data.kv2)}</Hint>}</>, action: { label: "Preview", run: async () => remember({ kv2: await peekTop() }) }, check: (c) => !!c.data.kv2 },
-      { text: (c) => <>Now <b>Rebuild from context</b> and preview. With an honest cache the word is gone, and so is the memory.{c.data.kv3 && <Hint>{showTop(c.data.kv3)}</Hint>}</>, action: { label: "Rebuild + preview", run: async () => { const r = await api.post("/cache/edit", { op: "rebuild" }); L().setState(r.state); remember({ kv3: await peekTop() }); } }, check: (c) => !!c.data.kv3 },
+      { text: (c) => <>Now <b>Rebuild from context</b> and preview. With an honest cache the word is gone, and so is the memory.{c.data.kv3 && <Hint>{showTop(c.data.kv3)}</Hint>}</>, tab: "cache", section: "cache-edit", action: { label: "Rebuild + preview", run: async () => { const r = await api.post("/cache/edit", { op: "rebuild" }); L().setState(r.state); remember({ kv3: await peekTop() }); } }, check: (c) => !!c.data.kv3 },
     ],
     takeaway: "The model never re-reads the text: it attends to the cached keys and values. Whatever is in the cache is what the model remembers, which is why cache eviction and compression are real engineering problems.",
   },
@@ -403,6 +403,7 @@ const LESSON_LIST: Lesson[] = [
     steps: [
       {
         text: "Set a prompt, and tell the cache to keep old entries when the text changes. Normally it cleans up after an edit.",
+        tab: "cache", section: "cache-edit",
         action: {
           label: "Set it up",
           run: async () => {
@@ -431,6 +432,7 @@ const LESSON_LIST: Lesson[] = [
       },
       {
         text: "Rebuild the cache from the text. The ghost is gone, and the cache and the text agree again.",
+        tab: "cache", section: "cache-edit",
         action: { label: "Rebuild cache from context", run: async () => { const r = await api.post("/cache/edit", { op: "rebuild" }); L().setState(r.state); } },
         check: (c) => c.s.cache.ghost === 0 && c.s.cache.policy === "keep",
       },

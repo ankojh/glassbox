@@ -355,6 +355,15 @@ def test_reading_leaves_nothing_unsaved_and_changes_nothing(places):
     assert a.get("/state").json() == before
 
 
+def test_peek_is_read_only_for_get_and_post(places):
+    a = Visitor()
+    before = a.get("/state").json()
+    for r in (a.get("/peek"), a.post("/peek")):
+        assert r.status_code == 200
+    assert a.get("/state").json() == before
+    assert a.ws.unsaved is False
+
+
 def test_every_other_writing_route_counts_as_unsaved():
     routes = [(m, r.path) for r in server.app.routes for m in (getattr(r, "methods", None) or ())
               if r.path.startswith("/api") and m not in ("GET", "HEAD", "OPTIONS")]

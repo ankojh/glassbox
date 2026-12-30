@@ -781,6 +781,7 @@ class PendingPass:
         metas: list[dict],
         hits_delta: int,
         misses_delta: int,
+        commit: bool = True,
     ):
         self._session = session
         self._continuation = continuation
@@ -796,6 +797,7 @@ class PendingPass:
         self._metas = metas
         self._hits_delta = hits_delta
         self._misses_delta = misses_delta
+        self._commit = bool(commit)
         self._status = "paused"  # paused | complete | aborted | failed | stale
         self._stale_reason: str | None = None
         self._committed = False
@@ -1023,7 +1025,10 @@ class PendingPass:
             raise
         if step is None:
             try:
-                self._commit_locked()
+                if self._commit:
+                    self._commit_locked()
+                else:
+                    self._release_staged()
             except StaleContinuationError:
                 raise
             except BaseException:

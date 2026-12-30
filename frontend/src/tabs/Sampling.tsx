@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import { Section } from "../shell/SectionNavigation";
-import { useLab, useRun, viewportScopeKey } from "../store";
+import { generate } from "../gen";
+import { useApi, useLab, useRun, viewportScopeKey } from "../store";
 import { Search3D } from "../three/Search3D";
 import { useViewportSelection } from "../three/viewport/selection";
 import { Card, Check, Empty, Explain, Field, Loading, Seg, Slider, TabHead } from "../components/ui";
@@ -12,6 +12,8 @@ import { FormattedNumber } from "../components/FormattedNumber";
 import { TokenPicker } from "../panels/ContextPanel";
 import { SpeculateWorkbench } from "../speculate/SpeculateWorkbench";
 import { StructuredWorkbench } from "../structured/StructuredWorkbench";
+import { Fold, Page } from "../shell/Page";
+import { openSection } from "../shell/sections";
 
 const STAGE_NAMES: Record<string, string> = {
   raw: "Raw logits → softmax", bias: "Logit bias", repetition: "Repetition penalty", frequency: "Frequency / presence",
@@ -177,65 +179,53 @@ function Draw({ rec }: { rec: any }) {
   );
 }
 
-function NextToken() {
-  const { act, lastStep, generating } = useLab();
-  const peek = useRun<any>();
-  const [tab, setTab] = useState<"last" | "peek">("last");
-  useEffect(() => { if (lastStep) setTab("last"); }, [lastStep]);
-  const rec = tab === "peek" ? peek.data : lastStep;
+function NextToken({ previewRec, previewLoading, previewError, source, setSource, onPreview, onPick }: {
+  previewRec: any; previewLoading: boolean; previewError: string | null;
+  source: "last" | "peek"; setSource: (s: "last" | "peek") => void;
+  onPreview: () => void; onPick: (id: number) => void;
+}) {
+  const { lastStep, generating } = useLab();
+  const rec = source === "peek" ? previewRec : lastStep;
   return (
     <Card title="How the next token is chosen" info="logits" hint="every stage of the sampler, with the token that was picked"
       actions={<>
-        <Seg value={tab} onChange={setTab} label="Source" options={[{ v: "last", l: "last generated token" }, { v: "peek", l: "preview the next one" }]} />
-        <button className="btn sm" disabled={generating} onClick={() => { setTab("peek"); peek.run("/peek"); }}>Preview next</button>
+        <Seg value={source} onChange={setSource} label="Source" options={[{ v: "last", l: "last generated token" }, { v: "peek", l: "preview the next one" }]} />
+        <button className="btn sm" disabled={generating} onClick={onPreview}>Preview next</button>
       </>}>
-      <Loading on={peek.loading} kind="bars" />
+      <Loading on={source === "peek" && previewLoading} kind="bars" />
+      {source === "peek" && previewError && !rec && <p className="error" role="alert">{previewError}</p>}
       {rec ? (
         <>
-          <Pipeline rec={rec} onPick={tab === "peek" ? (id) => act("/pick", { id }).then(() => peek.setData(null)) : undefined} />
-          {tab === "peek" && <p className="faint">Click any token above to append it yourself instead of sampling. That's teacher forcing.</p>}
+          <Pipeline rec={rec} onPick={source === "peek" ? onPick : undefined} />
+          {source === "peek" && <p className="faint">Click any token above to append it yourself instead of sampling. That's teacher forcing.</p>}
         </>
-      ) : <p className="faint">Press Step or Generate on the left, or Preview next.</p>}
-      {tab === "peek" && (
+      ) : <p className="faint">Press Draw a token or Preview next above.</p>}
+      {source === "peek" && (
         <div className="col">
           <span className="label">…or force any token as the next one</span>
-          <TokenPicker onPick={(id) => act("/pick", { id })} />
+          <TokenPicker onPick={onPick} />
         </div>
       )}
     </Card>
   );
 }
 
-function TemperatureLab() {
-  const { lastStep } = useLab();
-  const [T, setT] = useState(1);
-  const raw = lastStep?.stages?.[0]?.top?.filter((r: any) => r.logit !== null).slice(0, 10) ?? [];
-  if (!raw.length) return null;
-  const ls = raw.map((r: any) => r.logit / Math.max(T, 1e-3));
-  const m = Math.max(...ls);
-  const ex = ls.map((l: number) => Math.exp(l - m));
-  const z = ex.reduce((a: number, b: number) => a + b, 0);
-  const rows = raw.map((r: any, i: number) => ({ id: r.id, text: r.text, p: T <= 0.001 ? (i === 0 ? 1 : 0) : ex[i] / z }));
-  return (
-    <Card title="Temperature, by hand" info="softmax" hint="the top 10 logits of the last step, renormalised among themselves">
-      <Slider label="temperature" info="temperature" value={T} min={0} max={4} step={0.05} onChange={setT} />
-      <ProbBars rows={rows} max={1} />
-      <p className="faint">Probability ∝ exp(logit / T). Dividing by a small T stretches the gaps between logits, so the leader takes everything. A large T shrinks them toward a uniform choice.</p>
-    </Card>
-  );
-}
-
 function History() {
   const { genLog } = useLab();
-  if (genLog.length < 2) return null;
   const last = genLog.slice(-120);
   return (
-    <Card title="Generation history" info="entropy" hint={`last ${last.length} tokens`}>
-      <LineChart height={170} series={[
-        { name: "probability of chosen token", values: last.map((r) => r.chosen_final_p) },
-        { name: "entropy before choosing (bits / 10)", values: last.map((r) => r.stages[0].entropy / 10) },
-      ]} xLabels={last.map((r) => vis(r.chosen.text))} />
-      <p className="faint">Low-probability picks are where randomness steered the text. High-entropy steps are where the model genuinely didn't know.</p>
+    <Card title="Generation history" info="entropy" hint={genLog.length >= 2 ? `last ${last.length} tokens` : "needs two tokens"}>
+      {genLog.length < 2 ? (
+        <p className="faint">Draw at least two tokens to see how sure the model was at each one.</p>
+      ) : (
+        <>
+          <LineChart height={170} series={[
+            { name: "probability of chosen token", values: last.map((r) => r.chosen_final_p) },
+            { name: "entropy before choosing (bits / 10)", values: last.map((r) => r.stages[0].entropy / 10) },
+          ]} xLabels={last.map((r) => vis(r.chosen.text))} />
+          <p className="faint">Low-probability picks are where randomness steered the text. High-entropy steps are where the model genuinely didn't know.</p>
+        </>
+      )}
     </Card>
   );
 }
@@ -388,6 +378,145 @@ function LogitBias() {
   );
 }
 
+/**
+ * The exact chances of the five highest tokens at temperature T, out of every token the model knows.
+ * `free` holds T·log Σexp(score/T) on an even grid from 0, so any T can be read off without another request.
+ */
+export function chanceRows(rec: any, T: number) {
+  const raw = (rec?.stages?.[0]?.top ?? []).filter((r: any) => typeof r.logit === "number" && Number.isFinite(r.logit)).slice(0, 5);
+  if (!raw.length) return [];
+  const free: number[] | undefined = rec?.temperature_curve?.free;
+  if (T <= 0.001 || !free?.length) return raw.map((r: any, i: number) => ({ id: r.id, text: r.text, p: T <= 0.001 ? (i === 0 ? 1 : 0) : r.p }));
+  // Slider stops fall on the grid. A value typed in between is read off the curve through its three nearest points.
+  const at = Math.min(T / rec.temperature_curve.step, free.length - 1);
+  const m = Math.max(1, Math.min(free.length - 2, Math.round(at))), d = at - m;
+  const f = free[m] + (d * (free[m + 1] - free[m - 1])) / 2 + (d * d * (free[m + 1] - 2 * free[m] + free[m - 1])) / 2;
+  return raw.map((r: any) => ({ id: r.id, text: r.text, p: Math.min(1, Math.exp((r.logit - f) / T)) }));
+}
+
+function ChancesPicture({ rec, loading, error, retry, temp, setTemp, onCommitTemp, greedy, hasText }: {
+  rec: any; loading: boolean; error: string | null; retry: () => void;
+  temp: number; setTemp: (v: number) => void; onCommitTemp: (v: number) => void;
+  greedy: boolean; hasText: boolean;
+}) {
+  const rows = useMemo(() => chanceRows(rec, temp), [rec, temp]);
+  const rest = Math.max(0, 1 - rows.reduce((a: number, r: any) => a + r.p, 0));
+  return (
+    <figure className="samp-pic" data-testid="sampling-picture" aria-label="Chances for the next token">
+      <div className="samp-head">
+        <span>Top chances for the <strong>next token</strong></span>
+        {greedy && <span className="pill warn">greedy mode</span>}
+      </div>
+      {!hasText ? (
+        <p className="faint">Write a prompt in the Prompt panel and press Apply prompt to see the chances.</p>
+      ) : error && !rec ? (
+        <div className="row" style={{ gap: 8 }}>
+          <span className="error" role="alert">{error}</span>
+          <button type="button" className="btn sm" onClick={retry}>Try again</button>
+        </div>
+      ) : rows.length === 0 ? (
+        <Loading on={loading || !rec} kind="bars" rows={5} />
+      ) : (
+        <ProbBars rows={rows} max={1} />
+      )}
+      {hasText && (
+        <div className="samp-temp">
+          <Slider compact label="temperature" info="temperature" value={temp} min={0} max={3} step={0.05}
+            format={(v) => v.toFixed(2)} disabled={greedy}
+            onChange={setTemp} onCommit={onCommitTemp} />
+          <p className="faint">
+            {greedy
+              ? "Greedy mode is on, so the top token always wins and temperature is ignored. Switch to Sample under More settings to use it."
+              : "Lower temperature is steadier; higher is more varied."}
+          </p>
+        </div>
+      )}
+      {rows.length > 0 && (
+        <figcaption className="faint">
+          {rest >= 0.0005 && <>All the other tokens share the remaining <strong>{pct(rest)}</strong>. </>}
+          Filters, penalties and bans can still change this before a token is drawn.
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
+function SamplingNext({ generating, hasText, onDraw, onPreview }: {
+  generating: boolean; hasText: boolean; onDraw: () => void; onPreview: () => void;
+}) {
+  return (
+    <>
+      <button type="button" className="btn primary" data-testid="sampling-draw" disabled={generating || !hasText} onClick={onDraw}>
+        {generating ? "Drawing…" : "Draw a token"}
+      </button>
+      <button type="button" className="btn ghost sm" data-testid="sampling-preview" disabled={generating || !hasText} onClick={onPreview}>
+        Preview next
+      </button>
+      {generating && <span className="faint" role="status">Writing one token…</span>}
+    </>
+  );
+}
+
+function SamplingPage() {
+  const state = useLab((s) => s.state);
+  const act = useLab((s) => s.act);
+  const lastStep = useLab((s) => s.lastStep);
+  const generating = useLab((s) => s.generating);
+  const hasText = !!state?.tokens?.length;
+  const [nonce, setNonce] = useState(0);
+  const [source, setSource] = useState<"last" | "peek">(useLab.getState().lastStep ? "last" : "peek");
+  useEffect(() => { if (lastStep) setSource("last"); }, [lastStep]);
+  const peek = useApi<any>(hasText ? "/peek" : null, undefined, [nonce]);
+  const reload = () => setNonce((n) => n + 1);
+  const onPreview = () => { setSource("peek"); reload(); };
+  const previewAndShow = () => { onPreview(); openSection("sampling-stages"); };
+  const onPick = (id: number) => { act("/pick", { id }).then(() => peek.setData(null)).catch(() => {}); };
+  const samplerTemp = Number(state?.sampler?.temperature ?? 0.7);
+  const [temp, setTemp] = useState(samplerTemp);
+  useEffect(() => { setTemp(samplerTemp); }, [samplerTemp]);
+  const greedy = state?.sampler?.mode === "greedy";
+  const commitTemp = (v: number) => { void act("/sampler", { temperature: v }).catch(() => {}); };
+  const draw = () => { void generate(1, false); };
+  return (
+    <Page
+      tab="sampling"
+      info="sample_mode"
+      sentence="The model gives every token a chance. These settings decide how one gets picked."
+      picture={<ChancesPicture rec={peek.data} loading={peek.loading} error={peek.error} retry={reload} temp={temp} setTemp={setTemp} onCommitTemp={commitTemp} greedy={greedy} hasText={hasText} />}
+      next={<SamplingNext generating={generating} hasText={hasText} onDraw={draw} onPreview={previewAndShow} />}
+    >
+      <Fold id="sampler" hint="temperature, filters, penalties, seed, mirostat">
+        <p className="faint">Like rolling a loaded die whose weights you can change. Lower randomness makes the text more predictable. It does not make it true or safe.</p>
+        <Controls />
+        <Explain title="How temperature works">
+          <p>Probability ∝ exp(score / T). Dividing by a small T stretches the gaps between the scores, so the leader takes everything. A large T shrinks them toward a uniform choice.</p>
+        </Explain>
+        <Explain title="Why filter at all?">
+          <p>Even a good model spreads a few percent of probability over thousands of junk tokens. Sampling from the full distribution will eventually pick one, and one bad token can derail everything after it. Top-k, top-p, min-p and typical sampling cut that tail in different ways. Penalties fight the loops small models fall into.</p>
+        </Explain>
+      </Fold>
+      <Fold id="sampling-stages" hint="every stage of the sampler, with the token that was picked">
+        <NextToken previewRec={peek.data} previewLoading={peek.loading} previewError={peek.error} source={source} setSource={setSource} onPreview={onPreview} onPick={onPick} />
+      </Fold>
+      <Fold id="sampling-bias" hint="ban or boost specific tokens">
+        <LogitBias />
+      </Fold>
+      <Fold id="futures" hint="sample several continuations, or keep the best branches">
+        <Explore />
+      </Fold>
+      <Fold id="speculative" hint="a small model guesses ahead, a bigger one checks">
+        <SpeculateWorkbench />
+      </Fold>
+      <Fold id="constrained" hint="force JSON or another format">
+        <StructuredWorkbench />
+      </Fold>
+      <Fold id="sampling-history" hint="the chance and surprise of each token it wrote">
+        <History />
+      </Fold>
+    </Page>
+  );
+}
+
 export function Sampling() {
   const info = useLab((s) => s.info);
   if (info?.arch?.state?.enabled) {
@@ -431,32 +560,5 @@ export function Sampling() {
       </>
     );
   }
-  return (
-    <>
-      <TabHead
-        title="Sampling"
-        info="sample_mode"
-        sub="The model gives every token a chance of coming next. The settings here decide which one is written: temperature reshapes the chances, filters drop unlikely tokens, and penalties hold back repeats."
-        analogy="Like rolling a loaded die whose weights you can change. Lower randomness makes the text more predictable. It does not make it true or safe."
-      />
-      <NextToken />
-      <Section id="sampler"><Controls /></Section>
-      <div className="grid2">
-        <TemperatureLab />
-        <div className="col" style={{ gap: 18, alignContent: "start" }}>
-          <LogitBias />
-          <Explain title="Why filter at all?">
-            <p>Even a good model spreads a few percent of probability over thousands of junk tokens. Sampling from the full distribution will eventually pick one, and one bad token can derail everything after it. Top-k, top-p, min-p and typical sampling cut that tail in different ways. Penalties fight the loops small models fall into.</p>
-          </Explain>
-        </div>
-      </div>
-      <History />
-      <div style={{ height: 14 }} />
-      <Section id="speculative"><SpeculateWorkbench /></Section>
-      <div style={{ height: 14 }} />
-      <Section id="constrained"><StructuredWorkbench /></Section>
-      <div style={{ height: 14 }} />
-      <Section id="futures"><Explore /></Section>
-    </>
-  );
+  return <SamplingPage />;
 }

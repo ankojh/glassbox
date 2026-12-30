@@ -148,6 +148,23 @@ class Trace:
         self.__dict__.update(kw)
 
 
+def temperature_curve(logits: torch.Tensor, step: float = 0.05, top: float = 3.0) -> dict[str, Any]:
+    """T * log(sum(exp(score / T))) on an even grid of temperatures from 0.
+
+    With it a page gets the exact chance of any token at any temperature, over the
+    whole vocabulary, as exp((score - free(T)) / T), without another run.
+    """
+    x = logits.detach().double().reshape(-1)
+    x = x[torch.isfinite(x)]
+    if not x.numel():
+        return {"step": step, "free": []}
+    free = [float(x.max())]
+    for i in range(1, int(round(top / step)) + 1):
+        t = i * step
+        free.append(float(t * torch.logsumexp(x / t, 0)))
+    return {"step": step, "free": free}
+
+
 class Session:
     run_end: dict | None = None  # how the last writing run ended, and after which token
 
@@ -1346,6 +1363,7 @@ class Session:
         step_metrics: bool = False,
         step_probe=None,
         value_edit=None,
+        commit: bool = True,
     ) -> PendingPass:
         """Prepare one staged forward pass over pending tokens without mutating the Session.
 
@@ -1354,6 +1372,8 @@ class Session:
         completes; abort/invalidations leave session state untouched.  Passing
         ``pending_indices`` restricts the pass to a subset (used by token-at-a-time
         serial prefill) and lets the caller keep aggregate hit/miss counters exact.
+        With ``commit=False`` the pass computes its result without committing it
+        (used by read-only previews such as ``peek``).
         """
         sink = self.event_sink if event_sink is _UNSET else event_sink
         with self.lock:
@@ -1442,6 +1462,7 @@ class Session:
                 metas=metas,
                 hits_delta=hits_delta_val,
                 misses_delta=misses_delta_val,
+                commit=commit,
             )
             pending_pass._hook = hook
             pending_pass._staged_capture = staged_capture
@@ -1463,8 +1484,11 @@ class Session:
         return out.logits[0], pending_pass.n_pending
 
     def peek(self):
+        """Preview the next token without changing the session, cache, counters or RNG."""
         with self.lock:
-            logits, n = self.process_pending()
+            pending_pass = self.start_pending(step_addresses=False, commit=False)
+            out = pending_pass.run()
+            logits, n = out.logits[0], pending_pass.n_pending
             hist = [t["id"] for t in self.ctx]
             state = self.sampler.gen.get_state()
             mu = self.sampler.mu
@@ -1472,6 +1496,7 @@ class Session:
             self.sampler.gen.set_state(state)
             self.sampler.mu = mu
             rec["processed"] = n
+            rec["temperature_curve"] = temperature_curve(logits)
             return rec
 
     def append_token(self, tid: int, src="manual"):

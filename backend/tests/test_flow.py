@@ -3,6 +3,7 @@
 These do NOT touch the already-running server on port 8800 - they load their own
 Model/Session/Analysis instances by importing backend/server.py directly.
 """
+import math
 import sys
 import time
 from pathlib import Path
@@ -537,3 +538,16 @@ def test_sampler_sorts_again_only_when_the_scores_changed():
     # Lists are copies: changing one stage leaves the others alone.
     cont.trace[0]["after"]["top"].clear()
     assert cont.stages[0]["top"]
+
+
+def test_peek_curve_gives_the_exact_chance_at_any_temperature(client):
+    set_prompt(client)
+    client.post("/api/sampler/reset")
+    client.post("/api/sampler", json={"temperature": 1.5})
+    rec = client.get("/api/peek").json()
+    curve, raw = rec["temperature_curve"], rec["stages"][0]["top"][:5]
+    assert len(curve["free"]) == 61 and curve["step"] == 0.05
+    tempered = {r["id"]: r["p"] for s in rec["stages"] if s["stage"] == "temperature" for r in s["top"]}
+    for r in raw:
+        assert math.exp(r["logit"] - curve["free"][20]) == pytest.approx(r["p"], abs=1e-5)
+        assert math.exp((r["logit"] - curve["free"][30]) / 1.5) == pytest.approx(tempered[r["id"]], abs=1e-4)

@@ -4,6 +4,8 @@ import { useUi } from "./store";
 
 /** Said where Sampling has none of its tools. */
 const NO_SAMPLING = "This page picks the next token of an ordinary text model.";
+/** Said where KV cache has none of its saved notes. */
+const NO_CACHE = "Only an ordinary text model that looks back at earlier tokens keeps saved keys and values.";
 
 /** Every page, in the order of the menus, which is the order in which the model works. `words` are for search only. */
 export const DESTINATIONS: { id: TabId; title: string; desc: string; words?: string }[] = [
@@ -111,10 +113,18 @@ export const SECTIONS = [
   { id: "residual-readout", tab: "residual", group: "Look closer", label: "Exact readout", words: "final norm unembedding rmsnorm layernorm readout workbench", names: ["norm workbench", "readout workbench"] },
 
   { id: "compare-models", tab: "overview", group: "Below the diagram", label: "Compare two models", words: "side by side same input tokenizers architectures" },
-  { id: "sampler", tab: "sampling", group: "Next token", label: "Sampler settings", words: "sampling filters penalties", names: ["temperature", "top-k", "top-p", "min-p", "typical-p", "nucleus sampling", "repetition penalty", "mirostat"], textOnly: NO_SAMPLING },
-  { id: "speculative", tab: "sampling", group: "Below the sampler", label: "Speculative decoding", words: "draft model target verify accept reject", textOnly: NO_SAMPLING },
-  { id: "constrained", tab: "sampling", group: "Below the sampler", label: "Constrained decoding", words: "structured output json schema grammar tool call function calling", textOnly: NO_SAMPLING },
-  { id: "futures", tab: "sampling", group: "Below the sampler", label: "Many futures and beam search", words: "samples continuations", names: ["beam search", "many futures"], textOnly: NO_SAMPLING },
+  { id: "sampler", tab: "sampling", group: "Next token", label: "More settings", words: "sampler settings sampling filters penalties top-k top-p min-p typical repetition seed mirostat order of stages", names: ["sampler settings", "temperature", "top-k", "top-p", "min-p", "typical-p", "nucleus sampling", "repetition penalty", "mirostat"], textOnly: NO_SAMPLING },
+  { id: "sampling-stages", tab: "sampling", group: "Next token", label: "How the next token is chosen", words: "every stage raw logits softmax temperature top-k top-p draw dice random u chosen token teacher forcing force token", names: ["every stage of the sampler"], textOnly: NO_SAMPLING },
+  { id: "sampling-bias", tab: "sampling", group: "Next token", label: "Ban or boost a token", words: "logit bias ban boost add a bias forbid token active edits", names: ["logit bias"], textOnly: NO_SAMPLING },
+  { id: "futures", tab: "sampling", group: "Below the sampler", label: "Many futures and beam search", words: "samples continuations branches", names: ["beam search", "many futures"], textOnly: NO_SAMPLING },
+  { id: "speculative", tab: "sampling", group: "Below the sampler", label: "Guess ahead with a small model", words: "speculative decoding draft model target verify accept reject", names: ["speculative decoding", "draft model"], textOnly: NO_SAMPLING },
+  { id: "constrained", tab: "sampling", group: "Below the sampler", label: "Force a format", words: "constrained decoding structured output json schema grammar tool call function calling", names: ["constrained decoding", "structured output", "json mode"], textOnly: NO_SAMPLING },
+  { id: "sampling-history", tab: "sampling", group: "Below the sampler", label: "What it wrote: chance and surprise", words: "generation history entropy surprisal probability chosen token chart", names: ["generation history"], textOnly: NO_SAMPLING },
+  { id: "cache-inside", tab: "cache", group: "Saved notes", label: "Look inside the cache", words: "3d layer slot map cell detail keys values vectors sizes heatmap inspect", names: ["cache 3d", "layer slot map", "cell detail", "the cache in 3d"], textOnly: NO_CACHE },
+  { id: "cache-edit", tab: "cache", group: "Saved notes", label: "Change or remove saved notes", words: "cache state slots policy keep stale truncate decode prefill process pending prefill rebuild clear evict mask unmask noise scale copy select rows", names: ["cache slots", "cache state", "cache policy", "evict", "clear cache", "rebuild cache"], textOnly: NO_CACHE },
+  { id: "cache-implant", tab: "cache", group: "Saved notes", label: "Implant a memory", words: "ghost slot add another text keys values without adding its tokens", names: ["implant memory"], textOnly: NO_CACHE },
+  { id: "cache-sizes", tab: "cache", group: "Look closer", label: "Sizes, timeline and byte counts", words: "bytes memory per slot per kv head gqa staged committed timeline attention storage links costs workbench audit events rebuilds", names: ["cache workbench", "kv cache audit", "byte counts", "sizes"], textOnly: NO_CACHE },
+  { id: "cache-why", tab: "cache", group: "Look closer", label: "Why it works", words: "why cache exists prefill decode causal model editing strange grouped query attention gqa", names: ["why the cache exists"], textOnly: NO_CACHE },
   { id: "context-length", tab: "surgery", group: "Below the switches", label: "Long context and sliding windows", words: "rotary rope variants chunked prefill eviction", names: ["sliding window", "long context"], textOnly: "Its windows act on an ordinary text model's attention." },
   { id: "cross-attention", tab: "builder", group: "Below the specification", label: "Encoders and cross-attention", words: "encoder-decoder source target seq2seq translation bidirectional", names: ["cross-attention", "encoder", "encoder-decoder"] },
   { id: "state-space", tab: "builder", group: "Below the specification", label: "State-space models (SSM)", words: "mamba recurrent hybrid selective", names: ["mamba"] },

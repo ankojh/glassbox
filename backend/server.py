@@ -1647,7 +1647,7 @@ def _is_open_already(headers: dict[str, str]) -> bool:
 # These requests only read, or write to the visitor's saved files. Every other one may leave something behind that
 # exists nowhere else: a changed weight, a prompt, a lesson, a running job. A new route counts as such until listed here.
 _KEEPS_NOTHING = {
-    "/api/tokenize", "/api/bpe", "/api/text/inspect", "/api/compose/preview", "/api/builder/preview",
+    "/api/tokenize", "/api/bpe", "/api/text/inspect", "/api/compose/preview", "/api/builder/preview", "/api/peek",
     "/api/induction", "/api/positions/table", "/api/neighbors", "/api/embeddings/values", "/api/embeddings/neighbors",
     *(f"/api/{part}/inspect" for part in (
         "embeddings", "norms", "qkv", "positions", "scores", "mix", "mlp", "readout", "sampling", "cache", "weights")),
@@ -7698,6 +7698,11 @@ def stop():
 @app.post("/api/peek")
 def peek():
     return v1_mutation(lambda: S.peek())
+
+
+@app.get("/api/peek")
+def peek_read():
+    return ctl.read_route(lambda _live: S.peek())
 
 
 @app.post("/api/pick")
