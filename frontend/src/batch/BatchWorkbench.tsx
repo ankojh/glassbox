@@ -180,7 +180,7 @@ function ExampleInspector({
       </div>
 
       <div className="scroll-x" style={{ maxHeight: showAll ? 520 : 300, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6 }}>
-        <table className="t" style={{ fontSize: 11 }}>
+        <table className="t" style={{ fontSize: 12 }}>
           <thead>
             <tr>
               <th>pos</th>

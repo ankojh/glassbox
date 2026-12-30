@@ -46,7 +46,7 @@ function SummaryPreview({ summary, testid, label }: { summary: any; testid?: str
                   : "var(--surface-2)";
             return (
               <span key={i} title={`flat index ${summary.value_indices?.[i] ?? i}`}
-                style={{ fontFamily: "monospace", fontSize: 10, padding: "2px 4px", borderRadius: 3,
+                style={{ fontFamily: "monospace", fontSize: 12, padding: "2px 4px", borderRadius: 3,
                          background: bg, border: "1px solid var(--border)", minWidth: 42, textAlign: "right" }}>
                 {v === null || v === undefined ? "—" : numText(v, 5)}
               </span>

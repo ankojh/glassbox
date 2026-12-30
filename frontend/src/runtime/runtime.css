@@ -133,13 +133,13 @@
 .rt-bar-label {
   position: relative;
   padding-left: 4px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 14px;
 }
 
 .rt-mono {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   word-break: break-word;
 }
 

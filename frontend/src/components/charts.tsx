@@ -82,7 +82,7 @@ export function LineChart({
           );
         })}
         {xLabels && n <= 40 && xLabels.map((l, i) => (
-          <text key={i} x={x(i)} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--text-3)">{l}</text>
+          <text key={i} x={x(i)} y={H - 6} textAnchor="middle" fontSize="12" fill="var(--text-3)">{l}</text>
         ))}
         {xLabels && n > 40 && [0, Math.floor(n / 2), n - 1].map((i) => (
           <text key={i} x={x(i)} y={H - 6} textAnchor={i === n - 1 ? "end" : "middle"} fontSize="12" fill="var(--text-3)">{xLabels[i]}</text>

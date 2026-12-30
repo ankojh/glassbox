@@ -165,18 +165,18 @@ function MlpDiagram({ m, act }: { m: ModelShape; act: string }) {
   const head = <defs><marker id="mh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--text-2)" /></marker></defs>;
   if (!m.gated) {
     return (
-      <svg viewBox="0 0 620 70" style={{ width: "100%", maxWidth: 640 }} role="img" aria-label={`Plain MLP diagram: ${d} numbers to ${ff} neurons and back, with no gate`}>
+      <div className="scroll-x"><svg viewBox="0 0 620 70" style={{ width: "100%", minWidth: 620, maxWidth: 640 }} role="img" aria-label={`Plain MLP diagram: ${d} numbers to ${ff} neurons and back, with no gate`}>
         {head}
         {box(0, 15, 90, "x", d)}
         {box(140, 15, 130, "up = W_in x", ff)}
         {box(320, 15, 110, act, "act")}
         {box(480, 15, 130, "W_out act", `→ ${d}`)}
         {ar("M90,35H138")}{ar("M270,35H318")}{ar("M430,35H478")}
-      </svg>
+      </svg></div>
     );
   }
   return (
-    <svg viewBox="0 0 620 170" style={{ width: "100%", maxWidth: 640 }} role="img" aria-label={`Gated MLP diagram: ${d} numbers to ${ff} neurons and back`}>
+    <div className="scroll-x"><svg viewBox="0 0 620 170" style={{ width: "100%", minWidth: 620, maxWidth: 640 }} role="img" aria-label={`Gated MLP diagram: ${d} numbers to ${ff} neurons and back`}>
       {head}
       {box(0, 65, 90, "x", d)}
       {box(140, 15, 120, "gate = W_g x", ff)}
@@ -185,7 +185,7 @@ function MlpDiagram({ m, act }: { m: ModelShape; act: string }) {
       {box(430, 65, 70, "×", "act")}
       {box(540, 65, 80, "W_d act", `→ ${d}`)}
       {ar("M90,80L138,38")}{ar("M90,90L138,132")}{ar("M260,35H298")}{ar("M390,35L428,78")}{ar("M260,135L428,92")}{ar("M500,85H538")}
-    </svg>
+    </svg></div>
   );
 }
 

@@ -157,7 +157,7 @@ function CloudScene({
   };
 
   const labelStyle = (strong?: boolean): React.CSSProperties => ({
-    fontFamily: "var(--mono)", fontSize: strong ? 12 : 10.5, whiteSpace: "pre", pointerEvents: "none",
+    fontFamily: "var(--mono)", fontSize: 12, whiteSpace: "pre", pointerEvents: "none",
     color: theme === "dark" ? "#eee" : "#111",
     background: theme === "dark" ? "rgba(20,20,20,.75)" : "rgba(255,255,255,.8)",
     padding: "0 3px", borderRadius: 3, fontWeight: strong ? 600 : 400, transform: "translate(6px,-50%)",

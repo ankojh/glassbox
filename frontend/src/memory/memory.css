@@ -7,7 +7,7 @@
 .mem-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .mem-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; align-items: start; }
 .mem-control-group { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.mem-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+.mem-group-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
 .mem-inline { gap: 5px; flex-wrap: wrap; align-items: center; }
 .mem-select { padding: 3px 5px; height: 26px; width: auto; max-width: 190px; }
 .mem-select-wide { max-width: 260px; }
@@ -30,5 +30,5 @@
 .mem-hud { display: flex; gap: 4px; flex-wrap: wrap; }
 .mem-legend .swatch { border-radius: 2px; }
 .mem-hole-swatch { background: transparent; border: 1.5px dashed var(--muted, #64748b); }
-.mem-overlay-hint { position: absolute; left: 8px; bottom: 34px; z-index: 5; pointer-events: none; font-family: var(--mono); font-size: 10.5px; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--surface, #fff) 82%, transparent); border: 1px solid var(--border); color: var(--text-2, inherit); }
+.mem-overlay-hint { position: absolute; left: 8px; bottom: 34px; z-index: 5; pointer-events: none; font-family: var(--mono); font-size: 12px; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--surface, #fff) 82%, transparent); border: 1px solid var(--border); color: var(--text-2, inherit); }
 .mem-explain { line-height: 1.5; border-top: 1px dashed var(--border); padding-top: 6px; }

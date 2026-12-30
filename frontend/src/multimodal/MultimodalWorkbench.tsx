@@ -162,8 +162,8 @@ function LossChart({ history }: { history: AnyRec[] }) {
   return (
     <svg className="mm-loss-chart" viewBox="0 0 300 90" role="img" aria-label="connector training loss curve" data-testid="mm-loss-chart">
       <polyline fill="none" stroke="#f07a1a" strokeWidth="1.8" points={pts} />
-      <text x="6" y="12" fontSize="9" fill="currentColor" opacity="0.7">max {numf(max, 3)}</text>
-      <text x="6" y="86" fontSize="9" fill="currentColor" opacity="0.7">min {numf(min, 3)} · {n} step(s)</text>
+      <text x="6" y="12" fontSize="12" fill="currentColor" opacity="0.7">max {numf(max, 3)}</text>
+      <text x="6" y="86" fontSize="12" fill="currentColor" opacity="0.7">min {numf(min, 3)} · {n} step(s)</text>
     </svg>
   );
 }

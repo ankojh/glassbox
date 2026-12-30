@@ -181,7 +181,7 @@ function TrajectoryScene({
   };
 
   const labelStyle: React.CSSProperties = {
-    fontFamily: "var(--mono)", fontSize: 11, whiteSpace: "pre", pointerEvents: "none",
+    fontFamily: "var(--mono)", fontSize: 12, whiteSpace: "pre", pointerEvents: "none",
     padding: "0 3px", borderRadius: 3,
     color: theme === "dark" ? "#eee" : "#111",
     background: theme === "dark" ? "rgba(20,20,20,.75)" : "rgba(255,255,255,.85)",

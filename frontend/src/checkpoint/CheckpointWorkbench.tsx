@@ -256,13 +256,13 @@ export function CheckpointWorkbench({
                       <b>{c.name}</b>{" "}
                       {c.is_latest && <span className="pill accent">latest</span>}{" "}
                       {c.is_best && <span className="pill ok">best</span>}
-                      <div className="mono faint" style={{ fontSize: 11 }}>{c.checkpoint_id}</div>
-                      <div className="faint" style={{ fontSize: 11 }}>dataset {c.corpus?.dataset_id} rev {c.corpus?.dataset_revision} · split {c.corpus?.split_ready ? "ready" : "unknown"}{c.corpus?.split_stale ? " (stale)" : ""} · transforming/filtering {Number(c.corpus?.transforms_count ?? 0)}/{Number(c.corpus?.filters_count ?? 0)} · fp {String(c.corpus?.dataset_fingerprint || "").slice(0, 18)}… · alias groups {(c.aliases?.storage_alias_groups || []).length}</div>
+                      <div className="mono faint" style={{ fontSize: 12 }}>{c.checkpoint_id}</div>
+                      <div className="faint" style={{ fontSize: 12 }}>dataset {c.corpus?.dataset_id} rev {c.corpus?.dataset_revision} · split {c.corpus?.split_ready ? "ready" : "unknown"}{c.corpus?.split_stale ? " (stale)" : ""} · transforming/filtering {Number(c.corpus?.transforms_count ?? 0)}/{Number(c.corpus?.filters_count ?? 0)} · fp {String(c.corpus?.dataset_fingerprint || "").slice(0, 18)}… · alias groups {(c.aliases?.storage_alias_groups || []).length}</div>
                     </td>
                     <td className="mono">{c.step ?? "—"} / opt {c.optimizer_step ?? "—"}</td>
                     <td align="right" className="mono">{numText(c.selection_loss)}{c.selection_metric ? ` (${c.selection_metric})` : ""}</td>
                     <td align="right" className="mono">{bytesText(c.size_bytes)}</td>
-                    <td className="mono" style={{ fontSize: 11 }}>{c.boundary}{c.partial_accumulation ? ` · partial ${c.accumulated_microbatches}/${c.accumulation_steps}` : ""}</td>
+                    <td className="mono" style={{ fontSize: 12 }}>{c.boundary}{c.partial_accumulation ? ` · partial ${c.accumulated_microbatches}/${c.accumulation_steps}` : ""}</td>
                     <td>{c.is_latest && c.is_best ? "latest + best" : c.is_latest ? "latest" : c.is_best ? "best" : "saved"}</td>
                     <td>
                       <div className="row" style={{ flexWrap: "wrap", gap: 4 }}>
@@ -278,7 +278,7 @@ export function CheckpointWorkbench({
                   </tr>
                 ) : (
                   <tr key={c.checkpoint_id} data-testid={`checkpoint-row-${c.checkpoint_id}`}>
-                    <td><b>{c.name || c.checkpoint_id}</b><div className="mono faint" style={{ fontSize: 11 }}>{c.checkpoint_id}</div></td>
+                    <td><b>{c.name || c.checkpoint_id}</b><div className="mono faint" style={{ fontSize: 12 }}>{c.checkpoint_id}</div></td>
                     <td colSpan={5}><span className="pill warn">corrupt / unreadable</span> <span className="small">{c.error?.reason || c.error?.code}: {c.error?.message}</span></td>
                     <td><button type="button" className="btn sm danger" disabled={!!busy} onClick={() => void del(c.checkpoint_id)}>Delete</button></td>
                   </tr>

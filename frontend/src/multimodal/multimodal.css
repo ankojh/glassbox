@@ -53,7 +53,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 4px 3px;
-  font-size: 10px;
+  font-size: 12px;
   cursor: pointer;
   background: transparent;
   color: inherit;
@@ -113,7 +113,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 4px 6px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .mm-token.masked {
@@ -123,7 +123,7 @@
 
 .mm-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: 12px;
   word-break: break-word;
 }
 
