@@ -29,6 +29,7 @@ from lab.session import Session
 class _TinyTok:
     eos_id = 0
     special: dict = {}
+    template: dict = {}
 
     def render_chat(self, messages, template=None):
         return " ".join(m["content"] for m in messages)

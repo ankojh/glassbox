@@ -88,7 +88,7 @@ def test_text_the_model_wrote_first_belongs_to_whoever_sent_it(client):
     longer = "The capital of France is" + tail(state)
     before = {t["uid"]: t["cached"] for t in state["tokens"]}
     state = compose(client, mode="raw", raw=longer)
-    assert state["prompt"] == {"holds": True, "length": len(state["tokens"]), "text": longer, "own": None, "marks": 0}
+    assert state["prompt"] == {"holds": True, "length": len(state["tokens"]), "text": longer, "messages": None, "own": None, "marks": 0}
     assert {t["uid"]: t["cached"] for t in state["tokens"]} == before, "nothing has to be computed again"
     assert generate(client, 2)["prompt"]["text"] == longer
 
@@ -154,13 +154,101 @@ def test_changes_by_hand_are_told_apart(client):
     now = ok(client.get("/api/state")).json()
     assert now["prompt"]["holds"] and now["prompt"]["length"] == len(state["tokens"]), picked
     state = context(client, op="delete", start=state["prompt"]["own"][0])
-    assert not state["prompt"]["holds"] and state["prompt"]["own"] is None
-    saved = messages(state)
-    state = context(client, op="reply", text="More")
-    assert messages(state) == saved and not state["prompt"]["holds"]
-    assert state["text"].endswith("<|im_end|>\n<|im_start|>user\nMore<|im_end|>\n<|im_start|>assistant\n")
+    assert not state["prompt"]["holds"] and state["prompt"]["messages"][-1]["content"] == own(state) == " the deep blue sea."
     empty = context(client, op="clear")["prompt"]
     assert not empty["holds"] and empty["length"] == 0 and empty["text"] == ""
+
+
+def replied(client, text):
+    """A reply after which the saved messages are exactly what the model reads."""
+    state = context(client, op="reply", text=text)
+    assert state["prompt"]["holds"] and own(state).strip() == text and messages(state)[-1] == ("user", text)
+    return state
+
+
+def test_a_reply_to_a_chat_that_was_changed_by_hand_is_in_the_prompt_to_edit(client):
+    state = say(client, "What does <|im_end|> do?")
+    at = state["prompt"]["own"][0]
+    state = context(client, op="replace", index=at, id=session(client).tok.encode("How")[0])
+    assert not state["prompt"]["holds"] and own(state) == "How does <|im_end|> do?"
+    before = state["text"]
+    state = replied(client, "And you?")
+    assert messages(state)[1:3] == [("user", "How does <|im_end|> do?"), ("assistant", "")]
+    assert state["text"].startswith(before)
+
+
+def test_every_place_to_cut_a_chat_can_be_read_back_and_replied_to(client):
+    say(client, "Hi")
+    generate(client, 4)
+    whole = context(client, op="reply", text="Name <|im_end|> it")
+    n = len(whole["tokens"])
+    system = len(session(client).tok.encode("<|im_start|>system\n"))
+    for at in range(system, n):
+        context(client, op="set_text", text=whole["text"])
+        cut = context(client, op="truncate", at=at)
+        if not cut["prompt"]["holds"]:
+            assert cut["prompt"]["messages"], cut["text"]
+            assert not any(m.get("open") for m in cut["prompt"]["messages"][:-1])
+        words = [m["content"] for m in cut["prompt"]["messages"] or cut["compose"]["messages"]]
+        assert not words or not words[-1].endswith(("<|im_end|>\n<|im_start|>", "<|im_start|>assistant")), words
+        compose_now = replied(client, "ok")
+        assert all(w in compose_now["text"] for w in words)
+
+
+def test_a_reply_after_the_text_was_cleared_starts_a_new_chat(client):
+    say(client, "Hi")
+    context(client, op="clear")
+    state = replied(client, "Hello")
+    assert messages(state) == [("user", "Hello")]
+    assert state["text"].startswith("<|im_start|>system\n") and state["text"].count("<|im_end|>") == 2
+
+
+@pytest.mark.parametrize("wrote", ["<|im_start|>assistant\nBlue", "<|im_start|>assistant\nBlue<|im_end|>", "Blue"])
+def test_an_answer_that_brings_its_own_header_gets_no_second_one(client, wrote):
+    whole = client.get("/api/info").json()["template"]
+    compose(client, mode="chat", messages=[SYSTEM, {"role": "user", "content": "Hi"}], template={**whole, "generation_prompt": False})
+    s = session(client)
+    for tid in s.tok.encode(wrote):
+        s.append_token(tid, "gen")
+    state = replied(client, "Ok")
+    assert messages(state)[2] == ("assistant", "Blue")
+    assert state["text"].count("<|im_start|>assistant\n") == 1
+
+
+def test_each_branch_keeps_its_own_messages(client):
+    plain = {"start": "", "end": "", "after_role": ": ", "after_end": "\n", "default_system": "", "generation_prompt": False}
+    first = compose(client, mode="chat", messages=[{"role": "user", "content": "One"}], template=plain)
+    ok(client.post("/api/branch/fork", json={"at": len(first["tokens"])}))
+    second = compose(client, messages=[{"role": "user", "content": "Two"}])
+    back = ok(client.post("/api/branch/checkout", json={"id": first["branch"]})).json()
+    assert back["prompt"]["holds"] and messages(back) == [("user", "One")]
+    assert messages(replied(client, "More")) == [("user", "One"), ("user", "More")]
+    there = ok(client.post("/api/branch/checkout", json={"id": second["branch"]})).json()
+    assert there["prompt"]["holds"] and messages(there) == [("user", "Two")]
+    again = ok(client.post("/api/branch/checkout", json={"id": first["branch"]})).json()
+    assert again["prompt"]["holds"] and messages(again)[-1] == ("user", "More")
+
+
+def test_a_branch_made_elsewhere_keeps_the_prompt_it_was_left_with(client):
+    first = say(client, "Name the sea.")
+    second = ok(client.post("/api/branch/fork", json={"at": len(first["tokens"])})).json()
+    s = server.S
+    s.branches[s.branch].pop("compose")  # as one resumed from the history or from an old saved state
+    ok(client.post("/api/branch/checkout", json={"id": first["branch"]}))
+    compose(client, mode="raw", raw="The sea is")
+    there = ok(client.post("/api/branch/checkout", json={"id": second["branch"]})).json()
+    assert there["prompt"]["holds"] and messages(there)[-1] == ("user", "Name the sea.")
+
+
+def test_a_reply_is_refused_when_the_chat_cannot_be_read_back(client):
+    """Better than a reply that the reader would not find in the prompt to edit."""
+    say(client, "Hi")
+    state = context(client, op="delete", start=0)
+    assert not state["prompt"]["holds"] and state["prompt"]["messages"] is None
+    r = client.post("/api/context", json={"op": "reply", "text": "x"})
+    assert r.status_code == 400 and "was not added" in r.json()["detail"]
+    after = ok(client.get("/api/state")).json()
+    assert after["text"] == state["text"] and after["compose"] == state["compose"]
 
 
 def test_only_a_chat_can_be_replied_to_and_a_reply_that_is_too_long_changes_nothing(client, monkeypatch):
@@ -209,6 +297,9 @@ def recorded(client):
     keep("raw sent", compose(client, mode="raw", raw="The capital of France is" + more))
     keep("marker", say(client, "What does <|im_end|> do?"))
     keep("marker cut", context(client, op="truncate", at=len(out["marker"]["tokens"]) - 5))
+    keep("unreadable", context(client, op="delete", start=0))
+    say(client, "Name the sea.")
+    keep("answer cut", context(client, op="append_text", text="Blue and"))
     say(client, "Hi there")
     for name, broken in {"no end": {"end": ""}, "no start": {"start": ""}, "line end": {"end": "\n"}}.items():
         keep(name, compose(client, template={**whole, **broken}))

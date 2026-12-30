@@ -13,6 +13,7 @@ import difflib
 import hashlib
 import itertools
 import math
+import re
 import threading
 import time
 
@@ -487,12 +488,46 @@ class Session:
     def apply_compose(self):
         self.set_ids(self.tok.encode(self.render_compose()))
 
+    def _header(self, t: dict) -> str:
+        return f"{t.get('start') or ''}assistant{t.get('after_role') or ''}"
+
+    def _read_back(self, text: str) -> list[dict] | None:
+        """The messages of a chat whose tokens were changed by hand, so that they render to exactly ``text``. A marker
+        inside a message stays part of its words. None when there are no such messages."""
+        c = self.compose
+        t = {**self.tok.template, **(c.get("template") or {})}
+        if not text or t.get("kind") == "mistral_instruct" or not t.get("after_role"):
+            return None
+        start, after_role, end, after_end = (str(t.get(k) or "") for k in ("start", "after_role", "end", "after_end"))
+        header = f"{re.escape(start)}(?P<role>system|user|assistant){re.escape(after_role)}"
+        messages = []
+        for part in re.split(f"{re.escape(end + after_end)}(?={header.replace('?P<role>', '?:')})", text):
+            head = re.match(header, part)
+            if head is None:
+                return None
+            messages.append({"role": head["role"], "content": part[head.end():]})
+        # What follows the last message when it is sent: its end, and the header of the answer. A part can be cut off.
+        last, tail = messages[-1], end + after_end + (self._header(t) if t.get("generation_prompt") else "")
+        least = len(end) or len(after_end)
+        cut = next((k for k in range(len(tail), least - 1, -1) if last["content"].endswith(tail[:k])), 0) if least else 0
+        if cut:
+            last["content"] = last["content"][:-cut]
+        else:
+            last["open"] = True
+            if t.get("generation_prompt") and last == {"role": "assistant", "content": "", "open": True}:
+                messages.pop()
+        if messages and messages[0] == {"role": "system", "content": t.get("default_system")} and [m.get("role") for m in c["messages"][:1]] != ["system"]:
+            messages.pop(0)
+        full = self.tok.render_chat(messages, c.get("template"))
+        return messages if full.startswith(text) and tail.endswith(full[len(text):]) else None
+
     def prompt_view(self) -> dict:
         """How the live context relates to the saved prompt (``compose``).
 
         ``holds``: the context is exactly the rendered prompt, plus what was generated after it.
-        ``length`` and ``text``: the part of the context before that. ``own``: the token range of the last user message
-        in it, and ``marks``: how many of its tokens are no part of any message. Both only for a chat that holds.
+        ``length`` and ``text``: the part of the context before that. ``messages``: for a chat that does not hold, the
+        ones the context has now, or None when it cannot be read as messages. ``own``: the token range of the last user
+        message, and ``marks``: how many tokens are no part of any message.
         """
         c, ids = self.compose, [t["id"] for t in self.ctx]
         n = len(ids)
@@ -503,64 +538,74 @@ class Session:
             rendered, segments, _ = self.tok.render_chat_segments(c["messages"], c.get("template")) if chat else (c["raw"], [], None)
             want = self.tok.encode(rendered)
         except (KeyError, TypeError, ValueError):  # a restored or hand-made prompt that cannot be rendered
-            return {"holds": False, "length": n, "text": self.tok.decode(ids[:n]), "own": None, "marks": 0}
+            return {"holds": False, "length": n, "text": self.tok.decode(ids[:n]), "messages": None, "own": None, "marks": 0}
         holds = n <= len(want) and ids[: len(want)] == want
         if holds:
             n = len(want)
         text = self.tok.decode(ids[:n])
         # An answer the model wrote can be cut differently from the same text when it is encoded.
-        out = {"holds": holds or text == rendered, "length": n, "text": text, "own": None, "marks": 0}
-        if not (chat and out["holds"]):
+        out = {"holds": holds or text == rendered, "length": n, "text": text, "messages": None, "own": None, "marks": 0}
+        if not chat:
             return out
+        messages = c["messages"]
+        if not out["holds"]:
+            messages = out["messages"] = self._read_back(text)
+            if messages is None:
+                return out
+            rendered, segments, _ = self.tok.render_chat_segments(messages, c.get("template"))
         ends, at = [], 0
         for tid in ids[:n]:
             at += len(self.tok.bytes_of(tid))
             ends.append(at)
         said = [s for s in segments if s["kind"] != "template" or s.get("template_injected")]
         own = [s for s in said if s["kind"] == "content" and s.get("role") == "user"]
-        if at != len(rendered.encode("utf-8")) or not own:
+        if at != len(rendered[: len(text)].encode("utf-8")) or not own:
             return out
 
+        place = [0, *itertools.accumulate(len(ch.encode("utf-8")) for ch in rendered)]
+
         def span(seg):
-            a, b = (len(rendered[: seg[k]].encode("utf-8")) for k in ("start", "end"))
+            a, b = place[seg["start"]], place[seg["end"]]
             return bisect.bisect_right(ends, a), min(n, bisect.bisect_left(ends, b) + 1)
 
-        out["own"] = list(span(own[-1]))
+        out["own"] = list(span(own[-1])) if [m["content"] for m in messages if m["role"] == "user"][-1] else [0, 0]
         out["marks"] = n - len({i for seg in said for i in range(*span(seg))})
         return out
 
     def reply(self, text: str):
-        """Add the user's next message. What was generated becomes the assistant's message before it, and the tokens so
-        far stay. If the context was changed by hand, the saved messages are left alone."""
+        """Add the user's next message to the messages the context has now, and save them. What was generated becomes the
+        assistant's message before it, and the tokens so far stay."""
         c = self.compose
         if c.get("mode") != "chat":
             raise ValueError("Only a chat can be replied to. This prompt is raw text.")
         t = {**self.tok.template, **(c.get("template") or {})}
         view, now = self.prompt_view(), self.tok.decode([x["id"] for x in self.ctx])
-        end, after_end = str(t.get("end") or ""), str(t.get("after_end") or "")
+        messages = c["messages"] if view["holds"] else view["messages"] if self.ctx else []
+        if messages is None:
+            raise ValueError("Your reply was not added: this chat was changed by hand and can’t be split into messages any more. "
+                             "Send your text again first, then reply.")
+        messages = [dict(m) for m in messages]
+        end, after_end, header = str(t.get("end") or ""), str(t.get("after_end") or ""), self._header(t)
         closers = [t["eos_text"]] if t.get("eos_text") else [end + after_end, end]
-        user = {"role": "user", "content": text}
-        messages = None
-        if view["holds"]:
-            messages = [dict(m) for m in c["messages"]]
-            answer = now[len(view["text"]):]
-            said = next((answer[: -len(e)] for e in closers if e and answer.endswith(e)), answer)
-            if messages and messages[-1].pop("open", False):
-                messages[-1]["content"] += said
-            elif answer or t.get("generation_prompt"):
-                messages.append({"role": "assistant", "content": said})
-            messages.append(user)
-            full = self.tok.render_chat(messages, c.get("template"))
-        else:
-            done = next((k for k, e in enumerate(closers) if e and now.endswith(e)), None)
-            close = closers[0] if done is None else after_end if done else ""
-            full = now + close + self.tok.render_chat([user], {**t, "default_system": "", "bos_text": ""})
-        if full.startswith(now):
+        answer, lead = now[len(view["text"]):], after_end + header
+        # Without a generation prompt, or with a part of it cut off, the model may write the header of its answer itself.
+        missing = lead[next((k for k in range(len(lead), -1, -1) if view["text"].endswith(end + lead[:k])), len(after_end)):]
+        headed = bool(t.get("generation_prompt")) and not missing
+        if missing and not (messages and messages[-1].get("open")) and answer.startswith(missing):
+            headed, answer = True, answer[len(missing):]
+        said = next((answer[: -len(e)] for e in closers if e and answer.endswith(e)), answer)
+        if messages and messages[-1].pop("open", False):
+            messages[-1]["content"] += said
+        elif answer or headed:
+            messages.append({"role": "assistant", "content": said})
+        messages.append({"role": "user", "content": text})
+        full = self.tok.render_chat(messages, c.get("template"))
+        if self.ctx and full.startswith(now):
             self.commit([dict(x) for x in self.ctx] + [self.new_tok(i, "prompt") for i in self.tok.encode(full[len(now):])])
         else:
             self.set_ids(self.tok.encode(full))
-        if messages is not None:
-            self.compose = {**c, "messages": messages}
+        self.compose = {**c, "messages": messages}
+        self._sync_branch()
 
     def context_op(self, op: dict):
         ctx = [dict(t) for t in self.ctx]
@@ -666,13 +711,14 @@ class Session:
     # --------------------------------------------------------------- branches
     def _new_branch(self, name, parent, fork_at):
         bid = next(self.branch_ids)
-        b = {"id": bid, "name": name, "parent": parent, "fork_at": fork_at, "tokens": [dict(t) for t in self.ctx], "created": time.time()}
+        b = {"id": bid, "name": name, "parent": parent, "fork_at": fork_at, "tokens": [dict(t) for t in self.ctx], "compose": dict(self.compose), "created": time.time()}
         self.branches[bid] = b
         return b
 
     def _sync_branch(self):
         if self.branch in self.branches:
             self.branches[self.branch]["tokens"] = [dict(t) for t in self.ctx]
+            self.branches[self.branch]["compose"] = dict(self.compose)
 
     def fork(self, at: int, name: str | None = None):
         parent = self.branch
@@ -689,11 +735,13 @@ class Session:
         return b
 
     def checkout(self, bid: int):
+        self._sync_branch()  # A branch made elsewhere may not have its own prompt yet.
         b = self.branches[bid]
         old_branch = self.branch
         self.branch = None
         self.commit([dict(t) for t in b["tokens"]])
         self.branch = bid
+        self.compose = dict(b.get("compose") or self.compose)
         if getattr(self, "_weights_branch_state", None):
             from .weights import switch_branch_weights
             self._last_branch_weight_switch = switch_branch_weights(

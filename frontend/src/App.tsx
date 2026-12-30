@@ -109,7 +109,7 @@ export default function App() {
   const narrow = useNarrow(), phone = usePhone();
   const isCollapsed = panelFolded(railCollapsed, tab, narrow);
   const tokenCount = state?.tokens.length ?? 0;
-  const prompt = useMemo(() => promptLine(state ? ownInput(state, info?.template).text : ""), [state, info]);
+  const prompt = useMemo(() => promptLine(state ? ownInput(state).text : ""), [state]);
 
   // Once opened, the panel is only hidden when folded, so a half-written prompt is not lost.
   const panelOpened = useRef(false);

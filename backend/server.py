@@ -7308,7 +7308,7 @@ def _unloaded_state_payload(rt: Runtime) -> dict[str, Any]:
             ],
             "raw": "Once upon a time, in a small village by the sea,",
         },
-        "prompt": {"holds": False, "length": 0, "text": "", "own": None, "marks": 0},
+        "prompt": {"holds": False, "length": 0, "text": "", "messages": None, "own": None, "marks": 0},
         "pos_offset": 0,
         "branches": [],
         "branch": None,

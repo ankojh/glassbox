@@ -74,10 +74,10 @@ function YourText({ draft: { c, setC, dirty, apply, discard }, onCollapse }: { d
       <textarea id="your-text" hidden={!open} className="input" rows={3} value={ownText(c)} onChange={(e) => setC(withOwnText(c, e.target.value))}
         aria-label={c.mode === "raw" ? "Raw prompt" : "Your text"} />
       {byHand && <p className="faint">{BY_HAND}</p>}
-      {dirty && (
+      {(dirty || byHand) && (
         <div className="row">
           <button type="button" className="btn" disabled={!!wait} onClick={() => void apply()}>Apply prompt</button>
-          <button type="button" className="btn ghost" onClick={discard}>discard</button>
+          {dirty && <button type="button" className="btn ghost" onClick={discard}>discard</button>}
           <span className="faint" role="status">{wait}</span>
         </div>
       )}
