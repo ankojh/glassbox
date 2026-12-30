@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useDetail } from "../glass/attnShared";
 import { quotedWord } from "../glass/partShared";
 import type { InsideData } from "../journey/data";
@@ -12,6 +12,7 @@ import {
   maskCellState,
   maskRowSummary,
   scoreScaleStats,
+  shareExamples,
   softmaxByScore,
   subsetShareSummary,
   type MaskCellKind,
@@ -85,30 +86,57 @@ function Bars({ W, title, values, format = fmt, highlight, highlightTone = "hot"
   </div>;
 }
 
+const size = (v: number) => v >= 1000 ? Math.round(v).toLocaleString() : fmt(v, 1);
+
+/** How many times the smallest size fits into the largest. Null when there is nothing to compare. */
+const spread = (v: number[]) => {
+  const low = Math.min(...v), ratio = Math.max(...v) / low;
+  if (v.length < 2 || !(low > 0)) return null;
+  const n = ratio < 10 ? fmt(ratio, 1) : Math.round(ratio).toLocaleString();
+  return `${n} ${n === "1" ? "time" : "times"}`;
+};
+
+function SizePair({ W, i, before, after, scale, mode, note }: Props & {
+  i: number; before: number; after: number; scale: number; mode: "both" | "before" | "after"; note: string;
+}) {
+  const bar = (when: "Before" | "After", v: number, dim: boolean) =>
+    <span className={`wl-pair-bar is-${when.toLowerCase()}${dim ? " is-dim" : ""}`}>
+      <span>{when}</span>
+      <span className="wl-pair-track"><i style={{ width: `${v > 0 ? Math.min(100, v / scale * 100) : 0}%`, minWidth: v > 0 ? 2 : 0 }} /></span>
+      <b>{size(v)}</b>
+    </span>;
+  return <li>
+    <span className="wl-pair-name"><bdi>{W.name(i)}</bdi><small>#{i + 1} · {note}</small></span>
+    {bar("Before", before, mode === "after")}
+    {bar("After", after, mode === "before")}
+  </li>;
+}
+
 function Level({ W }: Props) {
   const [mode, set] = useState<"both" | "before" | "after">("both");
   const d = moreFor(W);
   if (!d) return waiting;
-  const before = d.levels.before, after = d.levels.after;
-  const sizes = mode === "before" ? before : after;
-  const minI = sizes.reduce((a, v, i) => v < sizes[a] ? i : a, 0);
-  const maxI = sizes.reduce((a, v, i) => v > sizes[a] ? i : a, 0);
-  const maxBeforeI = before.reduce((a, v, i) => v > before[a] ? i : a, 0);
-  const maxHidden = !W.rows.some(r => r.i === maxBeforeI) && W.T > 1;
+  const { before, after } = d.levels;
+  const loudest = (from: number[]) => from.reduce<number | null>((a, i) => a === null || before[i] > before[a] ? i : a, null);
+  const all = before.map((_, i) => i);
+  // The asking token always has company: the reader's token, or the largest one drawn when both are the same.
+  const other = W.sel !== W.pos ? W.sel : loudest(W.rows.map(r => r.i).filter(i => i !== W.pos)) ?? loudest(all.filter(i => i !== W.pos));
+  const drawn = other === null ? [W.pos] : [W.pos, other];
+  const scale = peak(drawn.flatMap(i => [before[i], after[i]]));
   return <>
-    <QkvContext W={W} role={mode === "both" ? "Matched axes · before vs after" : mode === "before" ? "Before levelling" : "After levelling"} tone="pre" />
+    <section className="wl-pairs" aria-label="Size of each list before and after levelling">
+      <div className="wl-pairs-head"><b>Size of the token’s list</b><span>Same scale: 0 to {size(scale)}</span></div>
+      <ul>{drawn.map(i => <SizePair key={i} W={W} i={i} before={before[i]} after={after[i]} scale={scale} mode={mode}
+        note={i === W.pos ? "asking" : "compared"} />)}</ul>
+      {spread(before) && spread(after) && <p className="wl-caption">The largest list was <b>{spread(before)}</b> the size of the smallest. After levelling, it is <b>{spread(after)}</b>.</p>}
+      {other !== null && <WordPicker W={W} label="Compare with" selected={other} skip={W.pos} />}
+    </section>
     <Switch label="Level the notes" value={mode} onChange={set} options={[
       { value: "both", label: "Compare both" },
       { value: "before", label: "Before" },
       { value: "after", label: "After levelling" },
     ]} />
-    <Equation>
-      <Term value={fmt(sizes[minI], 1)} label={mode === "both" ? "Smallest after" : "Smallest list"} />
-      <Term value={fmt(sizes[maxI], 1)} label={mode === "both" ? "Largest after" : "Largest list"} />
-      <Term value={`${fmt(before[W.pos], 1)} → ${fmt(after[W.pos], 1)}`} label={`For ${W.me}`} tone="wl-ink" />
-    </Equation>
-    <Level3D W={W} before={before} after={after} mode={mode} />
-    {maxHidden && <p className="w-note">Largest token overall: {W.name(maxBeforeI)} (#{maxBeforeI + 1}) goes from <b>{fmt(before[maxBeforeI], 1)}</b> to <b>{fmt(after[maxBeforeI], 1)}</b>.</p>}
+    <Level3D W={W} before={before} after={after} mode={mode} other={other} />
   </>;
 }
 
@@ -553,74 +581,83 @@ function Mask({ W }: Props) {
   </>;
 }
 
+/** The gap between the two highest scores, and what softmax makes of it. */
+function ShareGap({ W }: Props) {
+  if (!W.ins) return null;
+  const [top, next] = shareExamples(W.ins.query.keys, [], 2).rows;
+  if (!next?.allowed || !next.lower) return null;
+  return <>Here {place(W, next.i)} scores {fmt(next.lower)} below {place(W, top.i)}. Softmax gives {place(W, top.i)} <b>{next.less! < 1000 ? fmt(next.less!, next.less! < 10 ? 2 : 0) : "over 1,000"} times</b> the share of {place(W, next.i)}{!W.ins.checks.attention && ", before the edit"}.</>;
+}
+const SHARE_TONES = ["is-top", "is-second", "is-third"];
+
+/** Every token's share laid end to end, so a share is always seen as a part of the whole. */
+function WholeBar({ title, parts, rest, restLabel }: { title: string; parts: { i: number; w: number }[]; rest: number; restLabel: string }) {
+  return <div className="wl-whole">
+    <div className="wl-whole-head"><span>{title}</span>{restLabel && <span><i aria-hidden="true" /> {restLabel}: {pct(rest)}</span>}</div>
+    <div className="wl-whole-bar" aria-hidden="true">
+      {parts.map(({ i, w }, n) => <i key={i} className={SHARE_TONES[n]} style={{ width: `${w * 100}%` }} />)}
+    </div>
+  </div>;
+}
+
 function Shares({ W }: Props) {
   if (!W.ins || !W.best) return waiting;
   const d = W.ins, keys = d.query.keys;
-  const picked = W.picks.filter(i => rowsHave(W, i));
   const edited = !d.checks.attention;
-  const soft = softmaxByScore(keys, false);
-  const usedSummary = subsetShareSummary(keys.map(k => k.w), W.rows.map(r => r.i));
   const editNotes = d.query.edits.filter(e => e.where === "scores" || e.where === "shares");
+  const pick = [...W.picks].filter(i => keys[i]?.allowed).sort((a, b) => keys[b].score - keys[a].score)[0];
+  const { rows, others, span, allBlocked, allowedCount } = shareExamples(keys, [W.best.i, W.sel, pick]);
+  const used = subsetShareSummary(keys.map(k => k.w), rows.map(r => r.i));
+  // Edited shares can be negative or miss 100%. They fill a bar only when they are parts of one whole.
+  const usedFits = used.sumsToOne && keys.every(k => k.w >= 0);
+  const restLabel = others.count ? `${others.count} other${others.count === 1 ? "" : "s"}${others.blocked ? `, ${others.blocked} blocked` : ""}` : "";
+  const role = (i: number) => W.picks.includes(i) ? " · your pick" : i === W.sel && i !== W.best!.i ? " · compared" : "";
+
+  const whole = `${keys.length === 1 ? "1 token" : `all ${keys.length} tokens`} = 100% of attention`;
 
   return <>
-    <div className="wl-ctx">
-      <span className="wl-chip">Axis: <b>proportion (0%–100%)</b></span>
-      {edited && <span className="wl-chip wl-chip-warn">Edited · {editNotes.length ? editNotes.map(e => e.type).join(", ") : "differs from softmax"}</span>}
-      {usedSummary.isPartial && <span className="wl-chip">Showing <b>{usedSummary.shownCount} of {usedSummary.totalCount}</b> · not re-normalized</span>}
-    </div>
-    <Equation>
-      <Term value={fmt(W.best.score)} label={`Score (${place(W, W.best.i)})`} /> →
-      {edited && <><Term value={soft.allBlocked ? "—" : pct(soft.shares[W.best.i])} label="Softmax by score" /> /</>}
-      <Term value={pct(W.best.w)} label={edited ? "Used after edit" : "Share"} tone={edited ? "wl-value" : "wl-key"} />
-    </Equation>
+    <section className={"wl-compare" + (edited ? " is-edited" : "")} aria-label="Scores and the attention shares they give">
+      {edited && <div className="wl-ctx"><span className="wl-chip wl-chip-warn">Edited · {editNotes.length ? editNotes.map(e => e.type).join(", ") : "differs from softmax"}</span></div>}
+      <div className="wl-compare-head" aria-hidden="true"><span>Token</span><span>Score <small>1 tick = 1 point</small></span>{!edited && <span>Attention share</span>}</div>
+      <ul>
+        {rows.map((r, n) => {
+          const share = (label: string, w: number, blocked: boolean) => <span className="wl-share-bar">
+            <span className={edited ? undefined : "w-sr"}>{label} </span>
+            <span className={blocked ? "wl-blocked-track" : "wl-pair-track"} aria-hidden="true">
+              {!blocked && <i className={SHARE_TONES[n]} style={{ width: `${Math.min(100, Math.max(0, w * 100))}%`, minWidth: w > 0 ? 2 : 0 }} />}
+            </span>
+            <b>{blocked ? "blocked" : pct(w)}</b>
+          </span>;
+          return <li key={r.i}>
+            <span className="wl-pair-name"><bdi>{W.name(r.i)}</bdi><small>#{r.i + 1}{role(r.i)}</small></span>
+            <span className="wl-score">
+              <span className={r.allowed ? "wl-score-track" : "wl-blocked-track"} aria-hidden="true" style={{ "--step": `${100 / span}%` } as CSSProperties}>
+                {r.allowed && <em className={SHARE_TONES[n]} style={{ right: `${r.lower! / span * 100}%` }} />}
+              </span>
+              <b><span className="w-sr">Score </span>{r.allowed ? fmt(r.score) : "blocked"}</b>
+            </span>
+            <span className="wl-share">
+              {edited ? <>{share("Share by score", r.byScore, !r.allowed)}{share("Share used", r.used, !r.allowed && r.used === 0)}</>
+                : share("Attention share", r.used, !r.allowed && r.used === 0)}
+            </span>
+          </li>;
+        })}
+      </ul>
+      {allBlocked ? <p className="w-note" role="status">Every token is blocked, so the scores give no shares.</p> : <>
+        <p className="wl-caption">{allowedCount > 1 ? edited ? "By score, a higher score takes a larger part of 100%." : "A higher score takes a larger part of 100%."
+          : "Only one token is available, so it gets all 100%."}</p>
+        <WholeBar title={(edited ? "By score, " : "") + whole} restLabel={restLabel} rest={others.byScore}
+          parts={rows.map(r => ({ i: r.i, w: r.byScore }))} />
+      </>}
+      {edited && (usedFits
+        ? <WholeBar title={"Used after the edit, " + whole} restLabel={restLabel} rest={others.used} parts={rows.map(r => ({ i: r.i, w: r.used }))} />
+        : used.sumsToOne ? <p className="w-note">The edit left a used share below 0%, so the used shares are not parts of one whole.</p>
+        : <p className="w-note">Used shares add up to <b>{pct(used.totalSum)}</b> after the edit, so they are not parts of one whole.</p>)}
+      {keys.length > 1 && <WordPicker W={W} />}
+    </section>
     <Shares3D W={W} />
-    <div className={"wl-bars wl-share-table" + (edited ? " is-edited" : "")}>
-      <div className="wl-row w-note">
-        <span>Token</span>
-        <span>Score</span>
-        {edited && <span>By score</span>}
-        <span>{edited ? "Used share" : "Share (0–100%)"}</span>
-      </div>
-      {W.rows.map(({ i, label }) => {
-        const k = keys[i];
-        const isBest = i === W.best!.i;
-        const isPick = picked.includes(i);
-        const dup = W.j.flow.tokens.some(t => t.i !== i && t.text === W.j.flow.tokens[i].text);
-        const blockedUsed = !k.allowed && k.w === 0;
-        const allowedZero = k.allowed && k.w === 0;
-        return <div key={i} className={"wl-row" + (isBest ? " wl-hot" : "")}>
-          <span className={isPick ? "wl-picked" : ""}><small>{i + 1}</small> <bdi>{label}{dup ? ` #${i + 1}` : ""}</bdi></span>
-          <span className={!k.allowed ? "wl-muted-val" : ""}>{k.allowed ? fmt(k.score) : "−∞ · blk"}</span>
-          {edited && <span className={!k.allowed ? "wl-muted-val" : ""}>{k.allowed ? pct(soft.shares[i]) : "blk"}</span>}
-          <span className="wl-track">
-            {blockedUsed ? (
-              <>
-                <span className="wl-blocked-track" title="Blocked — excluded from softmax" aria-label="Blocked" />
-                <b className="wl-muted-val">blocked</b>
-              </>
-            ) : (
-              <>
-                <span><i style={{ width: `${Math.min(100, Math.max(0, k.w) * 100)}%` }} /></span>
-                <b>{allowedZero ? "0%" : pct(k.w)}</b>
-              </>
-            )}
-          </span>
-        </div>;
-      })}
-    </div>
-    <p className="w-note wl-scale">
-      <span>
-        {usedSummary.isPartial
-          ? <>Visible {usedSummary.shownCount} tokens: <b>{pct(usedSummary.shownSum)}</b> · Omitted {usedSummary.omittedCount}: <b>{pct(usedSummary.omittedSum)}</b> · All {usedSummary.totalCount}: <b>{pct(usedSummary.totalSum)}</b></>
-          : <>All {usedSummary.totalCount} tokens sum to <b>{pct(usedSummary.totalSum)}</b></>}
-        {!usedSummary.sumsToOne && " (edited total differs from 100%)."}
-      </span>
-      {!!picked.length && <span>Your picks are underlined.</span>}
-    </p>
-    {edited && <p className="w-note">An edit changed this head’s shares. Both unedited softmax by score and the shares the head actually used are shown separately above.</p>}
   </>;
 }
-const rowsHave = (W: Walk, i: number) => W.rows.some(r => r.i === i);
 
 function Take({ W }: Props) {
   const scope = flowScopeKey(W, false);
@@ -882,13 +919,14 @@ function Add({ W }: Props) {
 export const views: Views = {
   level: {
     term: W => W.j.model.norm,
+    fold: "Why level the lists first?",
     head: () => ["First, level the volume.", "Big numbers can drown out small ones."],
     why: W => {
       const sizes = W.more?.levels.before;
       return <>A token with big notes could win a comparison just by being loud. {sizes && Math.min(...sizes) > 0 && Math.max(...sizes) / Math.min(...sizes) >= 2 &&
-        <>Here the largest list is {Math.round(Math.max(...sizes) / Math.min(...sizes)).toLocaleString()} times the size of the smallest.</>}</>;
+        <>Here the largest list is {spread(sizes)} the size of the smallest.</>}</>;
     },
-    what: W => W.ins && <>{W.j.model.norm} {W.j.model.norm === "LayerNorm" && "subtracts each list’s average, then "}brings each list to a common scale. Learned settings adjust each number. For {W.me}, the size goes from <b>{fmt(W.ins.norm1.before, 1)} to {fmt(W.ins.norm1.after, 1)}</b>.</>,
+    what: W => W.ins && <>{W.j.model.norm} {W.j.model.norm === "LayerNorm" && "subtracts each list’s average, then "}brings each list to a common scale. Learned settings adjust each number. For {W.me}, the size goes from <b>{fmt(W.ins.norm1.before, 1)} to {fmt(W.ins.norm1.after, 1)}</b>.{W.T > 1 && W.more && !W.more.empty && <> Across all {W.T} tokens, sizes run from {size(Math.min(...W.more.levels.before))} to {size(Math.max(...W.more.levels.before))} before, and from {size(Math.min(...W.more.levels.after))} to {size(Math.max(...W.more.levels.after))} after.</>}</>,
     next: W => W.has.several ? `How much should ${W.me} take from each token?` : `How can ${W.me} say what it needs?`,
     value: W => W.ins && fmt(W.ins.norm1.after, 1),
     picture: Level,
@@ -1076,9 +1114,10 @@ export const views: Views = {
   },
   shares: {
     term: () => "Softmax",
+    fold: "How does a score become a share?",
     head: W => ["From scores to shares.", W.best ? `${W.bestName} gets ${pct(W.best.w)}.` : ""],
     why: () => "Scores can be negative. They don’t add up to any fixed amount. We need shares that never go below zero and add up to 100%.",
-    what: W => <>Softmax gives a token about 2.7 times the weight of one scoring a point less. Divide each weight by the total to get its share. {!!W.picks.length && <>You picked {W.picks.slice(0, 4).map(i => W.name(i)).join(", ")}{W.picks.length > 4 && ` and ${W.picks.length - 4} more`}. Head {W.opened.head} looks most at <b>{W.bestName}</b>.</>}</>,
+    what: W => <>Softmax gives a token about 2.7 times the weight of one scoring a point less. Divide each weight by the total of all {W.T} to get its share, so every score affects every share. <ShareGap W={W} /> This is attention to tokens in the text, not the chance of the next token. {!!W.picks.length && <>You picked {W.picks.slice(0, 4).map(i => W.name(i)).join(", ")}{W.picks.length > 4 && ` and ${W.picks.length - 4} more`}. Head {W.opened.head} looks most at <b>{W.bestName}</b>.</>}</>,
     next: () => "What does it do with these shares?",
     value: W => W.best && pct(W.best.w),
     picture: Shares,

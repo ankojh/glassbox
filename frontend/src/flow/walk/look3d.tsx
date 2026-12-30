@@ -651,15 +651,16 @@ export function Shares3D({ W }: { W: Walk }) {
     if (k.w < 0) flags.push("negative share from edit");
     return {
       name: `${r.i + 1} · ${placeLabel(W, r.i)}`,
-      value: edited ? `used ${usedText} · by score ${softText}` : `${usedText} (score ${fmtSigned(k.score, 2)})`,
+      value: edited ? `used ${usedText} · by score ${softText}${k.allowed ? ` (score ${fmtSigned(k.score, 2)})` : ""}`
+        : k.allowed ? `${usedText} (score ${fmtSigned(k.score, 2)})` : usedText,
       on: r.i === W.best?.i || r.i === W.sel,
       detail: flags.length ? flags.join(" · ") : undefined,
     };
   });
 
   const legend: LegendItem[] = [
-    ...(edited ? [{ color: c.calm, label: "Softmax by score (%)" }] : []),
-    { color: c.blue, label: edited ? "Used after edit (%)" : "Attention share (%)" },
+    ...(edited ? [{ color: c.calm, label: "Share by score (%)" }] : []),
+    { color: c.blue, label: edited ? "Share used (%)" : "Attention share (%)" },
     ...(hasNegShare ? [{ color: c.minus, label: "Negative edited share (%)" }] : []),
     { color: c.spark, label: `Top token (${W.bestName})` },
     ...(rows.some((r) => !keys[r.i]?.allowed) ? [{ color: c.mute, label: "Blocked (× not a measured zero)", shape: "hollow" as const }] : []),
@@ -668,19 +669,18 @@ export function Shares3D({ W }: { W: Walk }) {
 
   const noteText =
     (hasNegShare
-      ? `Signed share axis: −${Math.round(barCap * 100)}% to +${Math.round(barCap * 100)}%.`
-      : `Proportion axis: 0% to ${Math.round(barCap * 100)}%.`) +
+      ? `Height runs from −${Math.round(barCap * 100)}% to +${Math.round(barCap * 100)}%.`
+      : `Height runs from 0% to ${Math.round(barCap * 100)}%.`) +
     (summary.isPartial
-      ? ` Showing ${summary.shownCount} of ${summary.totalCount} tokens (${shortPct(summary.shownSum)} visible, ${shortPct(summary.omittedSum)} omitted — not re-normalized).`
-      : ` All ${summary.totalCount} tokens sum to ${shortPct(summary.totalSum)}.`) +
-    (edited ? " An edit changed the recorded shares; both rows stay separate." : "");
+      ? ` Showing ${summary.shownCount} of ${summary.totalCount} tokens. The other ${summary.omittedCount} ${edited ? "used" : "get"} ${shortPct(summary.omittedSum)}.`
+      : "");
 
   return (
     <Scene
-      label={edited ? "Softmax by score versus edited shares (0% to 100%)" : "Attention shares (0% to 100%)"}
+      label={edited ? "Share by score beside share used (0% to 100%)" : "Attention shares (0% to 100%)"}
       from={[3.0, 3.8, edited ? 10.6 : 9.6]}
       look={[0, 0.55, 0]}
-      listHead={["Token", edited ? "Used share · Softmax by score" : "Share (score)"]}
+      listHead={["Token", edited ? "Share used · Share by score" : "Share (score)"]}
       list={list}
       legend={legend}
       note={noteText}

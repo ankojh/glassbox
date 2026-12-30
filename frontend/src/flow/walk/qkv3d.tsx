@@ -92,11 +92,14 @@ export function Level3D({
   before,
   after,
   mode,
+  other,
 }: {
   W: Walk;
   before: number[];
   after: number[];
   mode: "both" | "before" | "after";
+  /** The token compared with the asking one above the scene. */
+  other: number | null;
 }) {
   const c = useColors();
   const rows = W.rows;
@@ -129,9 +132,9 @@ export function Level3D({
   const zBefore = -1.05;
   const zAfter = 1.05;
 
-  const { solidBoxes, dimBoxes, plates } = useMemo(() => {
-    const solid: Box[] = [];
-    const dim: Box[] = [];
+  const { solidBoxes, solidTokens, dimBoxes, dimTokens, plates } = useMemo(() => {
+    const solid: Box[] = [], solidOf: number[] = [];
+    const dim: Box[] = [], dimOf: number[] = [];
     const base: Box[] = [
       { at: [0, -0.02, zBefore], size: [colSpan + 0.5, 0.04, 1.0], color: c.rowOff },
       { at: [0, -0.02, zAfter], size: [colSpan + 0.5, 0.04, 1.0], color: c.rowOff },
@@ -141,7 +144,7 @@ export function Level3D({
       const w = Math.min(0.56, stepX * 0.62);
       const rawB = before[r.i] ?? 0;
       const rawA = after[r.i] ?? 0;
-      if (isMe) {
+      if (isMe || r.i === other) {
         base.push({
           at: [xAt(k), -0.03, 0],
           size: [Math.max(0.45, stepX * 0.86), 0.02, zAfter - zBefore + 1.1],
@@ -154,10 +157,10 @@ export function Level3D({
           const bBox: Box = {
             at: [xAt(k), 0, zBefore],
             size: [w, bh, 0.48],
-            color: isMe ? c.spark : c.calm,
+            color: c.calm,
           };
-          if (mode === "after") dim.push(bBox);
-          else solid.push(bBox);
+          (mode === "after" ? dim : solid).push(bBox);
+          (mode === "after" ? dimOf : solidOf).push(r.i);
         }
       }
       if (hasNonZero && Number.isFinite(rawA) && rawA > 0) {
@@ -166,16 +169,16 @@ export function Level3D({
           const aBox: Box = {
             at: [xAt(k), 0, zAfter],
             size: [w, ah, 0.48],
-            color: isMe ? c.ink : c.blue,
+            color: c.blue,
           };
-          if (mode === "before") dim.push(aBox);
-          else solid.push(aBox);
+          (mode === "before" ? dim : solid).push(aBox);
+          (mode === "before" ? dimOf : solidOf).push(r.i);
         }
       }
     });
-    return { solidBoxes: solid, dimBoxes: dim, plates: base };
+    return { solidBoxes: solid, solidTokens: solidOf, dimBoxes: dim, dimTokens: dimOf, plates: base };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, before, after, mode, scale, hasNonZero, W.pos, c, colSpan, stepX]);
+  }, [rows, before, after, mode, scale, hasNonZero, W.pos, other, c, colSpan, stepX]);
 
   if (!cols) return null;
 
@@ -183,9 +186,9 @@ export function Level3D({
     const b = before[r.i] ?? 0;
     const a = after[r.i] ?? 0;
     return {
-      name: `#${r.i + 1} ${r.name}${r.i === W.pos ? " (asking)" : ""}`,
+      name: `#${r.i + 1} ${r.name}${r.i === W.pos ? " (asking)" : r.i === other ? " (compared)" : ""}`,
       value: `Before ${fmtSigned(b, 1)} → After ${fmtSigned(a, 1)}`,
-      on: r.i === W.pos,
+      on: r.i === W.pos || r.i === other,
       detail: mode === "before" ? "Showing before" : mode === "after" ? "Showing after levelling" : undefined,
     };
   });
@@ -193,11 +196,12 @@ export function Level3D({
   const legend: LegendItem[] = [
     { color: c.calm, label: "Before (back row)" },
     { color: c.blue, label: "After levelling (front row)" },
-    { color: c.spark, label: `Asking token ${W.me} (before)` },
-    { color: c.ink, label: `Asking token ${W.me} (after)` },
   ];
 
   const dupSet = (label: string) => rows.filter((o) => o.label === label).length > 1;
+  // The largest list can be far off this scale, so say when it is one of the tokens left out.
+  const top = before.reduce((a, v, i) => (v > before[a] ? i : a), 0);
+  const topHidden = !rows.some((r) => r.i === top);
   const maxShownText = hasNonZero ? fmtSigned(scale, 1) : "0";
 
   return (
@@ -208,7 +212,9 @@ export function Level3D({
       listHead={["Token", "Size before → after (matched scale)"]}
       list={list}
       legend={legend}
-      note={`${hasNonZero ? `Both rows share one vertical scale from 0 to ${maxShownText}.` : "All displayed values are 0 (shared floor baseline)."} ${rows.length < W.T ? `Showing ${rows.length} of ${W.T} tokens. ` : ""}Zero sits on the floor plane for every bar.`}
+      note={`${hasNonZero ? `Both rows use one scale, 0 to ${maxShownText}.` : "All values shown are 0."}${rows.length < W.T ? ` Showing ${rows.length} of ${W.T} tokens.${topHidden ? ` The largest, ${W.name(top)} (#${top + 1}), is not drawn.` : ""}` : ""}`}
+      onSelectRow={(n) => rows[n] && W.setSel(rows[n].i)}
+      hint="Click a bar to compare it, or drag to turn"
     >
       <Boxes items={plates} opacity={0.5} />
       {/* Matched ceiling reference lines at top scale */}
@@ -217,8 +223,8 @@ export function Level3D({
       {/* Zero floor baseline */}
       <Line points={[[-colSpan / 2 - 0.3, 0, zBefore + 0.5], [colSpan / 2 + 0.3, 0, zBefore + 0.5]]} color={c.zero} lineWidth={1.4} />
       <Line points={[[-colSpan / 2 - 0.3, 0, zAfter + 0.5], [colSpan / 2 + 0.3, 0, zAfter + 0.5]]} color={c.zero} lineWidth={1.4} />
-      {solidBoxes.length > 0 && <Boxes items={solidBoxes} />}
-      {dimBoxes.length > 0 && <Boxes items={dimBoxes} opacity={0.18} />}
+      {solidBoxes.length > 0 && <Boxes items={solidBoxes} onClickIndex={(n) => solidTokens[n] !== undefined && W.setSel(solidTokens[n])} />}
+      {dimBoxes.length > 0 && <Boxes items={dimBoxes} opacity={0.18} onClickIndex={(n) => dimTokens[n] !== undefined && W.setSel(dimTokens[n])} />}
       <Tag
         at={[-colSpan / 2 - 0.85, 0.1, zBefore]}
         anchor={[-colSpan / 2 - 0.25, 0.04, zBefore]}
@@ -265,7 +271,7 @@ export function Level3D({
         <Tag
           key={r.i}
           at={[xAt(k), -0.18, zAfter + 0.68]}
-          tone={r.i === W.pos ? "hot" : "dim"}
+          tone={r.i === W.pos ? "hot" : r.i === other ? "own" : "dim"}
         >
           {shortTag(r.label, r.i, dupSet(r.label))}
         </Tag>

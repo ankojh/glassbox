@@ -34,12 +34,12 @@ export function Sentence({ W, selected, marked, onPick, light, showMe = false }:
   </div>;
 }
 
-export function WordPicker({ W, selected = W.sel, onPick = W.setSel, label = "Choose a token" }: {
-  W: Walk; selected?: number; onPick?: (i: number) => void; label?: string;
+export function WordPicker({ W, selected = W.sel, onPick = W.setSel, label = "Choose a token", skip }: {
+  W: Walk; selected?: number; onPick?: (i: number) => void; label?: string; skip?: number;
 }) {
   return <label className="w-word-picker">{label}
     <select value={selected} onChange={(e) => onPick(+e.target.value)}>
-      {W.j.flow.tokens.map((t) => <option key={t.i} value={t.i}>{t.i + 1} · {W.name(t.i)}</option>)}
+      {W.j.flow.tokens.filter((t) => t.i !== skip).map((t) => <option key={t.i} value={t.i}>{t.i + 1} · {W.name(t.i)}</option>)}
     </select>
   </label>;
 }

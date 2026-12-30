@@ -1,10 +1,13 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { createElement as h } from "react";
+import { renderToString } from "react-dom/server";
 import { load, close } from "./load.mjs";
 
 const M = await load("/src/flow/walk/math.ts");
 const A = await load("/src/flow/walk/attentionMath.ts");
 const P = await load("/src/flow/walk/plan.ts");
+const L = await load("/src/flow/walk/look.tsx");
 const Q = await load("/src/flow/walk/qkv3d.tsx");
 const C = await load("/src/flow/walk/cache3d.tsx");
 const R = await load("/src/flow/walk/residual3d.tsx");
@@ -623,4 +626,251 @@ test("boxPlacement never lets a non-finite number reach the matrix", () => {
   // a huge but finite height whose float32 would overflow is not drawn as Infinity
   const huge = M.boxPlacement([0, 0, 0], [1, 1e300, 1]);
   assert.ok(huge.scale.every(Number.isFinite));
+});
+
+/* ---------------------------------------------------------------- ticket 02: shareExamples, shares and level views */
+const plain = (html) => html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const skey = (score, w = 0, allowed = true) => ({ dot: score, score, w, allowed });
+
+test("shareExamples picks highest first, keeps wanted low scores, ignores bad entries and never re-normalises", () => {
+  const keys = [skey(2), skey(5), skey(0), skey(-1), skey(3)];
+  const r = A.shareExamples(keys, [3, 3, null, undefined, -1, 99]);
+  assert.deepEqual(r.rows.map((x) => x.i), [1, 4, 3]);
+  assert.equal(r.rows.length, 3);
+  assert.equal(r.others.count, 2);
+  const sum = r.rows.reduce((s, x) => s + x.byScore, 0) + r.others.byScore;
+  assert.ok(Math.abs(sum - 1) < 1e-12);
+  assert.deepEqual(A.shareExamples(keys, [3], 2).rows.map((x) => x.i), [1, 3]);
+});
+
+test("shareExamples matches softmax ratios and score gaps including negatives, with span at least 4", () => {
+  const small = A.shareExamples([skey(-1), skey(-1.5)], []);
+  assert.equal(small.span, 4);
+  const [hi, lo] = small.rows;
+  assert.ok(Math.abs(lo.lower - 0.5) < 1e-12);
+  assert.ok(Math.abs(lo.less - hi.byScore / lo.byScore) < 1e-12);
+
+  const wide = A.shareExamples([skey(2), skey(-4)], []);
+  assert.ok(Math.abs(wide.span - 6) < 1e-12);
+  assert.ok(Math.abs(wide.rows[1].lower - 6) < 1e-12);
+  assert.ok(Math.abs(wide.rows[1].less - wide.rows[0].byScore / wide.rows[1].byScore) < 1e-9);
+});
+
+test("shareExamples handles blocked, allowed-zero, all-blocked and single-token lists", () => {
+  const mixed = A.shareExamples([skey(3, 0.9), skey(1, 0, true), skey(9, 0, false), skey(5, 0, false)], [2]);
+  assert.deepEqual(mixed.rows.map((x) => x.i), [0, 1, 2]);
+  const zero = mixed.rows[1], blocked = mixed.rows[2];
+  assert.equal(zero.allowed, true);
+  assert.ok(zero.byScore > 0 && Number.isFinite(zero.lower) && Number.isFinite(zero.less));
+  assert.equal(blocked.allowed, false);
+  assert.deepEqual([blocked.lower, blocked.less, blocked.byScore], [null, null, 0]);
+  assert.equal(mixed.others.blocked, 1);
+  assert.equal(mixed.others.byScore, 0);
+
+  const none = A.shareExamples([skey(1, 0, false), skey(2, 0, false)], [0]);
+  assert.equal(none.allBlocked, true);
+  assert.equal(none.allowedCount, 0);
+
+  const single = A.shareExamples([skey(2, 1)], []);
+  assert.equal(single.rows.length, 1);
+  assert.deepEqual([single.rows[0].byScore, single.rows[0].lower, single.rows[0].less], [1, 0, 1]);
+  assert.equal(single.others.count, 0);
+});
+
+test("shareExamples keeps used and byScore separate and sums negative or unnormalised edited rest", () => {
+  const keys = [skey(2, 1.2), skey(1, 0.3), skey(0, -0.2), skey(-1, 0.5)];
+  const r = A.shareExamples(keys, [], 1);
+  const soft = A.softmaxByScore(keys);
+  assert.equal(r.rows[0].used, 1.2);
+  assert.ok(Math.abs(r.rows[0].byScore - soft.shares[0]) < 1e-12);
+  assert.notEqual(r.rows[0].used, r.rows[0].byScore);
+  assert.ok(Math.abs(r.others.used - 0.6) < 1e-12);
+  assert.ok(Math.abs(r.others.byScore - (soft.shares[1] + soft.shares[2] + soft.shares[3])) < 1e-12);
+});
+
+const walkFor = (words, over = {}) => {
+  const tokens = words.map((text, i) => ({ i, id: i, text }));
+  return {
+    T: words.length,
+    pos: words.length - 1,
+    sel: words.length > 1 ? 1 : 0,
+    picks: [],
+    opened: { slot: 0, head: 0, i: words.length - 1 },
+    rows: words.map((label, i) => ({ i, label, name: `“${label}”`, asks: i === words.length - 1 })),
+    name: (i) => `“${words[i]}”`,
+    setSel() {},
+    j: { flow: { tokens }, model: { norm: "RMSNorm" } },
+    ...over,
+  };
+};
+
+test("shares fold, picture and what cover score-to-share wording, blocked vs 0%, edited and single-token cases", () => {
+  assert.equal(L.views.shares.fold, "How does a score become a share?");
+  const words = ["top", "zero", "later", "rest"];
+  const keys = [
+    { ...skey(3, 0.6), i: 0 },
+    { ...skey(1, 0, true), i: 1 },
+    { ...skey(9, 0, false), i: 2 },
+    { ...skey(0.5, 0.4), i: 3 },
+  ];
+  const base = (extra = {}) => walkFor(words, {
+    sel: 2,
+    picks: [1],
+    best: keys[0],
+    bestName: "“top”",
+    ins: {
+      slot: 0,
+      head: 0,
+      checks: { attention: true },
+      query: { keys, edits: [] },
+    },
+    ...extra,
+  });
+
+  const html = renderToString(h(L.views.shares.picture, { W: base() }));
+  const visible = plain(html);
+  assert.match(visible, /1 tick = 1 point/);
+  assert.doesNotMatch(visible, /\blower\b|× less|same share/i);
+  assert.doesNotMatch(visible, /not the chance of the next token/i);
+  assert.match(visible, /A higher score takes a larger part of 100%\./);
+  assert.match(visible, /all 4 tokens = 100% of attention/);
+  assert.match(visible, /1 other: /);
+  assert.match(visible, /Attention share blocked/);
+  assert.match(visible, /Attention share 0%/);
+  assert.match(visible, /Score 3\b/);
+  assert.match(visible, /Score 1\b/);
+  assert.match(visible, /Score blocked/);
+  assert.match(visible, /60%/);
+  const table = html.match(/<div class="w-scene-list"[\s\S]*?<\/table>/)?.[0] ?? "";
+  for (const s of ["score 3", "score 1", "score 0.5"]) assert.ok(table.includes(s), s);
+
+  const expectedRatio = Math.exp(3 - 1).toFixed(2);
+  const what = plain(renderToString(h("div", null, L.views.shares.what(base()))));
+  assert.match(what, /every score affects every share/);
+  assert.match(what, /This is attention to tokens in the text, not the chance of the next token\./);
+  assert.ok(what.includes(`Here “zero” scores 2 below “top”. Softmax gives “top” ${expectedRatio} times the share of “zero”.`));
+  assert.ok(!what.includes("before the edit"));
+
+  const editedKeys = [
+    { ...skey(3, 1.2), i: 0 },
+    { ...skey(1, -0.1, true), i: 1 },
+    { ...skey(9, 0, false), i: 2 },
+    { ...skey(0.5, 0.2), i: 3 },
+  ];
+  const editedW = base({
+    best: editedKeys[0],
+    ins: {
+      slot: 0,
+      head: 0,
+      checks: { attention: false },
+      query: { keys: editedKeys, edits: [{ where: "shares", type: "scale" }] },
+    },
+  });
+  const editedHtml = renderToString(h(L.views.shares.picture, { W: editedW }));
+  const editedText = plain(editedHtml);
+  assert.match(editedText, /Edited · scale/);
+  assert.match(editedText, /By score, a higher score takes a larger part of 100%\./);
+  const editedSection = plain(editedHtml.match(/<section class="wl-compare[^>]*>[\s\S]*?<\/section>/)?.[0] ?? "");
+  assert.match(editedSection, /Share by score/);
+  assert.match(editedSection, /Share used/);
+  assert.doesNotMatch(editedSection, /Used share\b/);
+  assert.match(editedText, /By score, all 4 tokens = 100% of attention/);
+  assert.doesNotMatch(editedText, /Used after the edit,/);
+  assert.equal((editedHtml.match(/class="wl-whole"/g) ?? []).length, 1);
+  assert.match(editedText, /Used shares add up to 130% after the edit, so they are not parts of one whole\./);
+  const editedWhat = plain(renderToString(h("div", null, L.views.shares.what(editedW))));
+  assert.ok(editedWhat.includes(`Softmax gives “top” ${expectedRatio} times the share of “zero”, before the edit.`));
+
+  const editedSumKeys = [
+    { ...skey(3, 0.5), i: 0 },
+    { ...skey(1, 0.2, true), i: 1 },
+    { ...skey(9, 0, false), i: 2 },
+    { ...skey(0.5, 0.3), i: 3 },
+  ];
+  const editedSumHtml = renderToString(h(L.views.shares.picture, {
+    W: base({
+      best: editedSumKeys[0],
+      ins: { slot: 0, head: 0, checks: { attention: false }, query: { keys: editedSumKeys, edits: [] } },
+    }),
+  }));
+  assert.match(plain(editedSumHtml), /Used after the edit, all 4 tokens = 100% of attention/);
+  assert.equal((editedSumHtml.match(/class="wl-whole"/g) ?? []).length, 2);
+
+  // A negative share can still leave a 100% total, so the total alone must not be given as the reason.
+  const negativeKeys = [1.1, -0.1, 0, 0].map((w, i) => ({ ...editedSumKeys[i], w }));
+  const negativeHtml = renderToString(h(L.views.shares.picture, {
+    W: base({
+      best: negativeKeys[0],
+      ins: { slot: 0, head: 0, checks: { attention: false }, query: { keys: negativeKeys, edits: [] } },
+    }),
+  }));
+  assert.match(plain(negativeHtml), /The edit left a used share below 0%, so the used shares are not parts of one whole\./);
+  assert.doesNotMatch(plain(negativeHtml), /add up to 100% after the edit/);
+  assert.equal((negativeHtml.match(/class="wl-whole"/g) ?? []).length, 1);
+
+  const blockedKeys = [{ ...skey(1, 0, false), i: 0 }, { ...skey(2, 0, false), i: 1 }];
+  const blockedHtml = renderToString(h(L.views.shares.picture, {
+    W: walkFor(["a", "b"], {
+      best: blockedKeys[0],
+      bestName: "“a”",
+      ins: { slot: 0, head: 0, checks: { attention: true }, query: { keys: blockedKeys, edits: [] } },
+    }),
+  }));
+  assert.match(plain(blockedHtml), /Every token is blocked, so the scores give no shares\./);
+  assert.equal((blockedHtml.match(/class="wl-whole"/g) ?? []).length, 0);
+
+  const oneKey = [{ ...skey(2, 1), i: 0 }];
+  const oneW = walkFor(["only"], {
+    best: oneKey[0],
+    bestName: "“only”",
+    ins: { slot: 0, head: 0, checks: { attention: true }, query: { keys: oneKey, edits: [] } },
+  });
+  const oneHtml = renderToString(h(L.views.shares.picture, { W: oneW }));
+  assert.match(plain(oneHtml), /Only one token is available, so it gets all 100%\./);
+  assert.ok(!oneHtml.includes("<select"));
+  const oneWhat = plain(renderToString(h("div", null, L.views.shares.what(oneW))));
+  assert.doesNotMatch(oneWhat, /Here .* scores .* below/);
+});
+
+test("level fold, picture and what show ratios on one scale, update with sel, note omitted largest in 3D and hide picker for one token", () => {
+  assert.equal(L.views.level.fold, "Why level the lists first?");
+  const words = ["huge", "mid", "ask"];
+  const levels = { before: [100, 40, 20], after: [12, 10, 10] };
+  const make = (sel, rows) => walkFor(words, {
+    sel,
+    me: "“ask”",
+    ins: { norm1: { before: 20, after: 10 } },
+    more: { slot: 0, head: 0, pos: 2, levels },
+    ...(rows ? { rows } : {}),
+  });
+  const partialRows = [1, 2].map((i) => ({ i, label: words[i], name: `“${words[i]}”`, asks: i === 2 }));
+  const html = renderToString(h(L.views.level.picture, { W: make(1, partialRows) }));
+  const visible = plain(html);
+  assert.match(visible, /Same scale: 0 to 40/);
+  assert.match(visible, /The largest list was 5 times the size of the smallest\. After levelling, it is 1\.2 times\s*\./);
+  assert.doesNotMatch(visible, /Largest, not drawn here/);
+  assert.match(visible, /The largest, “huge” \(#1\), is not drawn\./);
+  assert.match(visible, /Before 20/);
+  assert.match(visible, /After 10/);
+  assert.match(visible, /Before 40/);
+  const widths = [...html.matchAll(/class="wl-pair-track"><i style="width:([^;"]+)/g)].map((m) => m[1]);
+  assert.deepEqual(widths, ["50%", "25%", "100%", "25%"]);
+
+  const what = plain(renderToString(h("div", null, L.views.level.what(make(1)))));
+  assert.match(what, /Across all 3 tokens, sizes run from 20 to 100 before, and from 10 to 12 after\./);
+
+  const switched = plain(renderToString(h(L.views.level.picture, { W: make(0) })));
+  assert.match(switched, /Same scale: 0 to 100/);
+  assert.match(switched, /“huge” #1 · compared/);
+  assert.doesNotMatch(switched, /is not drawn/);
+
+  const single = renderToString(h(L.views.level.picture, {
+    W: walkFor(["only"], { more: { slot: 0, head: 0, pos: 0, levels: { before: [20], after: [10] } } }),
+  }));
+  assert.ok(!single.includes("Compare with") && !single.includes("<select"));
+  assert.doesNotMatch(plain(single), /The largest list was/);
+
+  const equalW = make(1);
+  equalW.more = { ...equalW.more, levels: { before: [100, 40, 20], after: [10, 10, 10] } };
+  assert.match(plain(renderToString(h(L.views.level.picture, { W: equalW }))), /After levelling, it is 1 time\s*\./);
 });

@@ -131,9 +131,6 @@
 .wl-sep-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; font-size: 13px; color: var(--fi-mute); }
 .wl-sep-head b { color: var(--fi-ink); font-weight: 600; }
 
-/* Shares comparison table (extra By-score column when edited) */
-.wl-bars.wl-share-table.is-edited .wl-row { grid-template-columns: 28% 16% 14% minmax(0, 1fr); }
-
 /* Mask legend & distinct cell states */
 .wl-grid-scroll { overflow-x: auto; max-width: 100%; padding-bottom: 2px; }
 .wl-mask-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; list-style: none; padding: 0; margin: 0; font-size: 13px; color: var(--fi-mute); }
@@ -174,9 +171,73 @@
 
 @container sheet (max-width: 400px) {
   .wl-sep-shares { padding: 10px; }
-  .wl-bars.wl-share-table.is-edited .wl-row { grid-template-columns: 28% 15% 13% minmax(0, 1fr); gap: 4px; font-size: 13px; }
   .wl-mask-grid { min-width: 310px; }
   .wl-heads { min-width: 310px; }
   .wl-heads > * > :last-child { flex-basis: 31%; font-size: 12px; }
   .wl-head-pick button { min-width: 32px; min-height: 32px; }
+}
+
+/* Two steps lead with a flat comparison: sizes before and after levelling, and scores beside the shares they give. */
+.wl-pairs, .wl-compare { display: grid; gap: 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+.wl-pairs-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; font-size: 14px; color: var(--fi-mute); }
+.wl-pairs-head b { color: var(--fi-ink); font-weight: 600; }
+.wl-pairs ul, .wl-compare ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.wl-pairs li { display: grid; grid-template-columns: minmax(0, 27%) minmax(0, 1fr); gap: 5px 12px; align-items: center; }
+.wl-pair-name { min-width: 0; display: grid; font-weight: 600; line-height: 1.25; }
+.wl-pair-name small, .wl-compare li small { font-size: 13px; font-weight: 400; color: var(--fi-mute); line-height: 1.3; }
+.wl-pair-name bdi { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wl-pairs .wl-pair-name { grid-row: span 2; }
+.wl-pair-bar { grid-column: 2; display: grid; grid-template-columns: 3.2em minmax(0, 1fr) 4.6em; align-items: center; gap: 8px; font-size: 14px; }
+.wl-pair-bar > span:first-child { white-space: nowrap; }
+.wl-pair-bar b { text-align: right; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.wl-pair-bar.is-dim { opacity: .35; }
+.wl-pair-track, .wl-score-track { display: block; position: relative; height: 14px; border-radius: 7px; background: var(--fi-fill); }
+.wl-pair-track { overflow: hidden; }
+.wl-pair-track i, .wl-whole-bar i { display: block; height: 100%; }
+.is-before .wl-pair-track i { background: var(--fi-line); }
+.is-after .wl-pair-track i { background: var(--fi-blue); }
+.is-after b { color: var(--fi-link); }
+
+.wl-compare { --cols: minmax(0, 28fr) minmax(0, 34fr) minmax(0, 38fr); }
+.wl-compare-head, .wl-compare li { display: grid; grid-template-columns: var(--cols); column-gap: 18px; }
+.wl-compare-head { font-size: 14px; line-height: 1.3; color: var(--fi-mute); }
+.wl-compare-head small { display: block; font-size: 13px; }
+.wl-score, .wl-share-bar { display: grid; grid-template-columns: minmax(0, 1fr) 3em; align-items: center; gap: 10px; min-height: 22px; font-size: 16px; }
+.wl-score b, .wl-share-bar b { text-align: right; font-weight: 600; white-space: nowrap; }
+.wl-score b { font-weight: 500; }
+.wl-share { display: grid; gap: 2px; min-width: 0; }
+/* One tick is one point. The top score sits at the right end of every row. */
+.wl-score-track { border-radius: 0; margin-inline: 6px; background: linear-gradient(var(--fi-line), var(--fi-line)) center / 100% 1px no-repeat, repeating-linear-gradient(to left, var(--fi-line) 0 1px, transparent 1px var(--step)); }
+.wl-score-track em { position: absolute; top: 1px; width: 12px; height: 12px; margin-right: -6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--fi-page); }
+.wl-compare .wl-blocked-track + b { font-size: 13px; }
+/* After an edit each token has two shares, so both get a full line with their name. */
+.wl-compare.is-edited { --cols: minmax(0, 1fr) minmax(0, 1fr); }
+.is-edited .wl-share { grid-column: 1 / -1; }
+.is-edited .wl-share-bar { grid-template-columns: 7.4em minmax(0, 1fr) 3.2em; font-size: 14px; }
+.is-edited .wl-share-bar b { font-size: 16px; }
+.wl-compare .is-top { background: var(--fi-spark); }
+.wl-compare .is-second { background: var(--fi-blue); }
+.wl-compare .is-third { background: var(--fi-mute); }
+:is(.wl-pairs, .wl-compare) .wl-caption { font-size: 16px; }
+.wl-whole { display: grid; gap: 5px; }
+.wl-whole-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 14px; color: var(--fi-mute); }
+.wl-whole-head > :first-child { color: var(--fi-ink); font-weight: 600; }
+.wl-whole-head > :first-child::first-letter { text-transform: uppercase; }
+.wl-whole-head i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; }
+.wl-whole-head i, .wl-whole-bar { background: repeating-linear-gradient(-45deg, var(--fi-fill) 0 4px, color-mix(in srgb, var(--fi-mute) 40%, var(--fi-fill)) 4px 6px); }
+.wl-whole-bar { display: flex; height: 18px; border-radius: 6px; overflow: hidden; }
+.wl-whole-bar i { flex: none; box-shadow: inset -1px 0 var(--fi-page); }
+@container sheet (max-width: 400px) {
+  .wl-pairs, .wl-compare { gap: 8px; }
+  .wl-compare ul { gap: 8px; }
+  .wl-compare li, .wl-compare-head { column-gap: 10px; }
+  .wl-pair-bar { grid-template-columns: 3.2em minmax(0, 1fr) 4.2em; gap: 6px; }
+  .wl-compare { --cols: minmax(0, 29fr) minmax(0, 35fr) minmax(0, 36fr); }
+  .wl-score, .wl-share-bar { gap: 6px; }
+  .wl-compare .wl-pair-name { font-size: 16px; }
+}
+@container sheet (max-width: 290px) {
+  .wl-pairs .wl-pair-name { font-size: 14px; }
+  .wl-compare { --cols: minmax(0, 1fr) minmax(0, 1fr); }
+  .wl-compare:not(.is-edited) :is(.wl-pair-name, .wl-compare-head > :first-child) { grid-column: 1 / -1; }
 }

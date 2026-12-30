@@ -146,6 +146,51 @@ export function subsetShareSummary(
   };
 }
 
+export type ShareExample = {
+  i: number;
+  allowed: boolean;
+  score: number;
+  /** Points below the highest allowed score, and how many times less weight that gives. Null when blocked. */
+  lower: number | null;
+  less: number | null;
+  byScore: number;
+  used: number;
+};
+
+/**
+ * A few tokens whose scores and shares can be read side by side: the highest score, the token with the largest used
+ * share, the reader's choices, then the next highest scores. Shares always come from the whole list of tokens, and
+ * `others` holds everything not picked, so the parts still add up to the total.
+ */
+export function shareExamples(
+  keys: readonly Pick<KeyRow, "allowed" | "dot" | "score" | "w">[],
+  wanted: readonly (number | null | undefined)[],
+  max = 3,
+) {
+  const soft = softmaxByScore(keys);
+  const open = (i: number) => keys[i].allowed && Number.isFinite(keys[i].score);
+  const byScore = keys.map((_, i) => i).filter(open).sort((a, b) => keys[b].score - keys[a].score || a - b);
+  const known = wanted.filter((i): i is number => i != null && i >= 0 && i < keys.length);
+  const picked = [...new Set([...byScore.slice(0, 1), ...known, ...byScore])].slice(0, max);
+  const rows: ShareExample[] = picked
+    .map((i) => ({
+      i, allowed: open(i), score: keys[i].score, byScore: soft.shares[i], used: keys[i].w,
+      lower: open(i) ? soft.high - keys[i].score : null,
+      less: open(i) ? Math.exp(soft.high - keys[i].score) : null,
+    }))
+    .sort((a, b) => Number(b.allowed) - Number(a.allowed) || (a.allowed ? b.score - a.score : 0) || a.i - b.i);
+  const rest = keys.map((_, i) => i).filter((i) => !picked.includes(i));
+  const add = (value: (i: number) => number) => rest.reduce((s, i) => s + (Number.isFinite(value(i)) ? value(i) : 0), 0);
+  return {
+    rows,
+    allBlocked: soft.allBlocked,
+    allowedCount: soft.allowedCount,
+    others: { count: rest.length, blocked: rest.filter((i) => !open(i)).length, byScore: add((i) => soft.shares[i]), used: add((i) => keys[i].w) },
+    /** Width of the score axis in points. It never shrinks below four, so a small gap still looks small. */
+    span: Math.max(4, ...rows.map((r) => r.lower ?? 0)),
+  };
+}
+
 export type MaskCellKind = "open" | "open-zero" | Exclude<Blocked, null>;
 
 /**
