@@ -237,6 +237,7 @@ export default function App() {
     setTab("flow");
   };
 
+  const askNow = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     const applyBackendInfo = (nextInfo: any) => {
       const st = useLab.getState();
@@ -249,8 +250,20 @@ export default function App() {
         void st.refresh();
       }
     };
-    void refresh();
-    api.get("/info").then(applyBackendInfo).catch(() => {});
+    // One question at a time, whoever asks. Nothing is well again before both answers arrive.
+    let asking: Promise<void> | null = null;
+    const ask = (first = false) => asking ??= (async () => {
+      const opened = first ? refresh() : null;
+      try {
+        applyBackendInfo(await api.get("/info"));
+        if (!first && useLab.getState().trouble) await refresh();
+      } catch (e) {
+        await opened;
+        set({ trouble: troubleOf(e) });
+      }
+    })().finally(() => { asking = null; });
+    askNow.current = () => ask();
+    void ask(true);
     api.get("/last_step").then((d) => d.step && set({ lastStep: d.step, genLog: d.log })).catch(() => {});
     const forget = onTrouble((found) => set({ trouble: found }));
     // Ask now and then, and more often while nothing answers, so the page opens soon after it can.
@@ -258,12 +271,7 @@ export default function App() {
     const later = () => {
       window.clearTimeout(h);
       h = window.setTimeout(async () => {
-        try {
-          applyBackendInfo(await api.get("/info"));
-          if (useLab.getState().trouble) await refresh();
-        } catch (e) {
-          set({ trouble: troubleOf(e) });
-        }
+        await ask();
         if (!left) later();
       }, useLab.getState().trouble ? 5000 : 15000);
     };
@@ -465,7 +473,7 @@ export default function App() {
                 </div>
               )}
               {tab !== "debug" && debugActive && debug.snapshot && <DebugBanner snapshot={debug.snapshot} open={() => setTab("debug")} />}
-              {trouble && <ConnectionTrouble trouble={trouble} page={shut} retry={() => refresh()} />}
+              {trouble && <ConnectionTrouble trouble={trouble} page={shut} retry={() => askNow.current()} />}
               {shut ? null : modelUnloaded && tab !== "builder" ? (
                 <div className="tab-stage">
                   <div className="tab-head">

@@ -184,7 +184,9 @@ WORKSPACE_SILENCE = WSMOD.env_float("LAB_WORKSPACE_SILENCE", 300.0, minimum=0.0)
 # Silent workspaces with unsaved changes stay in memory beside the open places, up to this many.
 MAX_KEPT_WORKSPACES = WSMOD.env_int("LAB_MAX_KEPT_WORKSPACES", 8, minimum=0)
 KEEP_FREE_BYTES = WSMOD.env_int("LAB_KEEP_FREE_BYTES", 2 * 1024 * 1024 * 1024, minimum=0)
-FULL_RETRY_SECONDS = 15
+# Opening any other place needs this much, so a server that is short of memory refuses instead of being stopped.
+LEAST_FREE_BYTES = min(KEEP_FREE_BYTES, 512 * 1024 * 1024)
+FULL_RETRY_SECONDS = 5  # as often as a waiting page asks
 MAX_REQUEST_BYTES = WSMOD.env_int("LAB_MAX_REQUEST_BYTES", 64 * 1024 * 1024, minimum=1024)
 LEGACY_NOTEBOOK_DIR = Path(os.environ.get("LAB_NOTEBOOK_DIR") or (ROOT / "notebook-data"))
 
@@ -1389,8 +1391,14 @@ def _backward_release_ws(ws: WorkspaceState, reason: str = "workspace_closed", *
             pass
 
 
-def _cleanup_workspace(ws: WorkspaceState) -> None:
+def _replace_default_runtime(old: Runtime, new: Runtime | None) -> None:
+    """The first visitor's runtime is also the default one. Follow it, or its model stays in memory for good."""
     global _DEFAULT_RUNTIME
+    if _DEFAULT_RUNTIME is old:
+        _DEFAULT_RUNTIME = new
+
+
+def _cleanup_workspace(ws: WorkspaceState) -> None:
     try:
         with ws.model_lock:
             swap = ws.model_swap
@@ -1403,8 +1411,7 @@ def _cleanup_workspace(ws: WorkspaceState) -> None:
         ws.runtime.shutdown()
     except Exception:
         pass
-    if _DEFAULT_RUNTIME is ws.runtime:
-        _DEFAULT_RUNTIME = None
+    _replace_default_runtime(ws.runtime, None)
     # Durable owner data (notebook records/files/model selection) is deliberately
     # untouched: only live/volatile runtime state is released on idle expiry.
 
@@ -1426,7 +1433,20 @@ def _make_room(now: float, *, release: bool = True) -> None:
             retry_after_seconds=FULL_RETRY_SECONDS,
         )
 
+    def enough(least: int) -> bool:
+        free = MEMMOD.free_bytes()
+        return free is None or free >= least
+
+    def need(least: int) -> None:
+        if enough(least):
+            return
+        TRIMMER.run_once()  # Closed workspaces may still wait for their cleanup.
+        if not enough(least):
+            raise full()
+
     if len(held()) < MAX_WORKSPACES:
+        if held():
+            need(LEAST_FREE_BYTES)
         return
     if sum(not ws.silent(now, WORKSPACE_SILENCE) for ws in held()) >= MAX_WORKSPACES:
         raise full()
@@ -1442,17 +1462,27 @@ def _make_room(now: float, *, release: bool = True) -> None:
                 _WORKSPACES.pop(ws.id, None)
                 TRIMMER.released(functools.partial(_cleanup_workspace, ws))
     count = len(held())
-    if count < MAX_WORKSPACES:
-        return
-    free = MEMMOD.free_bytes()
-    if count >= MAX_WORKSPACES + MAX_KEPT_WORKSPACES or (free is not None and free < KEEP_FREE_BYTES):
+    if count >= MAX_WORKSPACES + MAX_KEPT_WORKSPACES:
         raise full()
+    if count:
+        need(LEAST_FREE_BYTES if count < MAX_WORKSPACES else KEEP_FREE_BYTES)
 
 
 def _check_room() -> None:
     """Refuse a new visitor before anything is written for them, so waiting for a place leaves nothing behind."""
     with _WORKSPACES_LOCK:
         _make_room(time.time(), release=False)
+
+
+def _create_first_workspace(now: float | None = None) -> tuple[WorkspaceState, str]:
+    """A workspace for a visitor nobody knows yet. If another visitor takes the last place, no record of this one stays."""
+    _check_room()
+    owner_token, owner_dir = _create_owner(now)
+    try:
+        return _create_workspace(WSMOD.owner_storage_id(owner_token), owner_dir, now=now), owner_token
+    except WSMOD.WorkspaceError:
+        WSMOD.remove_tree_within(owner_dir, OWNERS_ROOT)
+        raise
 
 
 def _create_workspace(
@@ -1622,7 +1652,7 @@ def _is_open_already(headers: dict[str, str]) -> bool:
 # exists nowhere else: a changed weight, a prompt, a lesson, a running job. A new route counts as such until listed here.
 _KEEPS_NOTHING = {
     "/api/tokenize", "/api/bpe", "/api/text/inspect", "/api/compose/preview", "/api/builder/preview",
-    "/api/positions/table", "/api/neighbors", "/api/embeddings/values", "/api/embeddings/neighbors",
+    "/api/induction", "/api/positions/table", "/api/neighbors", "/api/embeddings/values", "/api/embeddings/neighbors",
     *(f"/api/{part}/inspect" for part in (
         "embeddings", "norms", "qkv", "positions", "scores", "mix", "mlp", "readout", "sampling", "cache", "weights")),
 }
@@ -1685,10 +1715,7 @@ def _resolve_workspace(headers: dict[str, str]) -> tuple[WorkspaceState, str | N
         return ws, ws.id, None
     # No valid owner capability: create a fresh owner + runtime workspace.  Legacy
     # local records are never inherited by a first cookie/client.
-    _check_room()
-    owner_token, owner_dir = _create_owner(now)
-    owner_hash = WSMOD.owner_storage_id(owner_token)
-    ws = _create_workspace(owner_hash, owner_dir, now=now)
+    ws, owner_token = _create_first_workspace(now)
     return ws, ws.id, owner_token
 
 
@@ -3379,6 +3406,7 @@ def _swap_workspace_model(ws: WorkspaceState, model_id: str, *, expected: int | 
             old.superseded = True
             _backward_release_ws(ws, "model_swapped")
             ws.runtime = new_rt
+            _replace_default_runtime(old, new_rt)
             ws.model_swap = None
             ws.last_model_recovery = None
             persisted = _write_model_selection(
@@ -6937,6 +6965,7 @@ def model_unload(body: dict = Body(default={})):
         old.superseded = True
         _backward_release_ws(ws, "model_unloaded")
         ws.runtime = new_rt
+        _replace_default_runtime(old, new_rt)
         persisted = _write_model_selection(
             ws.workspace_dir, model_id=cur.model_id, unloaded=True, model_revision=new_rev,
         )
@@ -6984,26 +7013,22 @@ def workspace_open(request: Request, body: dict = Body(default={})):
     if owner_cookie and WSMOD.OWNER_CAPABILITY_RE.match(owner_cookie) and _owner_exists(owner_cookie):
         owner_token = owner_cookie
         owner_dir = _owner_dir(owner_token)
-    else:
-        _check_room()
-        owner_token, owner_dir = _create_owner()
-    owner_hash = WSMOD.owner_storage_id(owner_token)
-    force_new = str(request.headers.get("x-lab-new-workspace", "")).strip().lower() in ("1", "true", "yes")
-    reuse_token: str | None = None
-    if not force_new:
-        cookie_tok = request.cookies.get(WORKSPACE_COOKIE)
-        if cookie_tok and _workspace_dir_token_ok(owner_dir, cookie_tok):
-            reuse_token = cookie_tok
-        else:
-            reuse_token = _latest_owner_workspace_token(owner_dir)
-    if reuse_token:
-        existing = _WORKSPACES.get(reuse_token)
+        owner_hash = WSMOD.owner_storage_id(owner_token)
+        force_new = str(request.headers.get("x-lab-new-workspace", "")).strip().lower() in ("1", "true", "yes")
+        reuse_token: str | None = None
+        if not force_new:
+            cookie_tok = request.cookies.get(WORKSPACE_COOKIE)
+            if cookie_tok and _workspace_dir_token_ok(owner_dir, cookie_tok):
+                reuse_token = cookie_tok
+            else:
+                reuse_token = _latest_owner_workspace_token(owner_dir)
+        existing = _WORKSPACES.get(reuse_token) if reuse_token else None
         if existing is not None and not existing.closed and existing.owner_hash == owner_hash:
             ws = existing
         else:
             ws = _create_workspace(owner_hash, owner_dir, workspace_id=reuse_token)
     else:
-        ws = _create_workspace(owner_hash, owner_dir)
+        ws, owner_token = _create_first_workspace()
     ws.touch()
     resp = JSONResponse(content=_workspace_payload(ws))
     resp.set_cookie(OWNER_COOKIE, owner_token, httponly=True, samesite="strict", path="/", max_age=OWNER_COOKIE_MAX_AGE)
@@ -7014,10 +7039,14 @@ def workspace_open(request: Request, body: dict = Body(default={})):
 @app.post("/api/workspace/delete")
 def workspace_delete():
     ws = current_workspace()
-    with _WORKSPACES_LOCK:
+    with _WORKSPACES_LOCK, ws.use_lock:
+        already = ws.closed
         ws.closed = True
-        _WORKSPACES.pop(ws.id, None)
-    TRIMMER.released(functools.partial(_cleanup_workspace, ws))
+        # A late second request to close must not take away what the same page has opened since.
+        if _WORKSPACES.get(ws.id) is ws:
+            _WORKSPACES.pop(ws.id)
+    if not already:
+        TRIMMER.released(functools.partial(_cleanup_workspace, ws))
     resp = JSONResponse(content={
         "ok": True, "deleted": True, "workspace_id": ws.id, "legacy": False,
         "persistent_saved_data_deleted": False,

@@ -48,6 +48,16 @@ test("another limit is not mistaken for a full server, and keeps its own words",
   assert.equal(e.message, "file quota reached");
 });
 
+test("an opening that fails in any way can be tried again", async () => {
+  for (const bad of [answer(200, "<html>hello</html>"), answer(200, {}), answer(503, "down")]) {
+    globalThis.fetch = bad;
+    await caught(api.ensureWorkspace(true));
+    globalThis.fetch = answer(200, { workspace_id: "again" });
+    assert.equal(await api.ensureWorkspace(), "again");
+    globalThis.fetch = bad;
+  }
+});
+
 test("a cancelled request is not trouble", async () => {
   const heard = [];
   const stop = api.onTrouble((t) => heard.push(t));
