@@ -263,7 +263,7 @@ The app has 17 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Lea
 | Page | You can see | You can change |
 |---|---|---|
 | Flow | step-by-step walk (`#flow`), Glass view (`#flow/glass`), transformer map (`#flow/transformer`), and full part pages (`#flow/a-z`) | prompt, layer/head to inspect, sampling settings, and step-specific live controls |
-| Debug | one run as a list of real operations, tensor slices and charts at each, before/after comparison of an edit | where to pause (step, run, breakpoints, bookmarks), and reversible edits in a side copy that leave the main run untouched. While a run is open, other pages cannot edit or generate |
+| Debug | a picture of where the run is, one real operation at a time; in folds: the exact numbers of the step, the text, the output and sampler, recorded steps, tensor slices and charts, 3D, before/after comparison of an edit, the activity log | where to pause (step, run until, breakpoints, bookmarks), settings for a new run, and reversible edits in a side copy that leave the main run untouched. While a run is open, other pages cannot edit or generate |
 | Overview | a map of the whole model with your text’s own numbers, architecture, parameter counts, 3D activation skyline, two models compared on the same input | the loaded model (load, swap, unload), files in your private workspace |
 | Tokens | tokenizer, BPE merges step by step, vocabulary, chat template | template, positions, attention masking, insert by id |
 | Embeddings | 3D embedding space, neighbours, vector arithmetic | soft tokens, swap embedding rows, embedding noise |
@@ -276,11 +276,11 @@ The app has 17 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Lea
 | Surgery | what each switch does to the running model; exact, windowed and chunked long-context passes compared | RoPE base/scale, norms, ε, attention scale, causal mask, activation fn, layer order (skip/repeat/reorder), context window |
 | Model builder | parameter and memory estimates before you build, operation shapes, encoder and cross-attention, state-space and mixture-of-experts workbenches | the design of a tiny model; create, save and reload it |
 | Training | see the table below | the model's weights, from text |
-| Experiments | see the table below | mostly isolated runs that leave your workspace alone |
+| Experiments | how much each of your tokens mattered for the guess, measured by hiding it; then see the table below | hide a token and see the new guess; mostly isolated runs that leave your workspace alone |
 | Learn | 5 worked examples with formulas, assumptions and common mistakes, each labelled “from the loaded model”, “preview” or “fixed example”; 191 glossary entries, concepts, and an index of tools and lessons | resettable challenges |
 | Guided tour | 17 lessons, with steps ticked from what the app measures | your workspace, until you press **Restore my workspace** |
 
-Every page from Overview to Training is built from `Page` and `Fold` in `frontend/src/shell/Page.tsx`: one sentence, one picture and one main button, then the tools in folds that load when they are first opened. The sizes and wording rules are checked by `frontend/tests/`. The tools of Training and Experiments:
+Every page under Explore and Tinker, and Debug, is built from `Page` and `Fold` in `frontend/src/shell/Page.tsx`: one sentence, one picture and one main button, then the tools in folds that load when they are first opened. The sizes and wording rules are checked by `frontend/tests/`. The tools of Training and Experiments:
 
 | Page | Group | Tools |
 |---|---|---|
@@ -288,13 +288,11 @@ Every page from Overview to Training is built from `Page` and `Fold` in `fronten
 | Training | Prepare text | Prepare your own text (corpus); Learn where to cut the text (tokenizer); Make practice pieces from the text (batches and masks) |
 | Training | One update, up close | How wrong was the guess? (loss); Which numbers caused the mistake? (backward pass); How far does each number move? (optimizer step) |
 | Training | Longer training | Train a tiny model for longer; Change only a small part of the model (fine-tuning and LoRA); Learn which of two answers is better (preference learning); Let a small model copy a bigger one (distillation); How good is it on text it has not seen? (evaluation and saved snapshots) |
-| Experiments | Start here | Compare with and without edits; Activation patching; Which input tokens mattered |
-| Experiments | 3D views | Attention graph; Activation volume; Embedding geometry; Cache and parameters |
-| Experiments | Find causes | Patch and ablate a paused run; Branch search; [Sparse features and probes](#sparse-features-and-linear-probes) |
-| Experiments | Documents and images | [Retrieval (RAG)](#local-document-retrieval-and-promptcontext-experiments); [Image to tokens](#tiny-local-vision-language-adapter) |
-| Experiments | Cost and saved work | [Memory, precision and speed](#runtime-measurement-cost-charts-and-precision); Saved runs and sweeps |
+| Experiments | Start here | What do your changes do to the answer? (with and without your edits); Where inside does the answer come from? (activation patching); Which tokens mattered, measured two ways (gradient × input, and occlusion) |
+| Experiments | Tools of their own | Which patterns does it react to? ([sparse features and probes](#sparse-features-and-linear-probes)); Let it look things up in documents ([retrieval, RAG](#local-document-retrieval-and-promptcontext-experiments)); How does a picture become tokens? ([image to tokens](#tiny-local-vision-language-adapter)); What does it cost to run? ([memory, precision and speed](#runtime-measurement-cost-charts-and-precision)); Save your experiments and compare them (saved runs and sweeps) |
+| Experiments | Look inside a paused run | Swap or remove one part and measure (patching and ablation); Follow several answers at once (branch search); Who looks back at whom (attention graph); All the numbers of a run as a block (activation volume); The numbers of each layer as paths in 3D (embedding geometry); Where the model keeps its numbers (cache and parameters) |
 
-The Attention graph, Activation volume, Embedding geometry, Cache and parameters, and Patch and ablate a paused run read a paused run, so start one in Debug first. Opening a tool never runs anything.
+The tools under Look inside a paused run read a run that waits in Debug. One button there sets it up, after saying what it will do. Opening a tool never runs anything.
 
 ## Speculative decoding
 

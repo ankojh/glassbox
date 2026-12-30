@@ -58,7 +58,7 @@ Most pages open the same way: one sentence, one picture and one button. The rest
 | Menu | Page | What it is for |
 | :--- | :--- | :--- |
 | Top bar | **Flow** | Follow one prediction from your text to the next token. Three views of it: **Step by step**, **Glass** and **Map**. [More](docs/technical-reference.md#flow-step-by-step-path) |
-| Top bar | **Debug** | Run the model one real operation at a time, pause, look at any tensor and edit it in a side copy |
+| Top bar | **Debug** | Run the model one small calculation at a time and look inside. Jump ahead, go back, stop where you choose, open any table of numbers and edit it in a side copy |
 | Explore | **Overview** | A map of the whole model. Below it, its design and size, the model picker, your private workspace and files, and **Compare two models** |
 | Explore | **Tokens** | How text is cut into tokens and numbered, the vocabulary and the chat template |
 | Explore | **Embeddings** | The vector each token starts as, its neighbours, and vector arithmetic |
@@ -71,7 +71,7 @@ Most pages open the same way: one sentence, one picture and one button. The rest
 | Tinker | **Surgery** | Change the design of the running model: positions, norms, causal mask, activation, layer order. Also long context and sliding windows |
 | Tinker | **Model builder** | Make, save and reload a tiny model of your own. Also encoders and cross-attention, state-space models and mixture of experts |
 | Tinker | **Training** | Teach the model one sentence, see its answer before and after, and undo it. [Its 13 tools](#inside-training-and-experiments) |
-| Tinker | **Experiments** | Test what caused a prediction. [Its 14 tools](#inside-training-and-experiments) |
+| Tinker | **Experiments** | See which of your tokens mattered most for the guess, hide one, and see the new guess. [Its 14 tools](#inside-training-and-experiments) |
 | Top bar | **Learn** | Start from the beginning, or look up a term, a concept, a worked example or a tool |
 | Top bar | **Guided tour** | 17 hands-on lessons that lead you across the pages. [More](docs/technical-reference.md#guided-tour-and-lessons) |
 
@@ -79,7 +79,7 @@ The reference lists [what each page shows and lets you change](docs/technical-re
 
 ### Inside Training and Experiments
 
-These two pages are long. Each starts with a list of links to its tools. The 3D views, and Patch and ablate a paused run, read a run you have paused in **Debug**.
+The tools sit in closed sections below the picture. Those under **Look inside a paused run** need a run that waits in **Debug**. One button there sets it up, after saying what it will do.
 
 | Training | |
 | :--- | :--- |
@@ -90,11 +90,9 @@ These two pages are long. Each starts with a list of links to its tools. The 3D 
 
 | Experiments | |
 | :--- | :--- |
-| Start here | Compare with and without edits · Activation patching · Which input tokens mattered |
-| 3D views | Attention graph · Activation volume · Embedding geometry · Cache and parameters |
-| Find causes | Patch and ablate a paused run · Branch search · [Sparse features and probes](docs/technical-reference.md#sparse-features-and-linear-probes) |
-| Documents and images | [Retrieval (RAG)](docs/technical-reference.md#local-document-retrieval-and-promptcontext-experiments) · [Image to tokens](docs/technical-reference.md#tiny-local-vision-language-adapter) |
-| Cost and saved work | [Memory, precision and speed](docs/technical-reference.md#runtime-measurement-cost-charts-and-precision) · Saved runs and sweeps |
+| Start here | What do your changes do to the answer? (with and without your edits) · Where inside does the answer come from? (activation patching) · Which tokens mattered, measured two ways (input attribution) |
+| Tools of their own | Which patterns does it react to? ([sparse features and probes](docs/technical-reference.md#sparse-features-and-linear-probes)) · Let it look things up in documents ([retrieval, RAG](docs/technical-reference.md#local-document-retrieval-and-promptcontext-experiments)) · How does a picture become tokens? ([image to tokens](docs/technical-reference.md#tiny-local-vision-language-adapter)) · What does it cost to run? ([memory, precision and speed](docs/technical-reference.md#runtime-measurement-cost-charts-and-precision)) · Save your experiments and compare them |
+| Look inside a paused run | Swap or remove one part and measure · Follow several answers at once (branch search) · Who looks back at whom (attention graph) · All the numbers of a run as a block (activation volume) · The numbers of each layer as paths in 3D · Where the model keeps its numbers (cache and parameters) |
 
 ### How long is the walk in Flow?
 
