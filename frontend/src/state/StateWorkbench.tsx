@@ -587,14 +587,14 @@ export function StateWorkbench() {
                   <LineChart height={160} series={memSeries} xLabels={memX} yLabel="memory bytes (fp32)" yFormat={(v) => fmt(v, 0)} markers />
                 </div>
               )}
-              <table className="t" style={{ marginTop: 6 }}>
+              <div className="scroll-x"><table className="t" style={{ marginTop: 6 }}>
                 <thead><tr><th>tokens</th><th style={{ textAlign: "right" }}>recurrent fixed (B)</th><th style={{ textAlign: "right" }}>attention KV (B)</th><th style={{ textAlign: "right" }}>total (B)</th></tr></thead>
                 <tbody>
                   {growth.map((r: any) => (
                     <tr key={r.tokens}><td className="num">{r.tokens}</td><td className="num" style={{ textAlign: "right" }}>{Number(r.recurrent_bytes_fp32).toLocaleString()}</td><td className="num" style={{ textAlign: "right" }}>{Number(r.kv_bytes_fp32).toLocaleString()}</td><td className="num" style={{ textAlign: "right" }}>{Number(r.total_bytes_fp32).toLocaleString()}</td></tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
               {st.caches?.recurrent && (
                 <p className="small mono" style={{ marginTop: 6 }} data-testid="state-cache-summary">
                   recurrent cache present={String(st.caches.recurrent.present)} · tokens {st.caches.recurrent.tokens} · bytes {Number(st.caches.recurrent.bytes || 0).toLocaleString()} · hits {st.caches.recurrent.hits} · misses {st.caches.recurrent.misses} · invalidations {st.caches.recurrent.invalidations}
@@ -676,7 +676,7 @@ export function StateWorkbench() {
                     <span className="pill">y {fmt(update.y, 5)} · gate silu {fmt(update.gate_silu, 5)} · gated {fmt(update.gated_output, 5)}</span>
                     {update.edited && <span className="pill warn">state edit applied</span>}
                   </div>
-                  <table className="t">
+                  <div className="scroll-x"><table className="t">
                     <tbody>
                       <VecRow label="prev_state s_{t-1}" values={update.prev_state} />
                       <VecRow label="A = -softplus(A_log)" values={update.A} />
@@ -689,7 +689,7 @@ export function StateWorkbench() {
                       <VecRow label="computed_state" values={update.computed_state} />
                       <VecRow label="new_state s_t" values={update.new_state} />
                     </tbody>
-                  </table>
+                  </table></div>
                   <p className="small mono" style={{ marginTop: 6 }}>{update.formula}</p>
                   {update.state_edits_applied?.length > 0 && (
                     <p className="small mono" style={{ marginTop: 4 }}>edits: {JSON.stringify(update.state_edits_applied)}</p>
@@ -786,14 +786,14 @@ export function StateWorkbench() {
                   <span className={`pill ${st.interventions?.identity ? "ok" : "warn"}`}>{st.interventions?.identity ? "identity" : "active"}</span>
                 </div>
                 {(st.interventions?.state_edits || []).length > 0 && (
-                  <table className="t" style={{ marginTop: 6 }}>
+                  <div className="scroll-x"><table className="t" style={{ marginTop: 6 }}>
                     <thead><tr><th>layer</th><th>token</th><th>channel</th><th>state</th><th>value</th></tr></thead>
                     <tbody>
                       {(st.interventions.state_edits || []).map((e: any, i: number) => (
                         <tr key={i}><td className="num">{e.layer}</td><td className="num">{e.token}</td><td className="num">{e.channel}</td><td className="num">{e.state}</td><td className="num">{fmt(e.value, 5)}</td></tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 )}
                 <p className="faint small" style={{ marginTop: 6 }}>{st.interventions?.binding}</p>
               </div>
@@ -815,24 +815,24 @@ export function StateWorkbench() {
             </div>
             <p className="small faint" style={{ marginTop: 6 }}>Baseline: {JSON.stringify(compareRes.comparison?.baseline_interventions)} · Intervention: {JSON.stringify(compareRes.comparison?.intervention)}. {compareRes.comparison?.why_state_changed}.</p>
             {(compareRes.comparison?.state_deltas || []).length > 0 && (
-              <table className="t" data-testid="state-compare-deltas">
+              <div className="scroll-x"><table className="t" data-testid="state-compare-deltas">
                 <thead><tr><th>SSM layer</th><th style={{ textAlign: "right" }}>final state max Δ</th><th style={{ textAlign: "right" }}>trajectory max Δ</th><th>baseline final digest</th></tr></thead>
                 <tbody>
                   {(compareRes.comparison.state_deltas || []).map((d: any) => (
                     <tr key={d.layer}><td>L{d.layer}</td><td className="num" style={{ textAlign: "right" }}>{fmt(d.final_state_max_abs_diff, 8)}</td><td className="num" style={{ textAlign: "right" }}>{fmt(d.trajectory_max_abs_diff, 8)}</td><td className="mono small">{String(d.baseline_final_digest || "").slice(0, 16)}…</td></tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             {(compareRes.comparison?.token_changes || []).length > 0 && (
-              <table className="t" style={{ marginTop: 6 }}>
+              <div className="scroll-x"><table className="t" style={{ marginTop: 6 }}>
                 <thead><tr><th>position</th><th>baseline argmax</th><th>intervention argmax</th></tr></thead>
                 <tbody>
                   {compareRes.comparison.token_changes.map((c: any) => (
                     <tr key={c.position}><td className="num">{c.position}</td><td className="mono small">{c.baseline_text} (#{c.baseline_id})</td><td className="mono small">{c.intervention_text} (#{c.intervention_id})</td></tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             <p className="faint small" style={{ marginTop: 6 }}>{compareRes.labels?.compare} {compareRes.labels?.intervention}</p>
           </div>
@@ -862,7 +862,7 @@ export function StateWorkbench() {
                   <span className={`pill ${parityRes.hand_fixture?.matched ? "ok" : "danger"}`}>{parityRes.hand_fixture?.matched ? "matched" : "mismatch"}</span>
                   <span className="pill">state Δ {fmt(parityRes.hand_fixture?.max_state_diff, 9)} · output Δ {fmt(parityRes.hand_fixture?.max_output_diff, 9)}</span>
                 </div>
-                <table className="t" style={{ marginTop: 4 }}>
+                <div className="scroll-x"><table className="t" style={{ marginTop: 4 }}>
                   <thead><tr><th>step</th><th>manual state</th><th>scan state</th><th>manual output</th><th>scan output</th></tr></thead>
                   <tbody>
                     {[0, 1].map((i) => (
@@ -875,7 +875,7 @@ export function StateWorkbench() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
                 <p className="faint small" style={{ marginTop: 4 }}>fixture A=-1, dt=[ln 2, ln 2], B=C=1, D=0.5, u=[1, 2]</p>
               </div>
               <div>

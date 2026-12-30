@@ -732,7 +732,7 @@ export function CrossWorkbench() {
                             <span className="pill">row sum [{bl.row_sum?.map((v: number) => fmt(v, 3)).join(", ")}]</span>
                             {bl.masked_keys?.length > 0 && <span className="pill danger">masked source keys {JSON.stringify(bl.masked_keys)}</span>}
                           </div>
-                          <table className="t">
+                          <div className="scroll-x"><table className="t">
                             <thead><tr><th>source key</th><th>token</th><th>visible</th><th style={{ textAlign: "right" }}>K norm (all kv heads)</th><th style={{ textAlign: "right" }}>V norm</th><th>cross weights per head</th></tr></thead>
                             <tbody>
                               {(srcTokens || []).map((t: any, k: number) => (
@@ -746,7 +746,7 @@ export function CrossWorkbench() {
                                 </tr>
                               ))}
                             </tbody>
-                          </table>
+                          </table></div>
                         </div>
                       ))}
                     </details>
@@ -815,14 +815,14 @@ export function CrossWorkbench() {
               Baseline: {JSON.stringify(compareRes.comparison?.baseline_interventions)} · Intervention: {JSON.stringify(compareRes.comparison?.intervention)}. {compareRes.comparison?.why_encoder_memory_changed}.
             </p>
             {(compareRes.comparison?.token_changes || []).length > 0 && (
-              <table className="t" data-testid="cross-compare-token-changes">
+              <div className="scroll-x"><table className="t" data-testid="cross-compare-token-changes">
                 <thead><tr><th>position</th><th>baseline argmax</th><th>intervention argmax</th></tr></thead>
                 <tbody>
                   {compareRes.comparison.token_changes.map((c: any) => (
                     <tr key={c.position}><td className="num">{c.position}</td><td className="mono small">{c.baseline_text} (#{c.baseline_id})</td><td className="mono small">{c.intervention_text} (#{c.intervention_id})</td></tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             <p className="faint small" style={{ marginTop: 6 }}>{compareRes.labels?.compare} {compareRes.labels?.intervention}</p>
           </div>
@@ -866,14 +866,14 @@ export function CrossWorkbench() {
               <span className="pill">generated ids {JSON.stringify(genRes.generated_ids)}</span>
             </div>
             <p className="mono small" style={{ marginTop: 6 }} data-testid="cross-generated-text">generated: {JSON.stringify(genRes.generated_text)} · output: {JSON.stringify(genRes.output_text)}</p>
-            <table className="t">
+            <div className="scroll-x"><table className="t">
               <thead><tr><th>step</th><th>input length</th><th>chosen token</th><th>chosen id</th><th>top logits</th></tr></thead>
               <tbody>
                 {(genRes.steps || []).map((s: any) => (
                   <tr key={s.step}><td className="num">{s.step}</td><td className="num">{s.input_length}</td><td className="mono">{JSON.stringify(s.chosen_text)}</td><td className="num">{s.chosen_id}</td><td className="mono small">{(s.top || []).map((x: any) => `${JSON.stringify(x.text)}:${fmt(x.p, 4)}`).join(" · ")}</td></tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
             <p className="faint small" style={{ marginTop: 6 }}>{genRes.labels?.generation} {genRes.labels?.untrained}</p>
           </div>
         </Card>

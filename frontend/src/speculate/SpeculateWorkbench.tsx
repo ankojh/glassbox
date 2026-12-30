@@ -69,7 +69,7 @@ function DistBars({
   const rows: AnyRec[] = dist.top || [];
   const max = Math.max(1e-9, ...rows.map((r) => Math.abs(Number(r.prob) || 0)));
   return (
-    <div data-testid={testid} style={{ minWidth: 220, flex: "1 1 240px", border: "1px solid var(--border)", borderRadius: 8, padding: "6px 8px" }}>
+    <div data-testid={testid} style={{ minWidth: "min(220px, 100%)", flex: "1 1 240px", border: "1px solid var(--border)", borderRadius: 8, padding: "6px 8px" }}>
       <div className="row small" style={{ gap: 6, marginBottom: 4 }}>
         <b>{title}</b>
         {dist.omitted_tail !== undefined && dist.omitted_tail !== null && <span className="pill warn">tail {pct(dist.omitted_tail, 2)}</span>}
@@ -572,14 +572,14 @@ export function SpeculateWorkbench() {
 
           <details style={{ marginTop: 8 }} data-testid="speculate-history">
             <summary className="small">Step history ({engine.history?.length ?? 0} step(s))</summary>
-            <table className="table small">
+            <div className="scroll-x"><table className="table small">
               <thead><tr><th>step</th><th>phase</th><th>op</th><th>round</th><th>measured ms</th></tr></thead>
               <tbody>
                 {(engine.history || []).slice(-16).map((h: AnyRec) => (
                   <tr key={h.step}><td className="num">{h.step}</td><td>{h.phase}</td><td>{h.op}</td><td className="num">{h.round ?? "—"}</td><td className="num">{num(h.measured_ms, 4)}</td></tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </details>
         </Card>
       )}

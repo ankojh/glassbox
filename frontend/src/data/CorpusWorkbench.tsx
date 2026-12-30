@@ -478,7 +478,7 @@ export function CorpusWorkbench() {
                 id="corpus-dataset-select"
                 className="input"
                 aria-label="Corpus dataset"
-                style={{ minWidth: 220 }}
+                style={{ minWidth: "min(220px, 100%)" }}
                 value={datasetId}
                 onChange={(e) => {
                   setDatasetId(e.target.value);
@@ -664,7 +664,7 @@ export function CorpusWorkbench() {
                 <div className="grid2" style={{ marginTop: 12 }}>
                   <div>
                     <span className="label-row"><span className="label">Length distribution (included rows)</span></span>
-                    <table className="t">
+                    <div className="scroll-x"><table className="t">
                       <thead><tr><th>bytes bucket</th><th>rows</th><th>chars bucket</th><th>rows</th></tr></thead>
                       <tbody>
                         {(summary?.length_distribution?.buckets || []).map((b: string) => (
@@ -674,14 +674,14 @@ export function CorpusWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                     <div className="small faint" style={{ marginTop: 4 }}>
                       bytes min/median/p90/max: {numf(summary?.length_stats?.by_transformed_bytes?.min, 0)} / {numf(summary?.length_stats?.by_transformed_bytes?.median, 1)} / {numf(summary?.length_stats?.by_transformed_bytes?.p90, 1)} / {numf(summary?.length_stats?.by_transformed_bytes?.max, 0)}
                     </div>
                   </div>
                   <div>
                     <span className="label-row"><span className="label">Whitespace (included rows)</span></span>
-                    <table className="t">
+                    <div className="scroll-x"><table className="t">
                       <thead><tr><th>property</th><th>raw rows</th><th>transformed rows</th></tr></thead>
                       <tbody>
                         {["leading_whitespace", "trailing_whitespace", "tabs", "crlf", "multiple_spaces", "blank_lines"].map((k) => (
@@ -692,7 +692,7 @@ export function CorpusWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                     <div className="small faint" style={{ marginTop: 4 }}>document boundaries are shown per source and row line numbers in preview.</div>
                   </div>
                 </div>
@@ -771,7 +771,7 @@ export function CorpusWorkbench() {
               <div className="col">
                 <Card title="Reversible transforms" hint="raw rows retained; removing/reordering re-derives transformed text">
                   {(detail.transforms || []).length === 0 ? <p className="faint small">No transforms active. Rows currently equal raw mapped text.</p> : (
-                    <table className="t">
+                    <div className="scroll-x"><table className="t">
                       <thead><tr><th>order</th><th>transform</th><th></th></tr></thead>
                       <tbody>
                         {(detail.transforms || []).map((t: any, i: number) => (
@@ -782,7 +782,7 @@ export function CorpusWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                   )}
                   <div className="row" style={{ marginTop: 8, flexWrap: "wrap" }}>
                     <select className="input" aria-label="New transform" value={newTransformOp} onChange={(e) => setNewTransformOp(e.target.value)} style={{ maxWidth: 240 }}>
@@ -794,7 +794,7 @@ export function CorpusWorkbench() {
 
                 <Card title="Reversible filters & exclusions" hint="excluded rows stay stored and listed; removing a rule restores them">
                   {(detail.filters || []).length === 0 ? <p className="faint small">No filter rules active.</p> : (
-                    <table className="t">
+                    <div className="scroll-x"><table className="t">
                       <thead><tr><th>rule</th><th></th></tr></thead>
                       <tbody>
                         {(detail.filters || []).map((f: any) => (
@@ -804,7 +804,7 @@ export function CorpusWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                   )}
                   <div className="row" style={{ marginTop: 8, flexWrap: "wrap" }}>
                     <select className="input" aria-label="New filter type" value={newFilterType} onChange={(e) => setNewFilterType(e.target.value)} style={{ maxWidth: 230 }}>
@@ -830,7 +830,7 @@ export function CorpusWorkbench() {
                   <span className="faint">{detail.duplicates?.exact?.method}</span>
                 </div>
                 {(detail.duplicates?.exact?.groups || []).length > 0 && (
-                  <table className="t" style={{ marginTop: 6 }}>
+                  <div className="scroll-x"><table className="t" style={{ marginTop: 6 }}>
                     <thead><tr><th>group</th><th>rows</th><th>sources / kinds</th><th>members</th></tr></thead>
                     <tbody>
                       {(detail.duplicates.exact.groups || []).slice(0, 6).map((g: any) => (
@@ -842,7 +842,7 @@ export function CorpusWorkbench() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 )}
                 <div className="row" style={{ marginTop: 10, flexWrap: "wrap" }}>
                   <label className="small" htmlFor="corpus-near-threshold">near threshold</label>
@@ -884,7 +884,7 @@ export function CorpusWorkbench() {
                 {(detail.sources || []).length > 0 && (
                   <div style={{ marginTop: 6 }}>
                     <span className="label-row"><span className="label">Per-source weights (used in source mode)</span></span>
-                    <table className="t">
+                    <div className="scroll-x"><table className="t">
                       <thead><tr><th>source</th><th>weight</th></tr></thead>
                       <tbody>
                         {(detail.sources || []).filter((s: any) => !s.rows_removed).map((s: any) => (
@@ -902,7 +902,7 @@ export function CorpusWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                   </div>
                 )}
                 <div className="small faint" style={{ marginTop: 6 }}>
@@ -954,7 +954,7 @@ export function CorpusWorkbench() {
                       <Pill>grouping {split.config?.grouping}{split.config?.grouping === "near" ? ` @ ${split.config?.near_threshold}` : ""}</Pill>
                       <span className="small faint">created {when(split.created_at)} · basis {shortHash(split.basis_digest, 18)}</span>
                     </div>
-                    <table className="t" data-testid="corpus-split-counts">
+                    <div className="scroll-x"><table className="t" data-testid="corpus-split-counts">
                       <thead><tr><th>split</th><th>rows</th><th>groups</th><th>bytes</th><th>weight sum</th><th>target ratio</th><th>actual</th></tr></thead>
                       <tbody>
                         {["train", "validation", "test"].map((s) => (
@@ -975,7 +975,7 @@ export function CorpusWorkbench() {
                           </td>
                         </tr>
                       </tbody>
-                    </table>
+                    </table></div>
                     <div className="small" style={{ marginTop: 8 }}>
                       <b>Leakage checks:</b> group isolation ok {String(split.leakage?.group_isolation_ok)} · groups spanning splits {intf(split.leakage?.groups_spanning_count)} · exact duplicate cross-split groups {intf(split.leakage?.exact_duplicate_cross_split_groups)} · near-duplicate cross-split groups {intf(split.leakage?.near_duplicate_cross_split_groups)} · near check {String(split.leakage?.near_duplicate_check?.status)} · complete {String(split.leakage?.complete)}
                     </div>
@@ -1007,7 +1007,7 @@ export function CorpusWorkbench() {
                   <span className="faint small">{canUndo ? "undo restores transforms, filters, exclusions, weights, split or import" : "nothing reversible to undo"}</span>
                 </div>
                 {(detail.history || []).length === 0 ? <p className="faint small">No edits recorded yet.</p> : (
-                  <table className="t">
+                  <div className="scroll-x"><table className="t">
                     <thead><tr><th>when</th><th>op</th><th>summary</th><th>state</th></tr></thead>
                     <tbody>
                       {reversedHistory.slice(0, 30).map((h: any) => (
@@ -1021,7 +1021,7 @@ export function CorpusWorkbench() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 )}
               </Card>
 

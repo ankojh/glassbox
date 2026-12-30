@@ -147,7 +147,7 @@ function CapabilityMatrix({ caps, title }: { caps?: Record<string, Capability>; 
       {!caps || keys.length === 0 ? (
         <p className="muted small">No capability information available.</p>
       ) : (
-        <table className="t">
+        <div className="scroll-x"><table className="t">
           <thead>
             <tr><th>capability</th><th>status</th><th>detail</th></tr>
           </thead>
@@ -194,7 +194,7 @@ function CapabilityMatrix({ caps, title }: { caps?: Record<string, Capability>; 
               );
             })}
           </tbody>
-        </table>
+        </table></div>
       )}
     </Card>
   );
@@ -421,7 +421,7 @@ export function ModelPicker() {
         </p>
       )}
 
-      <table className="t" style={{ marginTop: 10 }}>
+      <div className="scroll-x"><table className="t" style={{ marginTop: 10 }}>
         <thead>
           <tr><th>local model</th><th>compatibility</th><th>shapes / weights</th><th>capabilities</th><th></th></tr>
         </thead>
@@ -497,7 +497,7 @@ export function ModelPicker() {
             );
           })}
         </tbody>
-      </table>
+      </table></div>
 
       {selected && (
         <div style={{ marginTop: 14 }}>

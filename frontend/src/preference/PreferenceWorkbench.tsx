@@ -493,7 +493,7 @@ export function PreferenceWorkbench() {
                     {pair.rejected?.tokens && <TokenTable tokens={pair.rejected.tokens} branch="rejected" />}
                   </div>
                 </div>
-                <table className="table small" style={{ marginTop: 6 }}>
+                <div className="scroll-x"><table className="table small" style={{ marginTop: 6 }}>
                   <tbody>
                     <tr><td>policy margin = logπ(chosen) − logπ(rejected)</td><td className="num" data-testid="pref-policy-margin">{numText(pair.margins?.policy_margin, 6)}</td><td className="faint">derived from authoritative sequence sums</td></tr>
                     <tr><td>reference margin = logπ_ref(chosen) − logπ_ref(rejected)</td><td className="num" data-testid="pref-ref-margin">{numText(pair.margins?.reference_margin, 6)}</td><td className="faint">frozen reference shadow</td></tr>
@@ -508,7 +508,7 @@ export function PreferenceWorkbench() {
                       <td className="faint">descent raises chosen log-probability and lowers rejected log-probability; identical completions cancel</td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
               </div>
             )}
           </div>
@@ -730,7 +730,7 @@ export function PreferenceWorkbench() {
           {headTrainResult && (
             <div style={{ marginTop: 8 }} data-testid="pref-head-train-result">
               <div className="label">Head training (separate from policy DPO)</div>
-              <table className="table small">
+              <div className="scroll-x"><table className="table small">
                 <thead><tr><th>step</th><th>loss</th><th>pairwise acc</th><th>mean margin</th><th>grad L2</th><th>update L2</th><th>head rev</th></tr></thead>
                 <tbody>
                   {(headTrainResult.points || []).map((p: AnyRec, i: number) => (
@@ -745,7 +745,7 @@ export function PreferenceWorkbench() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
               <div className="small faint" style={{ marginTop: 3 }}>
                 policy untouched: weights={String(headTrainResult.policy_untouched?.live_weights_unchanged)}, model version={String(headTrainResult.policy_untouched?.model_version_unchanged)}, state revision={String(headTrainResult.policy_untouched?.state_revision_unchanged)}; rows {shortHash(headTrainResult.rows_fingerprint, 14)}.
               </div>
@@ -798,7 +798,7 @@ export function PreferenceWorkbench() {
               </div>
               {evalResult.available ? (
                 <>
-                  <table className="table small" style={{ marginTop: 4 }}>
+                  <div className="scroll-x"><table className="table small" style={{ marginTop: 4 }}>
                     <tbody>
                       <tr><td>preference accuracy (policy margin &gt; 0)</td><td className="num" data-testid="pref-eval-accuracy"><b>{pct(evalResult.policy?.preference_accuracy)}</b></td><td className="faint">wins/ties/losses {evalResult.policy?.wins}/{evalResult.policy?.ties}/{evalResult.policy?.losses} over {evalResult.pairs_evaluated} pair(s)</td></tr>
                       <tr><td>reference policy accuracy</td><td className="num">{pct(evalResult.policy?.reference_preference_accuracy)}</td><td className="faint">frozen reference margin &gt; 0</td></tr>
@@ -806,7 +806,7 @@ export function PreferenceWorkbench() {
                       <tr><td>mean held-out DPO loss</td><td className="num">{numText(evalResult.policy?.mean_dpo_loss, 6)}</td><td className="faint">β = {numText(evalResult.beta, 4)}</td></tr>
                       {evalResult.reward_head_result && <tr><td>separate reward-head pairwise accuracy</td><td className="num">{pct(evalResult.reward_head_result?.pairwise_accuracy)}</td><td className="faint">reported separately from DPO policy accuracy</td></tr>}
                     </tbody>
-                  </table>
+                  </table></div>
                   <div className="small faint" style={{ marginTop: 3 }}>
                     rows {shortHash(evalResult.rows_fingerprint, 16)} · model v{evalResult.bindings?.model_version} rev {evalResult.bindings?.model_revision} · reference unchanged {String(evalResult.bindings?.reference_unchanged)} · live state safety: weights={String(evalResult.live_state_safety?.live_weights_unchanged)}, RNG={String(evalResult.live_state_safety?.rng_unchanged)}
                   </div>

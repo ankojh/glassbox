@@ -400,7 +400,7 @@ export function MoeWorkbench() {
                   data-testid="moe-route-text"
                   aria-label="MoE routing text"
                   onChange={(e) => { setRouteText(e.target.value); setReplay(null); setGrad(null); }}
-                  style={{ minWidth: 280 }}
+                  style={{ minWidth: "min(280px, 100%)" }}
                 />
               </Field>
               <button type="button" className="btn sm" disabled={routingBusy} data-testid="moe-route-btn" onClick={() => void routeNow()}>Route preview</button>
@@ -606,7 +606,7 @@ export function MoeWorkbench() {
                           <span className="pill">affected tokens {JSON.stringify(lg.accepted_tokens)}</span>
                           <span className="pill">dropped assignments {lg.dropped_assignments}</span>
                         </div>
-                        <table className="t" data-testid={`moe-grad-table-${lg.layer}`}>
+                        <div className="scroll-x"><table className="t" data-testid={`moe-grad-table-${lg.layer}`}>
                           <thead><tr><th>expert</th><th style={{ textAlign: "right" }}>grad norm</th><th style={{ textAlign: "right" }}>accepted tokens</th><th style={{ textAlign: "right" }}>routed tokens</th><th>flow</th></tr></thead>
                           <tbody>
                             {(lg.experts || []).map((ex: any) => (
@@ -619,7 +619,7 @@ export function MoeWorkbench() {
                               </tr>
                             ))}
                           </tbody>
-                        </table>
+                        </table></div>
                         <p className="faint small">router row grad norms [{lg.router?.row_grad_norms?.map((v: number) => fmt(v, 5)).join(", ")}] · {lg.non_differentiable?.note}</p>
                         {lg.shared_expert?.enabled && (
                           <p className="faint small">shared expert grad norms: {(lg.shared_expert.tensors || []).map((t: any) => `${t.name.split(".").slice(-2).join(".")} ${fmt(t.grad_norm, 5)}`).join(" · ")}</p>

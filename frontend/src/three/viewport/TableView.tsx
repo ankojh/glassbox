@@ -38,6 +38,8 @@ export function TableView({
     () => columns.map((c) => c.width ?? "minmax(0, 1fr)").join(" "),
     [columns],
   );
+  // The headings and rows share one width, so on a small screen they scroll sideways together.
+  const minWidth = useMemo(() => 16 + columns.reduce((sum, c) => sum + (parseFloat(/\d+/.exec(c.width ?? "")?.[0] ?? "") || 72), 0), [columns]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return items;
@@ -181,6 +183,7 @@ export function TableView({
           </button>
         )}
       </div>
+      <div className="scroll-x"><div style={{ minWidth }}>
       <div className="vp-table-cols" style={{ gridTemplateColumns }} role="presentation">
         {columns.map((c) => (
           <span key={c.key} className={`vp-th${c.align === "right" ? " num" : ""}`} title={c.title ?? c.label}>
@@ -237,6 +240,7 @@ export function TableView({
           </div>
         )}
       </div>
+      </div></div>
       <div className="vp-table-foot">
         <span className="faint">
           keys: ↑↓ / PgUp PgDn rows · Shift/⌘ add · Space toggle · Enter focus 3D · Esc clear

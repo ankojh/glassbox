@@ -182,7 +182,7 @@ function shardTable(parallel: AnyRec): React.ReactNode {
   if (mode === "pipeline") {
     const stages: AnyRec[] = parallel.stages || [];
     return (
-      <table className="t small" data-testid="parallel-shards">
+      <div className="scroll-x"><table className="t small" data-testid="parallel-shards">
         <thead><tr><th>stage / rank</th><th>layers</th><th>layer count</th><th>parameter bytes</th></tr></thead>
         <tbody>
           {stages.map((s, i) => (
@@ -194,7 +194,7 @@ function shardTable(parallel: AnyRec): React.ReactNode {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     );
   }
   return (
@@ -534,7 +534,7 @@ function BatchPanel({ data, onData }: { data: AnyRec | null; onData: (d: AnyRec)
               {(() => {
                 const pc = batch.costs?.padding_cost || {};
                 return (
-                  <table className="t small" data-testid="batch-costs">
+                  <div className="scroll-x"><table className="t small" data-testid="batch-costs">
                     <tbody>
                       <tr><td>admitted non-cancelled batch size</td><td className="num" style={{ textAlign: "right" }}>{pc.batch_size}</td></tr>
                       <tr><td>continuous token slots <span className="faint">(measured active lengths per step)</span></td><td className="num" style={{ textAlign: "right" }}><b>{pc.continuous_token_slots}</b> <span className="faint">≈ simulated cost units</span></td></tr>
@@ -545,7 +545,7 @@ function BatchPanel({ data, onData }: { data: AnyRec | null; onData: (d: AnyRec)
                       <tr><td>static padded cache estimate</td><td className="num" style={{ textAlign: "right" }}>{bytesf(pc.static_padded_cache_bytes_estimate)} <span className="faint">(estimated)</span></td></tr>
                       <tr><td>estimated cache saved vs static padding</td><td className="num" style={{ textAlign: "right" }}>{bytesf(pc.cache_bytes_saved_estimate_vs_static)}</td></tr>
                     </tbody>
-                  </table>
+                  </table></div>
                 );
               })()}
               <details className="small" style={{ marginTop: 4 }}>

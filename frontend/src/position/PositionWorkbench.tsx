@@ -787,14 +787,14 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                   <StatPill label="max abs">{fmtCell(r.summary?.max_abs, 8)}</StatPill>
                   <StatPill label="rms">{fmtCell(r.summary?.rms, 8)}</StatPill>
                 </div>
-                <table className="table small" style={{ marginTop: 4 }}>
+                <div className="scroll-x"><table className="table small" style={{ marginTop: 4 }}>
                   <thead><tr><th>dim</th><th>stored wpe value</th></tr></thead>
                   <tbody>
                     {(r.values || []).slice(0, 8).map((v: AnyObj) => (
                       <tr key={v.index}><td className="num">{v.index}</td><td className="num">{fmtCell(v.value, 10)}</td></tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
                 <div className="faint small">shown {(r.values || []).length} of {r.values_total ?? "—"} coordinates · authoritative stored row from Python model weights</div>
               </div>
             ))}
@@ -809,7 +809,7 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                   <StatPill label="position row l2">{fmtCell(lemb.position_row_summary?.l2_norm, 8)}</StatPill>
                   <StatPill label="combined l2">{fmtCell(lemb.combined_summary?.l2_norm, 8)}</StatPill>
                 </div>
-                <table className="table small" style={{ marginTop: 6 }}>
+                <div className="scroll-x"><table className="table small" style={{ marginTop: 6 }}>
                   <thead><tr><th>dim</th><th>wte[token]</th><th>wpe[position]</th><th>sum</th></tr></thead>
                   <tbody>
                     {(lemb.combined_values || []).slice(0, 8).map((v: AnyObj) => (
@@ -821,7 +821,7 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
                 <div className="faint small">{lemb.labels?.combined} · token key {String(lemb.token_key)} · position key {String(lemb.position_key)}</div>
               </>
             ) : <span className="faint">No context token selected; table lookup still works with explicit positions.</span>}
@@ -1010,9 +1010,9 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                 {pairing?.label} · {pairing?.orientation_label}. Pairing probed/verified from Model.apply_rope: {pairing?.verified ? "yes" : "no"}.
               </div>
               <div className="row" style={{ gap: 12, flexWrap: "wrap", marginTop: 8 }}>
-                <div style={{ minWidth: 190 }}>
+                <div style={{ minWidth: "min(190px, 100%)" }}>
                   <div className="label">pre → post rotation (pair)</div>
-                  <table className="table small" data-testid="position-rotation-table">
+                  <div className="scroll-x"><table className="table small" data-testid="position-rotation-table">
                     <thead><tr><th>dim</th><th>pre</th><th>post</th><th>derived</th><th>delta</th></tr></thead>
                     <tbody>
                       {(rotation.rotated_components || []).map((row: AnyObj) => (
@@ -1025,14 +1025,14 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                   <div className="faint small" data-testid="position-norm-values">
                     pair norms {fmtCell(rotation.pair_pre_norm, 8)} → {fmtCell(rotation.pair_post_norm, 8)} (Δ {fmtCell(rotation.pair_norm_delta, 4)})<br />
                     full vector norms {fmtCell(rotation.pre_norm, 8)} → {fmtCell(rotation.post_norm, 8)} (Δ {fmtCell(rotation.full_norm_delta, 4)})<br />
                     max abs error vs captured {fmtCell(rotation.max_abs_error, 4)} · tolerance {JSON.stringify(rotation.tolerance)}
                   </div>
                 </div>
-                <div style={{ minWidth: 220, flex: 1 }}>
+                <div style={{ minWidth: "min(220px, 100%)", flex: 1 }}>
                   <div className="label">before / after vectors (full d_head)</div>
                   <div className="small mono" style={{ wordBreak: "break-word" }}>
                     pre[{selInfo.dims?.[0]},{selInfo.dims?.[1]}] = [{fmtCell(rotation.pre_pair?.[0], 9)}, {fmtCell(rotation.pre_pair?.[1], 9)}]; post = [{fmtCell(rotation.actual_post_pair?.[0], 9)}, {fmtCell(rotation.actual_post_pair?.[1], 9)}]; hook = [{fmtCell(rotation.actual_hook_pair?.[0], 9)}, {fmtCell(rotation.actual_hook_pair?.[1], 9)}]
@@ -1436,7 +1436,7 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                     <span className="pill">relative angle preserved: {String(shift.checks?.relative_angle_preserved_under_common_shift)}</span>
                     <span className="pill">tolerance {JSON.stringify(shift.tolerance)}</span>
                   </div>
-                  <table className="table small">
+                  <div className="scroll-x"><table className="table small">
                     <thead><tr><th>case</th><th>query pos</th><th>key pos</th><th>relative pos</th><th>query angle</th><th>relative angle</th><th>pair dot</th><th>Δ pair dot</th><th>q norm → k norm</th></tr></thead>
                     <tbody>
                       <tr>
@@ -1473,7 +1473,7 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
                         <td className="num">{fmtCell(shift.relative_displacement?.q_pair_norm, 6)} → {fmtCell(shift.relative_displacement?.k_pair_norm, 6)}</td>
                       </tr>
                     </tbody>
-                  </table>
+                  </table></div>
                   <div className="faint small">{shift.common_shift?.explanation} {shift.relative_displacement?.explanation} {shift.labels?.source}</div>
                   {shift.warnings?.length > 0 && shift.warnings.map((w: string, i: number) => <div key={i} className="dbg-alert dbg-alert-info" role="status">{w}</div>)}
                 </div>

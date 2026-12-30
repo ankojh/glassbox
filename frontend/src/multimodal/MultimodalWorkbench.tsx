@@ -503,7 +503,7 @@ export function MultimodalWorkbench() {
                 <div className="col" style={{ gap: 8 }}>
                   <div className="row" style={{ gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
                     <PatchPreview image={image} selectedPatch={selectedPatch} patchMask={patchMask} onPickPatch={pickPatch} />
-                    <div className="col small" style={{ gap: 2, minWidth: 170 }}>
+                    <div className="col small" style={{ gap: 2, minWidth: "min(170px, 100%)" }}>
                       <div><b>{image.name || image.fixture_id || image.image_id}</b> {image.synthetic ? <span className="pill warn">synthetic</span> : <span className="pill">local</span>}</div>
                       <div>source: {image.source} · format {image.format}</div>
                       <div>original {image.original_width}×{image.original_height} → resized {image.resized_width}×{image.resized_height}</div>
@@ -526,7 +526,7 @@ export function MultimodalWorkbench() {
               </div>
               <div className="mm-flex" style={{ marginBottom: 8 }}>
                 <Field label="Prompt text (byte tokenizer)">
-                  <input className="input" value={prompt} onChange={(e) => { setPrompt(e.target.value); }} data-testid="mm-prompt-input" style={{ minWidth: 150 }} />
+                  <input className="input" value={prompt} onChange={(e) => { setPrompt(e.target.value); }} data-testid="mm-prompt-input" style={{ minWidth: "min(150px, 100%)" }} />
                 </Field>
                 <Field label="Target caption (supervised tokens)">
                   <input className="input" value={target} onChange={(e) => { setTarget(e.target.value); setLabelMask(null); }} data-testid="mm-target-input" style={{ minWidth: 130 }} />
@@ -570,7 +570,7 @@ export function MultimodalWorkbench() {
                     })}
                   </div>
                 </div>
-                <div className="col" style={{ gap: 6, minWidth: 190, flex: 1 }}>
+                <div className="col" style={{ gap: 6, minWidth: "min(190px, 100%)", flex: 1 }}>
                   <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                     <button type="button" className="btn primary sm" onClick={() => runForward()} disabled={!!busy || !image} data-testid="mm-run-forward">
                       {busy === "forward" ? "running forward…" : "Run forward & trace patch"}
@@ -700,48 +700,48 @@ export function MultimodalWorkbench() {
                     <div className="mm-grid2">
                       <div>
                         <span className="label">Outgoing from selected patch → keys</span>
-                        <table className="t small" data-testid="mm-attn-outgoing">
+                        <div className="scroll-x"><table className="t small" data-testid="mm-attn-outgoing">
                           <thead><tr><th>key</th><th>kind</th><th>text</th><th style={{ textAlign: "right" }}>weight</th></tr></thead>
                           <tbody>
                             {(attention.outgoing_by_key || []).slice(0, 8).map((k: AnyRec) => (
                               <tr key={k.position}><td className="num">{k.position}</td><td>{k.key_kind}{k.patch_id !== null && k.patch_id !== undefined ? ` p${k.patch_id}` : ""}</td><td className="mono">{k.key_kind === "text" ? `“${tokLabel(k)}”` : k.text}</td><td className="num" style={{ textAlign: "right" }}>{numf(k.weight, 6)}</td></tr>
                             ))}
                           </tbody>
-                        </table>
+                        </table></div>
                       </div>
                       <div>
                         <span className="label">Incoming to selected patch key</span>
-                        <table className="t small" data-testid="mm-attn-incoming">
+                        <div className="scroll-x"><table className="t small" data-testid="mm-attn-incoming">
                           <thead><tr><th>query</th><th>kind</th><th>text</th><th style={{ textAlign: "right" }}>weight</th></tr></thead>
                           <tbody>
                             {(attention.incoming_by_query || []).slice(0, 8).map((k: AnyRec) => (
                               <tr key={k.position}><td className="num">{k.position}</td><td>{k.key_kind}{k.patch_id !== null && k.patch_id !== undefined ? ` p${k.patch_id}` : ""}</td><td className="mono">{k.key_kind === "text" ? `“${tokLabel(k)}”` : k.text}</td><td className="num" style={{ textAlign: "right" }}>{numf(k.weight, 6)}</td></tr>
                             ))}
                           </tbody>
-                        </table>
+                        </table></div>
                       </div>
                     </div>
                     <div style={{ marginTop: 6 }}>
                       <span className="label">Layer / head summary</span>
-                      <table className="t small" data-testid="mm-attn-layers">
+                      <div className="scroll-x"><table className="t small" data-testid="mm-attn-layers">
                         <thead><tr><th>capture</th><th>layer</th><th>slot</th><th style={{ textAlign: "right" }}>outgoing patch mass</th><th style={{ textAlign: "right" }}>self mass</th><th style={{ textAlign: "right" }}>incoming mean</th><th style={{ textAlign: "right" }}>incoming from target queries</th></tr></thead>
                         <tbody>
                           {(attention.layer_head || []).map((h: AnyRec) => (
                             <tr key={h.capture_index}><td className="num">{h.capture_index}</td><td className="num">{h.layer}</td><td className="num">{h.slot}</td><td className="num" style={{ textAlign: "right" }}>{numf(h.outgoing_patch_mass, 5)}</td><td className="num" style={{ textAlign: "right" }}>{numf(h.outgoing_self_mass, 5)}</td><td className="num" style={{ textAlign: "right" }}>{numf(h.incoming_mean_from_all_queries, 5)}</td><td className="num" style={{ textAlign: "right" }}>{numf(h.incoming_mean_from_target_queries, 5)}</td></tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </div>
                     <details className="small" style={{ marginTop: 6 }}>
                       <summary>top (layer, head, query → key) links</summary>
-                      <table className="t small">
+                      <div className="scroll-x"><table className="t small">
                         <thead><tr><th>L</th><th>head</th><th>query</th><th>key</th><th style={{ textAlign: "right" }}>weight</th></tr></thead>
                         <tbody>
                           {(attention.top_links || []).map((l: AnyRec, i: number) => (
                             <tr key={i}><td>{l.layer}</td><td>{l.head}</td><td className="mono">{l.query_position} {l.query_kind === "text" ? `“${tokLabel(l)}”` : l.query_label}</td><td className="mono">{l.key_position} {l.key_kind === "text" ? `“${tokLabel(l)}` : l.key_label}{l.key_kind === "text" ? "”" : ""}</td><td className="num" style={{ textAlign: "right" }}>{numf(l.weight, 6)}</td></tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </details>
                   </>
                 ) : (
@@ -766,25 +766,25 @@ export function MultimodalWorkbench() {
                 <div className="mm-grid2">
                   <div>
                     <span className="label">Image-conditioned next-token top-k (derived)</span>
-                    <table className="t small" data-testid="mm-logits-top">
+                    <div className="scroll-x"><table className="t small" data-testid="mm-logits-top">
                       <thead><tr><th>#</th><th>token</th><th style={{ textAlign: "right" }}>prob</th><th style={{ textAlign: "right" }}>logit</th></tr></thead>
                       <tbody>
                         {(logits.top_k || []).map((r: AnyRec) => (
                           <tr key={r.token_id}><td>{r.rank}</td><td className="mono">“{tokLabel(r)}” <span className="faint">#{r.token_id}</span></td><td className="num" style={{ textAlign: "right" }}>{probf(r.prob)}</td><td className="num" style={{ textAlign: "right" }}>{numf(r.logit, 4)}</td></tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                   </div>
                   <div>
                     <span className="label">Text-only baseline (normal embedding path, no image)</span>
-                    <table className="t small" data-testid="mm-logits-baseline">
+                    <div className="scroll-x"><table className="t small" data-testid="mm-logits-baseline">
                       <thead><tr><th>#</th><th>token</th><th style={{ textAlign: "right" }}>baseline prob</th><th style={{ textAlign: "right" }}>delta vs image</th></tr></thead>
                       <tbody>
                         {(logits.text_only_baseline?.top_k || []).map((r: AnyRec, i: number) => (
                           <tr key={r.token_id}><td>{i + 1}</td><td className="mono">“{tokLabel(r)}” <span className="faint">#{r.token_id}</span></td><td className="num" style={{ textAlign: "right" }}>{probf(r.prob)}</td><td className="num" style={{ textAlign: "right" }}>{numf(r.delta_prob, 5)}</td></tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                     <div className="small faint" style={{ marginTop: 3 }}>
                       text-only argmax “{tokLabel({ text: logits.text_only_baseline?.argmax_text })}” · baseline query position {logits.text_only_baseline?.query_position} · digest {hexDigest(logits.text_only_baseline?.baseline_logits_digest, 12)}. Text-only path is unchanged and independent of image input.
                     </div>
@@ -795,14 +795,14 @@ export function MultimodalWorkbench() {
                   <div className="small" data-testid="mm-effect-text">
                     max |Δlogit| {numf(logits.effect_vs_text_only?.max_abs_logit_diff, 5)} · L2 {numf(logits.effect_vs_text_only?.l2_logit_diff, 5)} · KL(image‖text) {numf(logits.effect_vs_text_only?.kl_divergence, 5)} · changed <b>{String(logits.effect_vs_text_only?.changed)}</b> · argmax image #{logits.effect_vs_text_only?.expected_token} vs text #{logits.effect_vs_text_only?.baseline_expected_token}
                   </div>
-                  <table className="t small" data-testid="mm-effect-movers">
+                  <div className="scroll-x"><table className="t small" data-testid="mm-effect-movers">
                     <thead><tr><th>mover token</th><th style={{ textAlign: "right" }}>image prob</th><th style={{ textAlign: "right" }}>baseline prob</th><th style={{ textAlign: "right" }}>Δ prob</th><th style={{ textAlign: "right" }}>Δ logit</th></tr></thead>
                     <tbody>
                       {(logits.effect_vs_text_only?.top_movers || []).map((m: AnyRec) => (
                         <tr key={m.token_id}><td className="mono">“{tokLabel(m)}” #{m.token_id}</td><td className="num" style={{ textAlign: "right" }}>{probf(m.prob)}</td><td className="num" style={{ textAlign: "right" }}>{probf(m.baseline_prob)}</td><td className="num" style={{ textAlign: "right" }}>{numf(m.delta_prob, 5)}</td><td className="num" style={{ textAlign: "right" }}>{numf(m.logit - m.baseline_logit, 5)}</td></tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
                 <div style={{ marginTop: 8 }} data-testid="mm-ablation-panel">
                   <span className="label">Selected patch ablation (same forward with the selected patch masked)</span>
@@ -811,14 +811,14 @@ export function MultimodalWorkbench() {
                       <div className="small">
                         ablated patch {logits.selected_patch_ablation.ablated_patch_id} · visual tokens {logits.selected_patch_ablation.ablated_visual_token_count} · sequence length {logits.selected_patch_ablation.sequence_length} · max |Δlogit| {numf(logits.selected_patch_ablation.comparison.max_abs_logit_diff, 5)} · KL(current‖ablated) {numf(logits.selected_patch_ablation.comparison.kl_divergence, 5)} · changed <b>{String(logits.selected_patch_ablation.comparison.changed)}</b>.
                       </div>
-                      <table className="t small" data-testid="mm-ablation-movers">
+                      <div className="scroll-x"><table className="t small" data-testid="mm-ablation-movers">
                         <thead><tr><th>mover token</th><th style={{ textAlign: "right" }}>current prob</th><th style={{ textAlign: "right" }}>ablated prob</th><th style={{ textAlign: "right" }}>Δ prob</th></tr></thead>
                         <tbody>
                           {(logits.selected_patch_ablation.comparison.top_movers || []).slice(0, 5).map((m: AnyRec) => (
                             <tr key={m.token_id}><td className="mono">“{tokLabel(m)}” #{m.token_id}</td><td className="num" style={{ textAlign: "right" }}>{probf(m.prob)}</td><td className="num" style={{ textAlign: "right" }}>{probf(m.baseline_prob)}</td><td className="num" style={{ textAlign: "right" }}>{numf(m.delta_prob, 5)}</td></tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </>
                   ) : (
                     <div className="small faint">
@@ -846,7 +846,7 @@ export function MultimodalWorkbench() {
                   ))}
                 </div>
                 {targetInfo ? (
-                  <table className="t small" style={{ marginTop: 8 }} data-testid="mm-target-table">
+                  <div className="scroll-x"><table className="t small" style={{ marginTop: 8 }} data-testid="mm-target-table">
                     <thead><tr><th>#</th><th>target tok</th><th>predictor pos</th><th>label mask</th><th style={{ textAlign: "right" }}>loss (unmasked value)</th><th>included in loss</th></tr></thead>
                     <tbody>
                       {targetInfo.tokens.map((t: AnyRec) => {
@@ -863,7 +863,7 @@ export function MultimodalWorkbench() {
                         );
                       })}
                     </tbody>
-                  </table>
+                  </table></div>
                 ) : (
                   <div className="small faint" style={{ marginTop: 8 }}>Enter a target caption to score supervised caption tokens and edit their label mask.</div>
                 )}
@@ -919,14 +919,14 @@ export function MultimodalWorkbench() {
                 </div>
                 <div>
                   <span className="label">Initial vs latest step</span>
-                  <table className="t small" data-testid="mm-training-history">
+                  <div className="scroll-x"><table className="t small" data-testid="mm-training-history">
                     <thead><tr><th>step</th><th style={{ textAlign: "right" }}>batch loss</th><th style={{ textAlign: "right" }}>grad norm</th><th>per-fixture losses</th></tr></thead>
                     <tbody>
                       {(training.history || []).slice(-6).map((p: AnyRec) => (
                         <tr key={p.step}><td className="num">{p.step}</td><td className="num" style={{ textAlign: "right" }}>{numf(p.loss, 5)}</td><td className="num" style={{ textAlign: "right" }}>{numf(p.grad_norm, 5)}</td><td className="mm-mono">{(p.per_item || []).map((x: AnyRec) => `${x.shape}:${numf(x.loss, 3)}`).join(" ")}</td></tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
               </div>
             ) : (

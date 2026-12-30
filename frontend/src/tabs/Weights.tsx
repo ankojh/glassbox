@@ -126,12 +126,12 @@ export function Weights() {
         analogy="Like the model’s long-term memory: tuned dials that stay where they are while it writes."
       />
       <WeightsWorkbench mode="v1" compact />
-      <div className="grid2" style={{ gridTemplateColumns: "minmax(260px, 340px) minmax(0, 1fr)" }}>
+      <div className="grid2 list-and-detail" style={{ "--list-min": "260px", "--list-max": "340px" } as React.CSSProperties}>
         <Card title="Tensors" info="tensor" hint={`${tensors.length} total`}>
           <select className="input" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group">
             {groups.map((g) => <option key={g}>{g}</option>)}
           </select>
-          <table className="t">
+          <div className="scroll-x"><table className="t">
             <tbody>
               {inGroup.map((t) => (
                 <tr key={t.name} className={`click ${t.name === name ? "sel" : ""}`} onClick={() => { setName(t.name); setZoom(null); svd.setData(null); }}>
@@ -141,7 +141,7 @@ export function Weights() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           {state && state.modified_weights.length > 0 && (
             <div className="col">
               <span className="label">Modified ({state.modified_weights.length})</span>

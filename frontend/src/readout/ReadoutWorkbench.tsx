@@ -1233,7 +1233,7 @@ export function ReadoutWorkbench({ mode, compact = false }: { mode: Mode; compac
                 <div className="grid2" style={{ gap: 12, marginTop: 4 }}>
                   <div className="col">
                     <span className="label">Grouped direct contributions</span>
-                    <table className="t small" data-testid="readout-direct-grouped">
+                    <div className="scroll-x"><table className="t small" data-testid="readout-direct-grouped">
                       <thead><tr><th>group</th><th style={{ textAlign: "right" }}>value</th></tr></thead>
                       <tbody>
                         {Object.entries(directFocus.grouped || {}).map(([k, v]) => (
@@ -1243,7 +1243,7 @@ export function ReadoutWorkbench({ mode, compact = false }: { mode: Mode; compac
                         <tr><td>reconstructed</td><td className="num" style={{ textAlign: "right" }}>{fmtCell(directFocus.reconstructed, 7)}</td></tr>
                         <tr><td>reconciliation |err|</td><td className="num" style={{ textAlign: "right" }}>{fmtCell(directFocus.reconciliation_abs_error, 3)}</td></tr>
                       </tbody>
-                    </table>
+                    </table></div>
                     <div className="small faint">top positive: {(directFocus.top_positive || []).map((c: AnyObj) => `${c.label} ${fmtCell(c.value, 5)}`).join(", ") || "none"}</div>
                     <div className="small faint">top negative: {(directFocus.top_negative || []).map((c: AnyObj) => `${c.label} ${fmtCell(c.value, 5)}`).join(", ") || "none"}</div>
                   </div>

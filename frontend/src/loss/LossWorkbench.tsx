@@ -475,7 +475,7 @@ export function LossWorkbench() {
                 <div className="small" style={{ marginTop: 6 }}>
                   <b>Formula:</b> <span className="mono">{red?.formula}</span>
                 </div>
-                <table className="t small" style={{ marginTop: 6 }} data-testid="loss-reduction-stages">
+                <div className="scroll-x"><table className="t small" style={{ marginTop: 6 }} data-testid="loss-reduction-stages">
                   <thead><tr><th>stage</th><th>formula</th><th>value</th><th>display</th></tr></thead>
                   <tbody>
                     {(red?.stages || []).map((st: AnyRec, i: number) => (
@@ -487,7 +487,7 @@ export function LossWorkbench() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
                 <div className="row small" style={{ flexWrap: "wrap", gap: 6, marginTop: 6 }}>
                   <span className={`pill ${result.empty_batch?.is_empty ? "warn" : "ok"}`} data-testid="loss-empty-policy">
                     {result.empty_batch?.is_empty ? "EMPTY BATCH POLICY: null loss, no update" : "empty-batch policy: at least one token contributes"}
@@ -558,7 +558,7 @@ export function LossWorkbench() {
                     <div className="mono small" style={{ marginTop: 4 }}>
                       {sel.stable_logsumexp?.formula} · {sel.smoothing?.formula} · ∂L/∂z: {sel.logit_gradient?.formula}
                     </div>
-                    <table className="t small" style={{ marginTop: 6 }} data-testid="loss-selected-steps">
+                    <div className="scroll-x"><table className="t small" style={{ marginTop: 6 }} data-testid="loss-selected-steps">
                       <thead><tr><th>#</th><th>step</th><th>formula</th><th>value</th><th>display</th></tr></thead>
                       <tbody>
                         {(sel.steps || []).map((st: AnyRec, i: number) => (
@@ -571,29 +571,29 @@ export function LossWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                     <div className="grid2" style={{ marginTop: 6 }}>
                       <div>
                         <div className="label">Top logits / probabilities (derived display)</div>
-                        <table className="t small" data-testid="loss-selected-top-logits">
+                        <div className="scroll-x"><table className="t small" data-testid="loss-selected-top-logits">
                           <thead><tr><th>id</th><th>piece</th><th>text</th><th>logit</th><th>prob</th></tr></thead>
                           <tbody>
                             {(sel.top_logits || []).map((r: AnyRec) => (
                               <tr key={r.id}><td className="num">{r.id}</td><td className="mono">{visText(r.piece)}</td><td>{visText(r.text)}</td><td className="num">{numText(r.logit, 6)}</td><td className="num">{numText(r.prob, 5)}</td></tr>
                             ))}
                           </tbody>
-                        </table>
+                        </table></div>
                       </div>
                       <div>
                         <div className="label">Largest logit gradients ∂L/∂z_j</div>
-                        <table className="t small" data-testid="loss-selected-logit-gradient">
+                        <div className="scroll-x"><table className="t small" data-testid="loss-selected-logit-gradient">
                           <thead><tr><th>id</th><th>text</th><th>dL/dz</th><th>prob</th></tr></thead>
                           <tbody>
                             {(sel.logit_gradient?.top || []).map((r: AnyRec) => (
                               <tr key={r.id}><td className="num">{r.id}{r.is_target ? " ★" : ""}</td><td>{visText(r.text)}</td><td className="num">{numText(r.dlogit, 6)}</td><td className="num">{numText(r.prob, 5)}</td></tr>
                             ))}
                           </tbody>
-                        </table>
+                        </table></div>
                       </div>
                     </div>
                   </div>
@@ -634,7 +634,7 @@ export function LossWorkbench() {
                   </div>
                 )}
                 {(result?.edits?.applied || []).length > 0 && (
-                  <table className="t small" style={{ marginTop: 6 }} data-testid="loss-edits-applied">
+                  <div className="scroll-x"><table className="t small" style={{ marginTop: 6 }} data-testid="loss-edits-applied">
                     <thead><tr><th>kind</th><th>example</th><th>pos</th><th>old</th><th>new</th></tr></thead>
                     <tbody>
                       {result.edits.applied.map((ed: AnyRec, i: number) => (
@@ -645,10 +645,10 @@ export function LossWorkbench() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 )}
                 <div className="label" style={{ marginTop: 10 }}>Worst examples (weighted mean token loss, highest first)</div>
-                <table className="t small" data-testid="loss-worst-examples">
+                <div className="scroll-x"><table className="t small" data-testid="loss-worst-examples">
                   <thead><tr><th>ex</th><th>rows</th><th>mean loss</th><th>effective</th><th>worst pos</th><th>worst token</th></tr></thead>
                   <tbody>
                     {(result?.worst_examples || []).map((w: AnyRec) => (
@@ -663,7 +663,7 @@ export function LossWorkbench() {
                     ))}
                     {(result?.worst_examples || []).length === 0 && <tr><td colSpan={6} className="faint">No included target tokens (empty-batch policy).</td></tr>}
                   </tbody>
-                </table>
+                </table></div>
               </div>
             </div>
 
@@ -717,7 +717,7 @@ export function LossWorkbench() {
                 <p className="faint small" style={{ marginTop: 4 }}>{result.dropout?.mask_note}</p>
                 {(result.dropout?.sites || []).length > 0 && (
                   <>
-                    <table className="t small" data-testid="loss-dropout-sites">
+                    <div className="scroll-x"><table className="t small" data-testid="loss-dropout-sites">
                       <thead><tr><th>site</th><th>layer/stream</th><th>forward seed/stream</th><th>shape</th><th>kept / total</th><th>scale</th></tr></thead>
                       <tbody>
                         {result.dropout.sites.slice(0, 16).map((s: AnyRec, i: number) => (
@@ -731,7 +731,7 @@ export function LossWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                     {(() => {
                       const s0 = result.dropout.sites.find((s: AnyRec) => Array.isArray(s.first_token_mask_preview)) || result.dropout.sites[0];
                       const preview: boolean[] = s0?.first_token_mask_preview || [];
@@ -772,14 +772,14 @@ export function LossWorkbench() {
                           <span className="pill">total norm {numText(result.gradients.total_norm, 6)}</span>
                           <span className="pill">{intf(result.gradients.tensor_count)} tensors · {intf(result.gradients.total_numel)} params</span>
                         </div>
-                        <table className="t small" style={{ marginTop: 4 }}>
+                        <div className="scroll-x"><table className="t small" style={{ marginTop: 4 }}>
                           <thead><tr><th>tensor</th><th>shape</th><th>used</th><th>finite</th><th>norm</th><th>max |g|</th></tr></thead>
                           <tbody>
                             {(result.gradients.tensors || []).slice(0, 12).map((t: AnyRec) => (
                               <tr key={t.name}><td className="mono">{t.name}</td><td className="mono">{(t.shape || []).join("×")}</td><td>{String(t.used)}</td><td>{String(t.finite)}</td><td className="num">{numText(t.norm, 6)}</td><td className="num">{numText(t.max_abs, 6)}</td></tr>
                             ))}
                           </tbody>
-                        </table>
+                        </table></div>
                         <div className="faint" style={{ marginTop: 2 }}>{result.gradients.note}</div>
                       </>
                     ) : (

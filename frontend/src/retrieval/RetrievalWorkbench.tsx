@@ -187,7 +187,7 @@ function AttentionPanel({ attention }: { attention: AnyRec | null | undefined })
           <div className="retr-grid2">
             <div>
               <span className="label">Top layer / head links</span>
-              <table className="t small" data-testid="retrieval-attention-heads">
+              <div className="scroll-x"><table className="t small" data-testid="retrieval-attention-heads">
                 <thead><tr><th>layer</th><th>head</th><th style={{ textAlign: "right" }}>mean mass</th><th style={{ textAlign: "right" }}>prompt fraction</th></tr></thead>
                 <tbody>
                   {(links.top_heads || []).map((h: AnyRec, i: number) => (
@@ -198,11 +198,11 @@ function AttentionPanel({ attention }: { attention: AnyRec | null | undefined })
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </div>
             <div>
               <span className="label">Top source key tokens</span>
-              <table className="t small" data-testid="retrieval-attention-keys">
+              <div className="scroll-x"><table className="t small" data-testid="retrieval-attention-keys">
                 <thead><tr><th>key</th><th>token in prompt</th><th style={{ textAlign: "right" }}>mean mass</th><th style={{ textAlign: "right" }}>source share</th></tr></thead>
                 <tbody>
                   {(links.top_keys || []).map((k: AnyRec) => (
@@ -214,14 +214,14 @@ function AttentionPanel({ attention }: { attention: AnyRec | null | undefined })
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </div>
           </div>
         </>
       ) : null}
       <div>
         <span className="label">Per-chunk attention mass (included prompt chunks)</span>
-        <table className="t small" data-testid="retrieval-attention-chunks">
+        <div className="scroll-x"><table className="t small" data-testid="retrieval-attention-chunks">
           <thead><tr><th>chunk</th><th>source / offsets</th><th style={{ textAlign: "right" }}>mean mass</th><th style={{ textAlign: "right" }}>prompt fraction</th><th>selected</th></tr></thead>
           <tbody>
             {(attention.per_chunk || []).map((c: AnyRec) => (
@@ -235,7 +235,7 @@ function AttentionPanel({ attention }: { attention: AnyRec | null | undefined })
             ))}
             {(attention.per_chunk || []).length === 0 && <tr><td colSpan={5} className="faint">no chunks in submitted prompt</td></tr>}
           </tbody>
-        </table>
+        </table></div>
       </div>
       <div className="small faint">
         {links?.formula || "captured attention pattern rows from the real model forward; masked future keys have zero weight"}
@@ -827,14 +827,14 @@ export function RetrievalWorkbench() {
             <div className="col" style={{ gap: 6 }} data-testid="retrieval-target-measurement">
               <div className="label-row"><span className="label">Measured target score change</span><span className="small faint">target {JSON.stringify(targetMeasurement.target_text)} · {targetMeasurement.target_token_count} token(s)</span></div>
               <div className="retr-grid2">
-                <table className="t small">
+                <div className="scroll-x"><table className="t small">
                   <thead><tr><th>measurement</th><th style={{ textAlign: "right" }}>with context</th><th style={{ textAlign: "right" }}>without context</th><th style={{ textAlign: "right" }}>delta (with − without)</th></tr></thead>
                   <tbody>
                     <tr><td>sum log-probability</td><td className="num" style={{ textAlign: "right" }}>{numf(targetMeasurement.with_context?.logprob_sum, 6)}</td><td className="num" style={{ textAlign: "right" }}>{numf(targetMeasurement.without_context?.logprob_sum, 6)}</td><td className="num" style={{ textAlign: "right" }} data-testid="retrieval-target-delta"><b>{numf(targetMeasurement.delta_logprob_sum, 6)}</b></td></tr>
                     <tr><td>mean log-probability / token</td><td className="num" style={{ textAlign: "right" }}>{numf(targetMeasurement.with_context?.logprob_mean, 6)}</td><td className="num" style={{ textAlign: "right" }}>{numf(targetMeasurement.without_context?.logprob_mean, 6)}</td><td className="num" style={{ textAlign: "right" }}>{numf(targetMeasurement.delta_logprob_mean, 6)}</td></tr>
                     <tr><td>first token probability</td><td className="num" style={{ textAlign: "right" }}>{probf(targetMeasurement.first_token?.prob_with)}</td><td className="num" style={{ textAlign: "right" }}>{probf(targetMeasurement.first_token?.prob_without)}</td><td className="num" style={{ textAlign: "right" }}>{numf(targetMeasurement.first_token?.delta_logprob, 6)} logprob</td></tr>
                   </tbody>
-                </table>
+                </table></div>
                 <div className="small">
                   <div><b>target token ids</b>: <span className="mono">{JSON.stringify(targetMeasurement.target_token_ids)}</span></div>
                   <div className="faint">{targetMeasurement.formula}</div>

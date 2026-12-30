@@ -371,7 +371,7 @@ export function FitWorkbench() {
             <div className="row" style={{ flexWrap: "wrap", gap: 8, marginTop: 4 }}>
               <Field label="Corpus dataset (split ready)">
                 <select className="input" aria-label="Fit corpus dataset" data-testid="fit-dataset-select"
-                  value={datasetId} onChange={(e) => { setDatasetId(e.target.value); setPlanId(""); }} style={{ minWidth: 220 }}>
+                  value={datasetId} onChange={(e) => { setDatasetId(e.target.value); setPlanId(""); }} style={{ minWidth: "min(220px, 100%)" }}>
                   {datasets.length === 0 && <option value="">— no datasets yet —</option>}
                   {datasets.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -382,7 +382,7 @@ export function FitWorkbench() {
               </Field>
               <Field label="or existing batch plan (blank = create fresh plan)">
                 <select className="input" aria-label="Fit batch plan" data-testid="fit-plan-select"
-                  value={planId} onChange={(e) => setPlanId(e.target.value)} style={{ minWidth: 200 }}>
+                  value={planId} onChange={(e) => setPlanId(e.target.value)} style={{ minWidth: "min(200px, 100%)" }}>
                   <option value="">— create fresh plan from dataset —</option>
                   {plans.map((p) => (
                     <option key={p.plan_id} value={p.plan_id}>
@@ -579,7 +579,7 @@ export function FitWorkbench() {
                 <div className="label">4 · Pinned checkpoints for comparison</div>
                 {!job.pins || job.pins.length === 0 ? <p className="faint small">No pins yet. Pause at a step and Pin checkpoint to snapshot weights, isolated validation loss and fixed-prompt samples.</p> : (
                   <div style={{ maxHeight: 210, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6, padding: 4 }}>
-                    <table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="fit-pins-table">
+                    <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="fit-pins-table">
                       <thead><tr><th align="left">pin</th><th>step</th><th align="right">val loss</th><th align="right">ppl</th><th align="left">sample</th><th /></tr></thead>
                       <tbody>
                         {(job.pins || []).map((p: AnyRec) => (
@@ -593,7 +593,7 @@ export function FitWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                   </div>
                 )}
                 {compareRows && (
@@ -626,7 +626,7 @@ export function FitWorkbench() {
                 </div>
                 <div className="row" style={{ flexWrap: "wrap", gap: 8, marginTop: 8 }}>
                   <Field label="reset choice">
-                    <select className="input" data-testid="fit-reset-select" value={resetChoice} onChange={(e) => setResetChoice(e.target.value)} style={{ minWidth: 160 }}>
+                    <select className="input" data-testid="fit-reset-select" value={resetChoice} onChange={(e) => setResetChoice(e.target.value)} style={{ minWidth: "min(160px, 100%)" }}>
                       <option value="moments">moments only</option>
                       <option value="optimizer_state">optimizer state (step 0)</option>
                       <option value="curves">curves / samples</option>
@@ -681,7 +681,7 @@ export function FitWorkbench() {
                   <b>Raw training points</b> ({trainPts.length} saved)
                   {trainPts.length > 0 && (
                     <div style={{ maxHeight: 155, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6, padding: 4, marginTop: 3 }}>
-                      <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
                         <thead><tr><th align="left">step</th><th align="right">loss</th><th align="right">grad</th><th align="right">update</th><th align="right">lr</th><th align="right">tok/s</th><th align="left">noisy</th></tr></thead>
                         <tbody>
                           {[...trainPts].slice(-30).reverse().map((p: AnyRec) => (
@@ -696,7 +696,7 @@ export function FitWorkbench() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </div>
                   )}
                 </div>
@@ -704,7 +704,7 @@ export function FitWorkbench() {
                   <b>Raw validation points</b> ({valPts.length} saved)
                   {valPts.length > 0 && (
                     <div style={{ maxHeight: 120, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6, padding: 4, marginTop: 3 }}>
-                      <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
                         <thead><tr><th align="left">step</th><th align="right">loss</th><th align="right">ppl</th><th align="right">tokens</th><th align="right">examples</th><th align="left">noisy</th></tr></thead>
                         <tbody>
                           {[...valPts].slice(-30).reverse().map((p: AnyRec, i: number) => (
@@ -718,7 +718,7 @@ export function FitWorkbench() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </div>
                   )}
                 </div>

@@ -145,7 +145,7 @@ export function EvalDrilldownPanel() {
                 <div className="small" style={{ marginTop: 6 }}>
                   raw target logit <b className="num">{numText(sel.target_logit)}</b> · logsumexp <b className="num">{numText(sel.stable_logsumexp?.logsumexp)}</b> · target logprob <b className="num">{numText(sel.target_logprob)}</b>
                 </div>
-                <table className="small" style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}>
+                <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}>
                   <thead><tr><th align="left">top logits at this exact row</th><th align="right">logit</th><th align="right">prob</th><th align="left">token</th></tr></thead>
                   <tbody>
                     {topLogits.map((t) => (
@@ -157,7 +157,7 @@ export function EvalDrilldownPanel() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               </div>
               <div>
                 <span className="label">Window tokens ({windowTokens.length} shown, target marked)</span>

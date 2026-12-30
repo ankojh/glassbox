@@ -1269,7 +1269,7 @@ export function MlpWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
                 <span className="pill">down_proj {formulaCmp.capabilities?.down_present ? "present" : "absent"}</span>
                 <span className="pill">down bias once {String(formulaCmp.down_bias_included_once)}</span>
               </div>
-              <table className="table small" style={{ marginTop: 8 }} data-testid="mlp-formula-table">
+              <div className="scroll-x"><table className="table small" style={{ marginTop: 8 }} data-testid="mlp-formula-table">
                 <thead>
                   <tr><th>formula</th><th>capability</th><th>activation at neuron {selInfo.neuron}</th><th>out coord {selInfo.out_coord} contribution</th><th>output (+bias once)</th><th>source</th></tr>
                 </thead>
@@ -1291,7 +1291,7 @@ export function MlpWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
                     <td className="small faint">{formulaCmp.plain?.source || "—"}</td>
                   </tr>
                 </tbody>
-              </table>
+              </table></div>
               <div className="small" style={{ marginTop: 6 }} data-testid="mlp-formula-diff">
                 {formulaCmp.difference_plain_minus_gated ? (
                   <>

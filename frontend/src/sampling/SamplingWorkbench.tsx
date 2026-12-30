@@ -147,7 +147,7 @@ function DraftValues({ before, after }: { before: AnyObj; after: AnyObj }) {
     { label: "stop reason", b: before.outcome?.stop?.reason, a: after.outcome?.stop?.reason },
   ];
   return (
-    <table className="t small" data-testid="sampling-preview-diff-table">
+    <div className="scroll-x"><table className="t small" data-testid="sampling-preview-diff-table">
       <thead><tr><th>field</th><th>current workspace chain (before)</th><th>candidate (after)</th></tr></thead>
       <tbody>
         {rows.map((r) => (
@@ -158,7 +158,7 @@ function DraftValues({ before, after }: { before: AnyObj; after: AnyObj }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 

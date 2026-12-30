@@ -64,7 +64,7 @@ function SummaryPreview({ summary, testid, label }: { summary: any; testid?: str
 function StatLine({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="row small" style={{ alignItems: "baseline", gap: 8, flexWrap: "wrap", marginTop: 3 }}>
-      <span className="label" style={{ margin: 0, minWidth: 150 }}>{label}</span>
+      <span className="label" style={{ margin: 0, minWidth: "min(150px, 100%)" }}>{label}</span>
       <span className="mono">{children}</span>
     </div>
   );
@@ -369,7 +369,7 @@ export function OptimizerWorkbench() {
             <div className="row" style={{ flexWrap: "wrap", gap: 8, marginTop: 4 }}>
               <Field label="Completed backward trace">
                 <select className="input" aria-label="Optimizer backward trace" data-testid="optimizer-trace-select"
-                  value={traceId} onChange={(e) => setTraceId(e.target.value)} style={{ minWidth: 280 }}>
+                  value={traceId} onChange={(e) => setTraceId(e.target.value)} style={{ minWidth: "min(280px, 100%)" }}>
                   {eligible.length === 0 && <option value="">— no completed backward traces (run Backward above) —</option>}
                   {eligible.map((t) => (
                     <option key={t.trace_id} value={t.trace_id}>
@@ -393,7 +393,7 @@ export function OptimizerWorkbench() {
             <div className="row" style={{ flexWrap: "wrap", gap: 8, marginTop: 8 }}>
               <Field label="Accumulate another completed trace (unequal microbatches weighted by valid tokens)">
                 <select className="input" aria-label="Optimizer handoff trace" data-testid="optimizer-handoff-trace-select"
-                  value={handoffTrace} onChange={(e) => setHandoffTrace(e.target.value)} style={{ minWidth: 240 }}>
+                  value={handoffTrace} onChange={(e) => setHandoffTrace(e.target.value)} style={{ minWidth: "min(240px, 100%)" }}>
                   {eligible.length === 0 && <option value="">— none —</option>}
                   {eligible.map((t) => <option key={t.trace_id} value={t.trace_id}>{t.trace_id} · weight {t.binding?.plan_id || "plan"}</option>)}
                 </select>
@@ -492,7 +492,7 @@ export function OptimizerWorkbench() {
                   {session.accumulation?.formula} · total valid tokens = {numText(session.accumulation?.total_valid_tokens, 6)}
                 </div>
                 {(session.accumulation?.microbatches || []).length > 0 ? (
-                  <table className="small" style={{ width: "100%", borderCollapse: "collapse", marginTop: 4 }}>
+                  <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse", marginTop: 4 }}>
                     <thead><tr><th align="left">#</th><th align="left">trace</th><th align="left">plan</th><th align="right">valid tokens</th><th align="right">present</th><th align="right">zero</th><th align="left">edited</th></tr></thead>
                     <tbody>
                       {session.accumulation.microbatches.map((m: AnyRec) => (
@@ -503,14 +503,14 @@ export function OptimizerWorkbench() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 ) : <p className="faint small">No accumulated microbatch gradients (consumed by pending step or none handed off).</p>}
               </div>
 
               <div>
                 <div className="label">3 · Editable parameter groups (freeze / hyperparameter overrides / membership)</div>
                 <div data-testid="optimizer-groups" style={{ maxHeight: 190, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6, padding: 4, marginTop: 4 }}>
-                  <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
                     <thead><tr><th align="left">group</th><th align="right">members</th><th align="left">eff. lr / wd</th><th align="left">frozen</th><th /></tr></thead>
                     <tbody>
                       {groups.map((g) => (
@@ -528,7 +528,7 @@ export function OptimizerWorkbench() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
                 {groupDraft && activeGroup && (
                   <div style={{ border: "1px solid var(--border)", borderRadius: 6, padding: 8, marginTop: 6, background: "var(--surface-2)" }}>

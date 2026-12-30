@@ -710,7 +710,7 @@ export function RuntimeWorkbench() {
           </div>
           <div className="rt-controls">
             <Field label="Prompt (≤512 chars, ≤64 tokens)">
-              <input className="input" value={prompt} maxLength={512} onChange={(e) => setPrompt(e.target.value)} data-testid="runtime-profile-prompt" style={{ minWidth: 240 }} />
+              <input className="input" value={prompt} maxLength={512} onChange={(e) => setPrompt(e.target.value)} data-testid="runtime-profile-prompt" style={{ minWidth: "min(240px, 100%)" }} />
             </Field>
             <Field label="Max new tokens (1–32)">
               <input className="input num" type="number" min={1} max={32} value={maxNew} onChange={(e) => setMaxNew(Math.max(1, Math.min(32, Math.round(Number(e.target.value) || 1))))} data-testid="runtime-profile-maxnew" style={{ width: 76 }} />

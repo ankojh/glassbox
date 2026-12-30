@@ -604,7 +604,7 @@ export function Memory3DWorkbench({
               {Array.isArray(occupancy.recent_events) && occupancy.recent_events.length > 0 && (
                 <details className="mem-details">
                   <summary>Recent cache audit events ({occupancy.recent_events.length})</summary>
-                  <table className="t small" data-testid="memory-cache-events-table">
+                  <div className="scroll-x"><table className="t small" data-testid="memory-cache-events-table">
                     <thead><tr><th>seq</th><th>op</th><th>reason</th><th>slots</th><th>bytes</th><th>rev</th></tr></thead>
                     <tbody>
                       {occupancy.recent_events.map((ev: AnyObj) => (
@@ -618,7 +618,7 @@ export function Memory3DWorkbench({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 </details>
               )}
             </div>

@@ -212,7 +212,7 @@ function Steering() {
           <span className="label">2. Apply it</span>
           {state!.vectors.length === 0 ? <span className="faint">No vectors yet. Build one on the left, or save one from Embeddings or MLP.</span> : (
             <>
-              <table className="t">
+              <div className="scroll-x"><table className="t">
                 <thead><tr><th>vector</th><th>source</th><th style={{ textAlign: "right" }}>size</th><th></th></tr></thead>
                 <tbody>
                   {state!.vectors.map((v) => (
@@ -222,7 +222,7 @@ function Steering() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
               <Slider label={`coefficient for "${vname}"`} info="steering_coefficient" value={coef} min={-20} max={20} step={0.5} onChange={setCoef} />
               <div className="row">
                 <select className="input" value={hook} onChange={(e) => setHook(e.target.value)} aria-label="Hook point">

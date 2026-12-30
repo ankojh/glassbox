@@ -261,7 +261,7 @@ function OutputPanel({ engine }: { engine: AnyRec | null }) {
       {out.tokens && out.tokens.length > 0 && (
         <details open>
           <summary className="small">Committed tokens ({out.tokens.length})</summary>
-          <table className="table small" data-testid="structured-output-tokens">
+          <div className="scroll-x"><table className="table small" data-testid="structured-output-tokens">
             <thead><tr><th>#</th><th>id</th><th>text</th><th>bytes</th><th>source</th><th>constrained p</th><th>raw p</th></tr></thead>
             <tbody>
               {out.tokens.map((t: AnyRec) => (
@@ -274,13 +274,13 @@ function OutputPanel({ engine }: { engine: AnyRec | null }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </details>
       )}
       {engine.history && engine.history.length > 0 && (
         <details>
           <summary className="small">Step history ({engine.history.length})</summary>
-          <table className="table small" data-testid="structured-history">
+          <div className="scroll-x"><table className="table small" data-testid="structured-history">
             <thead><tr><th>step</th><th>id</th><th>bytes</th><th>kind</th><th>source</th><th>allowed</th><th>status after</th></tr></thead>
             <tbody>
               {engine.history.slice(-16).map((h: AnyRec) => (
@@ -293,7 +293,7 @@ function OutputPanel({ engine }: { engine: AnyRec | null }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </details>
       )}
       {events.length > 0 && (

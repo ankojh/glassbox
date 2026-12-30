@@ -623,16 +623,16 @@ export function AdaptWorkbench() {
                   <span className="label">effective delta matrix preview · {selectedAdapter.name}</span>
                   <div className="row" style={{ flexWrap: "wrap", gap: 8, marginTop: 3 }}>
                     {(selectedAdapter.effective_deltas || []).slice(0, 4).map((d: AnyRec) => (
-                      <div key={d.tensor} className="card" style={{ padding: 6, minWidth: 220 }}>
+                      <div key={d.tensor} className="card" style={{ padding: 6, minWidth: "min(220px, 100%)" }}>
                         <div className="mono small">{d.tensor}</div>
                         <div className="small faint">{d.shape?.join("×")} · rank {d.rank}→{d.rank_effective} · L2 {numText(d.l2, 4)} · {d.all_zero ? "all zero" : `${d.nonzero} nonzero`}</div>
-                        <table className="table" style={{ fontSize: 10 }}>
+                        <div className="scroll-x"><table className="table" style={{ fontSize: 10 }}>
                           <tbody>
                             {(d.preview || []).slice(0, 4).map((row: number[], ri: number) => (
                               <tr key={ri}>{row.slice(0, 4).map((v: number, ci: number) => <td key={ci} className="num">{numText(v, 3)}</td>)}</tr>
                             ))}
                           </tbody>
-                        </table>
+                        </table></div>
                       </div>
                     ))}
                   </div>
@@ -704,7 +704,7 @@ export function AdaptWorkbench() {
               </div>
               <div className="row" style={{ flexWrap: "wrap", gap: 10, marginTop: 6, alignItems: "center" }}>
                 {evalSplit === "test" && <Check label="I confirm this explicit final test on held-out test rows" checked={confirmFinal} onChange={setConfirmFinal} />}
-                <Field label="probe text for logits/weight drift"><input className="input" data-testid="adapt-eval-probe" style={{ minWidth: 260 }} value={evalProbe} onChange={(e) => setEvalProbe(e.target.value)} /></Field>
+                <Field label="probe text for logits/weight drift"><input className="input" data-testid="adapt-eval-probe" style={{ minWidth: "min(260px, 100%)" }} value={evalProbe} onChange={(e) => setEvalProbe(e.target.value)} /></Field>
                 <button type="button" className={`btn ${evalSplit === "test" ? "danger" : "primary"}`} data-testid="adapt-eval-button" disabled={!!busy || !chosenDataset || (evalSplit === "test" && !confirmFinal)} onClick={() => void runEvaluation()}>Evaluate held-out & drift</button>
                 <Loading on={busy === "eval"} label="evaluating…" />
               </div>
@@ -732,7 +732,7 @@ export function AdaptWorkbench() {
                   <div className="grid2" style={{ marginTop: 8 }}>
                     <div className="card" style={{ padding: 8 }}>
                       <span className="label">Held-out quality (base vs adapted, same examples/config)</span>
-                      <table className="table small" style={{ marginTop: 4 }}>
+                      <div className="scroll-x"><table className="table small" style={{ marginTop: 4 }}>
                         <thead><tr><th>metric</th><th>base</th><th>adapted</th><th>Δ adapted − base</th></tr></thead>
                         <tbody>
                           <tr><td>NLL (nats/token)</td><td className="num">{numText(bq?.nll_mean, 5)}</td><td className="num">{numText(aq?.nll_mean, 5)}</td><td className="num">{numText(cmp?.delta_nll_adapted_minus_base, 5)}</td></tr>
@@ -741,7 +741,7 @@ export function AdaptWorkbench() {
                           <tr><td>bits per byte</td><td className="num">{numText(bq?.bits_per_byte, 5)}</td><td className="num">{numText(aq?.bits_per_byte, 5)}</td><td className="num">{numText(cmp?.delta_bits_per_byte, 5)}</td></tr>
                           <tr><td>scored tokens / windows</td><td className="num">{intText(bq?.token_count)} / {bq?.windows_evaluated}</td><td className="num">{intText(aq?.token_count)} / {aq?.windows_evaluated}</td><td className="num">—</td></tr>
                         </tbody>
-                      </table>
+                      </table></div>
                       <div className="small faint" style={{ marginTop: 4 }}>
                         paired: {paired?.available ? `${paired.token_pairs} aligned tokens over ${paired.example_count} examples; mean ΔNLL ${numText(paired.paired?.mean_delta, 5)}, bootstrap 95% CI [${numText(paired.paired?.ci95_lower, 5)}, ${numText(paired.paired?.ci95_upper, 5)}]; improved/regressed/tied tokens ${paired.improved_tokens}/${paired.regressed_tokens}/${paired.tied_tokens}` : `unavailable (${paired?.reason || "no pairs"})`}
                       </div>

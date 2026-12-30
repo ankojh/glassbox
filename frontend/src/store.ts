@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { isNarrow, panelFolded } from "./layout/narrow";
 import type { FlowData, SamplerPreview } from "./flow/samplerPreview";
 import type {
   ControlBookmark,
@@ -840,8 +841,7 @@ export const useLab = create<Store>((set, get) => ({
     try { localStorage.setItem("lab-rail", JSON.stringify(next)); } catch {}
   },
   toggleRail: (tab) => {
-    const cur = get().railCollapsed[tab] ?? (tab === "flow");
-    get().setRailCollapsed(tab, !cur);
+    get().setRailCollapsed(tab, !panelFolded(get().railCollapsed, tab, isNarrow()));
   },
   setFlowState: (patch) =>
     set((s) => ({

@@ -318,7 +318,7 @@ function PreviewPane({ data }: { data: any }) {
             title="Parameter count per block (derived before allocation)"
             hint={`total ${Number(p.params.total).toLocaleString()} parameters · tied rows counted once`}
           >
-            <table className="t" data-testid="builder-params-table">
+            <div className="scroll-x"><table className="t" data-testid="builder-params-table">
               <thead><tr><th>block</th><th style={{ textAlign: "right" }}>parameters</th><th>breakdown / tied rows</th></tr></thead>
               <tbody>
                 {(p.params.components || []).map((c: any) => (
@@ -350,7 +350,7 @@ function PreviewPane({ data }: { data: any }) {
                   <td className="small faint">{p.params.moe?.enabled ? p.params.moe.active_definition : "dense forward uses all stored parameters"}</td>
                 </tr>
               </tbody>
-            </table>
+            </table></div>
             <p className="small mono" style={{ marginTop: 6 }}>{p.params.formula}</p>
             <Explain title="Why tied rows are counted once">
               <p>When the embedding table and output head are tied, the checkpoint stores only <span className="mono">embed_tokens.weight</span> (or GPT-2 <span className="mono">wte.weight</span>). Its V×d rows are used for both lookup and logits, so they are counted once. Untied families store a separate V×d <span className="mono">lm_head.weight</span> and the preview adds it explicitly. GPT-2 also stores a P×d learned position table.</p>
@@ -377,7 +377,7 @@ function PreviewPane({ data }: { data: any }) {
 
           <div className="grid2">
             <Card title="Training buffers (derived estimates)" hint="not allocated by creation or preview">
-              <table className="t">
+              <div className="scroll-x"><table className="t">
                 <tbody>
                   <tr><td>fp32 weights</td><td className="num">{fmtBytes(p.training_buffers.weights_f32_bytes)}</td></tr>
                   <tr><td>fp32 gradients</td><td className="num">{fmtBytes(p.training_buffers.gradients_f32_bytes)}</td></tr>
@@ -387,7 +387,7 @@ function PreviewPane({ data }: { data: any }) {
                   <tr><td>loaded inference model (W + preserved original)</td><td className="num">{fmtBytes(p.training_buffers.loaded_inference_model_bytes)}</td></tr>
                   <tr><td>checkpoint safetensors (F32)</td><td className="num">{fmtBytes(p.training_buffers.checkpoint_f32_storage_bytes)}</td></tr>
                 </tbody>
-              </table>
+              </table></div>
               <p className="faint small">{p.training_buffers.basis}. {p.training_buffers.activation_scratch}.</p>
             </Card>
             <Card title="Memory budget & KV growth" hint={`within limits ${String(p.memory.within_limits)}`}>
@@ -402,14 +402,14 @@ function PreviewPane({ data }: { data: any }) {
                 {p.memory.kv_window_bounded_bytes_fp32 != null && <span className="pill">window-bounded {fmtBytes(p.memory.kv_window_bounded_bytes_fp32)}</span>}
               </div>
               <p className="faint small" style={{ marginTop: 6 }}>{p.memory.kv_note}</p>
-              <table className="t">
+              <div className="scroll-x"><table className="t">
                 <thead><tr><th>context tokens</th><th style={{ textAlign: "right" }}>KV cache bytes (fp32)</th></tr></thead>
                 <tbody>
                   {(p.memory.kv_growth || []).map((r: any) => (
                     <tr key={r.tokens}><td className="num">{r.tokens}</td><td className="num" style={{ textAlign: "right" }}>{Number(r.bytes_fp32).toLocaleString()} ({fmtBytes(r.bytes_fp32)})</td></tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </Card>
           </div>
 
@@ -432,14 +432,14 @@ function PreviewPane({ data }: { data: any }) {
             </div>
             <details className="explain">
               <summary>Tensor inventory ({p.tensor_inventory?.length ?? 0} storages)</summary>
-              <table className="t">
+              <div className="scroll-x"><table className="t">
                 <thead><tr><th>tensor</th><th>shape</th><th style={{ textAlign: "right" }}>values</th></tr></thead>
                 <tbody>
                   {(p.tensor_inventory || []).map((t: any) => (
                     <tr key={t.name}><td className="mono small">{t.name}</td><td className="mono small">[{t.shape.join("×")}]</td><td className="num" style={{ textAlign: "right" }}>{Number(t.numel).toLocaleString()}</td></tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </details>
           </Card>
         </>
@@ -787,7 +787,7 @@ export function Builder() {
               <span>The active model <span className="mono">{activeId}</span> was randomly initialized from scratch by the builder. Its outputs are meaningless tokens, not useful language yet.</span>
             </div>
           )}
-          <div className="grid2" style={{ gridTemplateColumns: "minmax(320px, 460px) minmax(0, 1fr)", alignItems: "start" }}>
+          <div className="grid2 list-and-detail" style={{ "--list-min": "320px", "--list-max": "460px" } as React.CSSProperties}>
             <div className="col" style={{ gap: 14 }}>
               <Card
                 title="Model specification"

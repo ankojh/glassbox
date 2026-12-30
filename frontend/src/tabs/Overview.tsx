@@ -441,14 +441,14 @@ function Numbers() {
           sub={a.position_scheme === "learned_absolute_table" ? `learned position table · ${a.position_table_rows ?? a.max_position_embeddings} rows (no RoPE)` : `RoPE base ${a.rope_theta}${cross ? " · separate source/target axes" : ""}`}
         />
       </div>
-      <table className="t">
+      <div className="scroll-x"><table className="t">
         <thead><tr><th>Where the parameters live</th><th style={{ textAlign: "right" }}>count</th><th style={{ textAlign: "right" }}>share</th></tr></thead>
         <tbody>
           {rows.map(([k, v]) => (
             <tr key={k}><td>{k}</td><td className="num" style={{ textAlign: "right" }}>{Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 })}</td><td className="num" style={{ textAlign: "right" }}>{((Number(v) / p.total) * 100).toFixed(1)}%</td></tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </Card>
   );
 }

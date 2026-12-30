@@ -558,7 +558,7 @@ export function EvaluationWorkbench() {
 
                 <div className="grid2" style={{ marginTop: 10, alignItems: "start" }}>
                   <Card title="Top-k accuracy & exact match" hint="deterministic rank with lowest-id tie break">
-                    <table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-topk-table">
+                    <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-topk-table">
                       <thead><tr><th align="left">metric</th><th align="right">accuracy</th><th align="right">correct</th><th align="right">weight</th></tr></thead>
                       <tbody>
                         {Object.entries(res.metrics?.top_k_accuracy || {}).map(([k, v]) => (
@@ -576,13 +576,13 @@ export function EvaluationWorkbench() {
                           <td align="right" className="mono">{intText(res.metrics?.exact_match?.sequence_example_count)} windows</td>
                         </tr>
                       </tbody>
-                    </table>
+                    </table></div>
                     <p className="faint small" style={{ marginTop: 6 }}>
                       Bytes accounting: rendered {intText(res.bytes?.rendered_utf8_bytes)} B = template-only {intText(res.bytes?.template_only_utf8_bytes)} B + content {intText(res.bytes?.content_utf8_bytes)} B; scored union {intText(res.bytes?.scored_utf8_bytes)} B; unscored rendered {intText(res.bytes?.unscored_rendered_utf8_bytes)} B; zero-span scored tokens (BOS/EOS/special) {intText(res.bytes?.zero_span_target_tokens)} contribute NLL but no byte span; invalid offsets {intText(res.bytes?.invalid_span_target_tokens)}.
                     </p>
                     <details className="explain">
                       <summary>Per-example summaries ({res.examples?.length ?? 0} windows)</summary>
-                      <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
                         <thead><tr><th align="left">#</th><th align="left">row</th><th align="right">tokens</th><th align="right">NLL</th><th align="right">acc</th><th align="right">BPB</th><th align="right">dropped</th></tr></thead>
                         <tbody>
                           {(res.examples || []).map((e: AnyRec) => (
@@ -597,12 +597,12 @@ export function EvaluationWorkbench() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </details>
                   </Card>
 
                   <Card title="Calibration bins" hint={`ECE ${numText(res.calibration?.ece)} · MCE ${numText(res.calibration?.mce)}`}>
-                    <table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-calibration-table">
+                    <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-calibration-table">
                       <thead><tr><th align="left">confidence bin</th><th align="right">count</th><th align="right">weight</th><th align="right">mean conf</th><th align="right">accuracy</th><th align="right">gap</th></tr></thead>
                       <tbody>
                         {(res.calibration?.bins_detail || []).map((b: AnyRec) => (
@@ -616,7 +616,7 @@ export function EvaluationWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                     <p className="faint small">Equal-width bins over [0,1], top-1 predicted probability vs top-1 correctness, weighted by token weights; ECE = Σ (W_b/W)·|accuracy_b − confidence_b|.</p>
                   </Card>
                 </div>
@@ -633,7 +633,7 @@ export function EvaluationWorkbench() {
                     </div>
                     <details className="explain" style={{ marginTop: 6 }}>
                       <summary>Per-target token accuracy ({res.confusion?.by_target?.length ?? 0} shown)</summary>
-                      <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
                         <thead><tr><th align="left">target token</th><th align="right">count</th><th align="right">correct</th><th align="right">acc</th><th align="right">mean NLL</th></tr></thead>
                         <tbody>
                           {(res.confusion?.by_target || []).map((t: AnyRec) => (
@@ -646,12 +646,12 @@ export function EvaluationWorkbench() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </details>
                   </Card>
                   <Card title="Context retention probes & deterministic ablations" hint="positions reset to 0; no RNG">
                     {res.probes?.available ? (
-                      <table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-probes-table">
+                      <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-probes-table">
                         <thead><tr><th align="left">context K</th><th align="right">count</th><th align="right">mean NLL</th><th align="right">Δ vs full</th><th align="right">retention</th></tr></thead>
                         <tbody>
                           {(res.probes?.table || []).map((row: AnyRec) => (
@@ -664,10 +664,10 @@ export function EvaluationWorkbench() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     ) : <p className="faint small">Probes unavailable: {res.probes?.reason || "not requested"} (full-window mean NLL {numText(res.probes?.full_window_mean_nll)}).</p>}
                     <p className="faint small">Selected {res.probes?.selected_positions ?? 0}/{res.probes?.eligible_positions ?? 0} deterministic positions; Δ = probe NLL − full-window NLL (positive means less context is worse).</p>
-                    <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
                       <thead><tr><th align="left">ablation</th><th align="left">kind</th><th align="right">mean NLL</th><th align="right">Δ vs full</th><th align="left">note</th></tr></thead>
                       <tbody>
                         {(res.ablations || []).map((a: AnyRec) => (
@@ -680,17 +680,17 @@ export function EvaluationWorkbench() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                     <details className="explain" style={{ marginTop: 6 }}>
                       <summary>Position buckets (available input context length inside each window)</summary>
-                      <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
                         <thead><tr><th align="left">context bucket</th><th align="right">tokens</th><th align="right">mean NLL</th></tr></thead>
                         <tbody>
                           {(res.position_buckets || []).map((b: AnyRec) => (
                             <tr key={b.bucket}><td>{b.bucket}</td><td align="right" className="mono">{b.token_count}</td><td align="right" className="mono">{numText(b.mean_nll)}</td></tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     </details>
                   </Card>
                 </div>
@@ -829,14 +829,14 @@ export function EvaluationWorkbench() {
                         <span className="pill">Δ seq exact <b className="num">{numText(p.deltas?.sequence_exact_match)}</b></span>
                         <span className="pill mono">weights {shortHash(p.candidate_subject?.weights_digest, 16)} vs {shortHash(p.baseline_subject?.weights_digest, 16)}</span>
                       </div>
-                      <table className="small" style={{ width: "100%", borderCollapse: "collapse", marginTop: 6 }} data-testid="eval-pair-deltas">
+                      <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse", marginTop: 6 }} data-testid="eval-pair-deltas">
                         <thead><tr><th align="left">top-k delta</th><th align="right">Δ accuracy (candidate − baseline)</th></tr></thead>
                         <tbody>
                           {Object.entries(p.deltas?.top_k_accuracy || {}).map(([k, v]) => (
                             <tr key={k}><td>top-{k}</td><td align="right" className="mono">{numText(v)}</td></tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                       <div className="grid2" style={{ marginTop: 8, alignItems: "start" }}>
                         <div>
                           <span className="label">Paired example deltas & uncertainty</span>
@@ -854,7 +854,7 @@ export function EvaluationWorkbench() {
                           <p className="faint small">Paired delta = candidate mean NLL − baseline mean NLL per aligned window; deterministic bootstrap uses an isolated local RNG (global training RNG untouched).</p>
                           <details className="explain">
                             <summary>Paired examples ({p.paired?.examples?.length ?? 0})</summary>
-                            <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+                            <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
                               <thead><tr><th align="left">#</th><th align="left">row / w</th><th align="right">baseline NLL</th><th align="right">candidate NLL</th><th align="right">Δ</th></tr></thead>
                               <tbody>
                                 {(p.paired?.examples || []).map((e: AnyRec) => (
@@ -867,13 +867,13 @@ export function EvaluationWorkbench() {
                                   </tr>
                                 ))}
                               </tbody>
-                            </table>
+                            </table></div>
                           </details>
                         </div>
                         <div>
                           <span className="label">Train / validation gap (fit diagnostic, NOT held-out)</span>
                           {cmp.train_validation_gap?.available ? (
-                            <table className="small" style={{ width: "100%", borderCollapse: "collapse", marginTop: 4 }} data-testid="eval-gap-table">
+                            <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse", marginTop: 4 }} data-testid="eval-gap-table">
                               <thead><tr><th align="left">checkpoint</th><th align="right">train NLL</th><th align="right">validation NLL</th><th align="right">gap (val − train)</th><th align="right">train top1</th><th align="right">val top1</th></tr></thead>
                               <tbody>
                                 {(cmp.train_validation_gap.rows || []).map((g: AnyRec) => (
@@ -887,7 +887,7 @@ export function EvaluationWorkbench() {
                                   </tr>
                                 ))}
                               </tbody>
-                            </table>
+                            </table></div>
                           ) : <p className="faint small">Gap unavailable: {cmp.train_validation_gap?.reason}. (Only computed on validation split with include_train_gap.)</p>}
                           <p className="faint small">{cmp.train_validation_gap?.definition}</p>
                         </div>
@@ -895,7 +895,7 @@ export function EvaluationWorkbench() {
                       <div className="grid2" style={{ marginTop: 8, alignItems: "start" }}>
                         <div>
                           <span className="label">Worst regressions (candidate worse than baseline, click to inspect in Debug)</span>
-                          <table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-worst-regressions">
+                          <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-worst-regressions">
                             <thead><tr><th align="left">row / pos</th><th align="left">input→target</th><th align="right">baseline</th><th align="right">candidate</th><th align="right">Δ NLL</th><th align="left"></th></tr></thead>
                             <tbody>
                               {(p.worst_regressions || []).map((w: AnyRec, wi: number) => (
@@ -909,11 +909,11 @@ export function EvaluationWorkbench() {
                                 </tr>
                               ))}
                             </tbody>
-                          </table>
+                          </table></div>
                         </div>
                         <div>
                           <span className="label">Best improvements (candidate better than baseline, click to inspect in Debug)</span>
-                          <table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-best-improvements">
+                          <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-best-improvements">
                             <thead><tr><th align="left">row / pos</th><th align="left">input→target</th><th align="right">baseline</th><th align="right">candidate</th><th align="right">Δ NLL</th><th align="left"></th></tr></thead>
                             <tbody>
                               {(p.best_improvements || []).map((w: AnyRec, wi: number) => (
@@ -927,7 +927,7 @@ export function EvaluationWorkbench() {
                                 </tr>
                               ))}
                             </tbody>
-                          </table>
+                          </table></div>
                         </div>
                       </div>
                     </div>
@@ -974,7 +974,7 @@ export function EvaluationWorkbench() {
           </Card>
           <Card title="Explicit final-test ledger" hint="successful split=test runs requiring confirmation">
             {finalTests.length === 0 ? <p className="faint small">No explicit final test has been run in this workspace yet. Validation runs do not appear here.</p> : (
-              <table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-final-ledger">
+              <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }} data-testid="eval-final-ledger">
                 <thead><tr><th align="left">when</th><th align="left">run</th><th align="left">checkpoint(s)</th><th align="left">dataset</th><th align="right">NLL</th></tr></thead>
                 <tbody>
                   {finalTests.slice().reverse().map((e: AnyRec, i: number) => (
@@ -987,7 +987,7 @@ export function EvaluationWorkbench() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </Card>
         </div>

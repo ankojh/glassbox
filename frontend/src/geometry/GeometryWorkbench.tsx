@@ -138,7 +138,7 @@ function BasisPanel({ data, basisNotice }: { data: AnyObj | null; basisNotice: A
       </div>
       <details className="geom-details">
         <summary>Coordinate loadings (top raw hidden dimensions per projected axis)</summary>
-        <table className="t geom-table">
+        <div className="scroll-x"><table className="t geom-table">
           <thead><tr><th>axis</th><th>top loadings (hidden dim → loading)</th></tr></thead>
           <tbody>
             {(basis.loadings_top || []).map((ax: AnyObj) => (
@@ -150,7 +150,7 @@ function BasisPanel({ data, basisNotice }: { data: AnyObj | null; basisNotice: A
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
         <p className="faint small">
           Loadings are mechanical coordinates of the raw hidden dimensions d0..d{basis.d_model - 1} along each projected axis; no semantic labels are invented for axes.
         </p>

@@ -126,7 +126,7 @@
 
 /* shell dialogs: command search, layout, shortcuts */
 .shell-backdrop { position: fixed; inset: 0; z-index: 200; background: rgba(10, 12, 16, 0.48); display: grid; place-items: center; padding: 14px; }
-.shell-dialog { width: min(640px, 100%); max-height: min(88vh, 800px); display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28); min-width: 0; }
+.shell-dialog { width: min(640px, 100%); max-height: min(88vh / var(--ui-scale, 1), 800px); display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28); min-width: 0; }
 .shell-dialog.wide { width: min(840px, 100%); }
 .shell-dialog:focus { outline: none; }
 .shell-dialog-head { display: flex; justify-content: space-between; align-items: start; gap: 10px; padding: 12px 14px 8px; border-bottom: 1px solid var(--border); }
@@ -178,22 +178,27 @@
 @media (max-width: 900px) {
   .work-area { flex-direction: column; }
   .layout-dock-right .work-area > .body, .layout-dock-bottom .work-area > .body { flex-direction: column; }
-  .layout-dock-left .side, .layout-dock-right .side { width: 100%; max-width: 100%; max-height: 46vh; border-right: 0; border-bottom: 1px solid var(--border); }
-  .layout-dock-bottom .side { height: auto; max-height: 46vh; }
-  .dock-resizer-vertical { width: 100%; height: 6px; cursor: row-resize; min-height: 6px; }
+  .layout-dock-left .side, .layout-dock-right .side { width: 100%; max-width: 100%; border-right: 0; }
+  .layout-dock-bottom .side, .layout-dock-bottom .body.collapsed .side { height: auto; max-height: min(46vh / var(--ui-scale, 1), 60%); border-top: 0; }
   .tour-panel.tour-dock-left, .tour-panel.tour-dock-right, .tour-panel.tour-dock-bottom { width: auto; height: auto; max-height: 55vh; margin: 8px; }
   .tour-panel.tour-dock-left .dock-resizer, .tour-panel.tour-dock-right .dock-resizer { display: none; }
   .shortcut-list li { grid-template-columns: minmax(0, 1fr); gap: 3px; }
 }
 @media (max-width: 700px) {
-  .topbar { padding: 6px 10px; gap: 6px; }
+  .topbar { padding: 6px 10px; gap: 4px 6px; }
+  .topright { margin-left: auto; gap: 4px; }
+  /* The sections take the second line whole and only wrap when even that is too short. */
+  .nav { flex: 1 1 100%; gap: 2px; }
+  .nav-btn { padding: 5px 7px; }
+  /* The lit button names the open page. Its group is still read out, and the menu shows the rest. */
+  .nav-group { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .main-inner { padding: 12px 12px 60px; }
   .shell-backdrop { padding: 8px; }
-  .shell-dialog, .shell-dialog.wide { width: 100%; max-height: 94vh; }
+  .shell-dialog, .shell-dialog.wide { width: 100%; max-height: calc(94vh / var(--ui-scale, 1)); }
   .shell-dialog-body { padding: 10px; }
   .cmd-results { max-height: 55vh; }
-  .tour-panel { right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: 74vh; }
-  .tour-pill { right: 8px; bottom: 8px; max-width: calc(100vw - 16px); }
+  .tour-panel { right: 8px; bottom: 8px; width: calc(100vw / var(--ui-scale, 1) - 16px); max-height: calc(74vh / var(--ui-scale, 1)); }
+  .tour-pill { right: 8px; bottom: 8px; max-width: calc(100vw / var(--ui-scale, 1) - 16px); }
   .op-math { padding: 8px; }
   .kv-list { grid-template-columns: minmax(0, 1fr); }
   .op-shapes .pill { white-space: normal; }

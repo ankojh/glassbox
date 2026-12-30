@@ -592,7 +592,7 @@ export function QkvWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
             {inputBlock?.edited_candidate && <span className="pill accent">edited input candidate</span>}
           </div>
           <div className="row" style={{ gap: 12, alignItems: "flex-start", flexWrap: "wrap", marginTop: 8 }}>
-            <div style={{ minWidth: 240, flex: 1 }}>
+            <div style={{ minWidth: "min(240px, 100%)", flex: 1 }}>
               <div className="label">X · {inputBlock?.source_operation} · shape {inputBlock?.shape?.join("×")}</div>
               <div className="faint small">{inputBlock?.note}</div>
               <div className="faint small mono">
@@ -604,7 +604,7 @@ export function QkvWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
                 ))}
               </div>
             </div>
-            <div style={{ minWidth: 260, flex: 1 }}>
+            <div style={{ minWidth: "min(260px, 100%)", flex: 1 }}>
               <div className="label">stored W & transpose</div>
               <div className="mono small">{weightBlock?.key}</div>
               <div className="faint small">
@@ -685,7 +685,7 @@ export function QkvWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
           <div className="small faint" style={{ marginTop: 4 }}>{headMap.lazy_expansion?.description}</div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 8 }}>
             {groups.map((g) => (
-              <div key={g.kv_head} className="small" style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "6px 8px", minWidth: 190 }} data-testid="qkv-group">
+              <div key={g.kv_head} className="small" style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "6px 8px", minWidth: "min(190px, 100%)" }} data-testid="qkv-group">
                 <div><b>KV head {g.kv_head}</b> ← query heads [{g.query_heads?.join(", ")}]</div>
                 <div className="faint">K rows [{g.k_proj_weight_rows?.join(":")}] · V rows [{g.v_proj_weight_rows?.join(":")}]</div>
                 <div className="faint">cached K {fmtCell(g.cached_dim_value?.k, 5)} · V {fmtCell(g.cached_dim_value?.v, 5)}</div>
@@ -698,7 +698,7 @@ export function QkvWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
               const x = selectedHead?.[which] || {};
               const sourceLabel = which === "q" ? "not cached" : `${x.display_source || "computed_replay"} · ${x.cache_source?.kind || "computed"}`;
               return (
-                <div key={which} className="small" style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "6px 8px", minWidth: 210 }}>
+                <div key={which} className="small" style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "6px 8px", minWidth: "min(210px, 100%)" }}>
                   <div><b>{which.toUpperCase()}</b>{" "}
                     {which === "q" ? `head ${selectedHead?.query_head}` : `KV head ${selectedHead?.kv_head}`}{" "}
                     <span className={`pill ${(x.cache_source?.cached && x.display_source === x.cache_source?.kind) ? "ok" : ""}`}>{sourceLabel}</span>

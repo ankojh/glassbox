@@ -50,7 +50,7 @@ function Compare() {
             <div className="col"><span className="label">Without: greedy continuation</span><div className="mono small" style={{ whiteSpace: "pre-wrap" }}>{d.gen_without}</div></div>
           </div>
           <span className="label">Tokens whose probability moved the most</span>
-          <table className="t">
+          <div className="scroll-x"><table className="t">
             <thead><tr><th>token</th><th style={{ textAlign: "right" }}>with</th><th style={{ textAlign: "right" }}>without</th></tr></thead>
             <tbody>
               {d.movers.map((m: any) => (
@@ -61,7 +61,7 @@ function Compare() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </>
       )}
     </Card>

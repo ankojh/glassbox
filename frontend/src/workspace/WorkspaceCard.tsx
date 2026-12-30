@@ -130,7 +130,7 @@ export function WorkspaceCard() {
             <span className="faint small">bounded, opaque IDs, atomic writes, no pickle/scripts; explicit lifetime preserved</span>
           </div>
           {files && files.files.length > 0 && (
-            <table className="t" style={{ marginTop: 8 }}>
+            <div className="scroll-x"><table className="t" style={{ marginTop: 8 }}>
               <thead><tr><th>file</th><th>size</th><th>actual expiry</th><th></th></tr></thead>
               <tbody>
                 {files.files.map((f, i) => (
@@ -149,7 +149,7 @@ export function WorkspaceCard() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </>
       )}

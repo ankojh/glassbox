@@ -18,7 +18,7 @@ export function LayerPicker() {
   const n = nLayers(state, info);
   const reordered = !!state?.knobs.layer_order;
   return (
-    <div className="row" style={{ minWidth: 260, flex: 1 }}>
+    <div className="row" style={{ minWidth: "min(260px, 100%)", flex: 1 }}>
       <span className="label-row"><span className="label">Layer</span><Info term="layer" /></span>
       <input type="range" min={0} max={Math.max(0, n - 1)} value={selLayer} disabled={n < 2} onChange={(e) => select({ selLayer: +e.target.value })} style={{ flex: 1, accentColor: "var(--accent)" }} aria-label="Layer" />
       <span className="num" style={{ minWidth: 36 }}>{layerName(selLayer, state)}</span>

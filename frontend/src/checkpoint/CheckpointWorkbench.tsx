@@ -243,7 +243,7 @@ export function CheckpointWorkbench({
 
         <div style={{ marginTop: 8 }} data-testid="checkpoint-list">
           {snapshots.length === 0 ? <p className="faint small">No checkpoints saved yet. Pause a training job and save a named snapshot; snapshots survive process restart in this owner-private workspace.</p> : (
-            <table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
+            <div className="scroll-x"><table className="small" style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
                   <th align="left">snapshot</th><th align="left">step</th><th align="right">selection loss</th><th align="right">size</th><th align="left">boundary</th><th align="left">status</th><th align="left">actions</th>
@@ -284,7 +284,7 @@ export function CheckpointWorkbench({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
 

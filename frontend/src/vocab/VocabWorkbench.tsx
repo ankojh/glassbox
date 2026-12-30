@@ -388,7 +388,7 @@ export function VocabWorkbench() {
                 </div>
                 <div className="small" style={{ marginTop: 8 }}>
                   <b>Examples from training segments</b>:
-                  <table className="t" style={{ marginTop: 4 }}>
+                  <div className="scroll-x"><table className="t" style={{ marginTop: 4 }}>
                     <thead><tr><th>segment text</th><th>freq</th><th>before tokens</th><th>after tokens</th></tr></thead>
                     <tbody>
                       {(lastMerge.examples || []).map((ex: AnyRec, i: number) => (
@@ -401,7 +401,7 @@ export function VocabWorkbench() {
                       ))}
                       {(lastMerge.examples || []).length === 0 && <tr><td colSpan={4} className="faint small">No example segment available.</td></tr>}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
               </div>
             </Card>

@@ -796,7 +796,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
                 <div className="small">
                   <b>Residual terms summary</b>
                 </div>
-                <table className="t small" aria-label="Residual and branch term summaries" data-testid="norm-residual-table">
+                <div className="scroll-x"><table className="t small" aria-label="Residual and branch term summaries" data-testid="norm-residual-table">
                   <thead>
                     <tr>
                       <th>term</th>
@@ -842,7 +842,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
                       </tr>
                     )}
                   </tbody>
-                </table>
+                </table></div>
               </div>
             </div>
           </Card>
@@ -932,7 +932,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
                   next →
                 </button>
               </div>
-              <table className="t small" aria-label="Per-coordinate squares and normalized outputs" data-testid="norm-coord-table">
+              <div className="scroll-x"><table className="t small" aria-label="Per-coordinate squares and normalized outputs" data-testid="norm-coord-table">
                 <thead>
                   <tr>
                     <th>hidden</th>
@@ -961,7 +961,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
               {selectedPath.per_coordinate_truncated && (
                 <div className="faint small">per-coordinate list truncated to {perCoord.length} rows</div>
               )}
@@ -1027,7 +1027,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
             {accumulation && (
               <div className="col" style={{ gap: 6, marginTop: 10 }}>
                 <b className="small">Precision and accumulation differences</b>
-                <table className="t small" aria-label="Precision and accumulation differences" data-testid="norm-accumulation-table">
+                <div className="scroll-x"><table className="t small" aria-label="Precision and accumulation differences" data-testid="norm-accumulation-table">
                   <thead>
                     <tr>
                       <th>reduction</th>
@@ -1063,12 +1063,12 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
                 <details>
                   <summary className="small">
                     Chunked accumulation ({accumulation.chunks?.length ?? 0} chunks × {accumulation.chunk_size ?? "?"})
                   </summary>
-                  <table className="t small" aria-label="Chunked accumulation">
+                  <div className="scroll-x"><table className="t small" aria-label="Chunked accumulation">
                     <thead>
                       <tr>
                         <th>coords</th>
@@ -1087,7 +1087,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 </details>
                 <div className="faint small">
                   tolerance: {fmtCell(derivation?.precision?.tolerance?.formula, 6)} · dtype eps{" "}

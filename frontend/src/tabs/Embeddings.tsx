@@ -113,14 +113,14 @@ function Arithmetic({ onResult }: { onResult: (r: { point: number[]; label: stri
             {res.terms.map((t: any, i: number) => <span key={i} className="chip-tok">{t.sign} {vis(t.text)}</span>)}
             <span className="faint">result size {fmt(res.norm, 2)} <Info term="norm" /></span>
           </div>
-          <table className="t">
+          <div className="scroll-x"><table className="t">
             <thead><tr><th>nearest tokens</th><th style={{ textAlign: "right" }}>similarity <Info term="cosine_similarity" /></th></tr></thead>
             <tbody>
               {res.neighbors.map((n: any) => (
                 <tr key={n.id}><td><span className="chip-tok">{vis(n.text)}</span> <span className="faint">#{n.id}</span></td><td className="num" style={{ textAlign: "right" }}>{fmt(n.sim, 3)}</td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <div className="row">
             <input className="input" placeholder="vector name" value={vname} onChange={(e) => setVname(e.target.value)} aria-label="Vector name" />
             <button className="btn sm" onClick={() => act("/vectors", { kind: "expr", expr, name: vname || expr.replace(/\s+/g, ""), unit: false })}>Save as steering vector</button>

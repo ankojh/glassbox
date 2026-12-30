@@ -944,7 +944,7 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
           </div>
           <div className="row" style={{ gap: 14, flexWrap: "wrap", marginTop: 8 }}>
             {pSharing && (
-              <div className="col" style={{ gap: 4, minWidth: 280, flex: "1 1 300px" }} data-testid="surgery-sharing">
+              <div className="col" style={{ gap: 4, minWidth: "min(280px, 100%)", flex: "1 1 300px" }} data-testid="surgery-sharing">
                 <span className="label">Parameter sharing</span>
                 <div className="row" style={{ gap: 5, flexWrap: "wrap" }}>
                   <StatPill label="unique sources">{String(pSharing.candidate?.unique_source_count ?? "—")}</StatPill>
@@ -963,7 +963,7 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
               </div>
             )}
             {pShapes && (
-              <div className="col" style={{ gap: 4, minWidth: 260, flex: "1 1 280px" }} data-testid="surgery-shapes">
+              <div className="col" style={{ gap: 4, minWidth: "min(260px, 100%)", flex: "1 1 280px" }} data-testid="surgery-shapes">
                 <span className="label">Shapes & compatibility</span>
                 <div className="row" style={{ gap: 5, flexWrap: "wrap" }}>
                   <span className={`pill ${pShapes.compatible ? "ok" : "warn"}`}>tensor shapes compatible: {String(!!pShapes.compatible)}</span>
@@ -982,7 +982,7 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
               </div>
             )}
             {pMemory && (
-              <div className="col" style={{ gap: 4, minWidth: 260, flex: "1 1 280px" }} data-testid="surgery-memory">
+              <div className="col" style={{ gap: 4, minWidth: "min(260px, 100%)", flex: "1 1 280px" }} data-testid="surgery-memory">
                 <span className="label">Memory estimate (derived, not allocated)</span>
                 <div className="row" style={{ gap: 5, flexWrap: "wrap" }}>
                   <StatPill label="stored compute weights">{fmtBytes(pMemory.stored_model_compute_bytes)}</StatPill>
@@ -998,7 +998,7 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
               </div>
             )}
             {pEarliest && (
-              <div className="col" style={{ gap: 4, minWidth: 280, flex: "1 1 300px" }} data-testid="surgery-earliest">
+              <div className="col" style={{ gap: 4, minWidth: "min(280px, 100%)", flex: "1 1 300px" }} data-testid="surgery-earliest">
                 <span className="label">Earliest invalidated execution point</span>
                 <div className="row" style={{ gap: 5, flexWrap: "wrap" }}>
                   <span className={`pill ${pEarliest.semantic_change ? "warn" : "ok"}`}>semantic change {String(!!pEarliest.semantic_change)}</span>

@@ -155,7 +155,7 @@ export function Mlp() {
               <span className="label">Strongest 64 neuron magnitudes at this token, in every layer</span>
               {lh && <Heatmap data={lh.data} rows={lh.shape[0]} cols={lh.shape[1]} cellH={9} maxCellW={8} rowLabels={order.map((l) => `L${l}`)} labelW={36}
                 selRow={selLayer} tip={(r, c, v) => `L${order[r]}: #${c + 1} strongest = ${fmt(v, 2)}`} onClick={(r) => select({ selLayer: r })} />}
-              <table className="t">
+              <div className="scroll-x"><table className="t">
                 <thead><tr><th>neuron</th><th style={{ textAlign: "right" }}>activation</th></tr></thead>
                 <tbody>
                   {data.neurons.slice(0, 10).map((nn: number, i: number) => (
@@ -164,7 +164,7 @@ export function Mlp() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </div>
           </div>
         ) : <Loading on={loading} kind="heatmap" />}

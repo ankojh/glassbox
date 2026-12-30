@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, lazy, Suspense } from "react";
+import React, { useEffect, useLayoutEffect, useRef, lazy, Suspense } from "react";
 import { api } from "./api";
 import { useLab, TabId } from "./store";
 import { ContextPanel } from "./panels/ContextPanel";
@@ -25,10 +25,11 @@ import { TourIndex, TourPanel } from "./tour/Tour";
 import { restoreLessonBaseline, savedWorkspace } from "./tour/actions";
 import { Skeleton } from "./components/ui";
 import { useLayout } from "./layout/store";
+import { panelFolded, useNarrow, usePhone } from "./layout/narrow";
 import { useLessonsSync } from "./lessons/LessonUi";
 import { useUi } from "./shell/store";
+import { NavMenu, type NavItem } from "./shell/NavMenu";
 import { Resizer } from "./shell/Resizer";
-import { useEscape } from "./shell/escape";
 import { CommandPalette } from "./shell/CommandPalette";
 import { LayoutDialog } from "./shell/LayoutDialog";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog";
@@ -37,7 +38,7 @@ import { cancelWeightReset, useWeightReset } from "./weights/reset";
 
 const Embeddings = lazy(() => import("./tabs/Embeddings"));
 
-type MenuItem = { id: TabId; label: string; desc: string };
+type MenuItem = NavItem<TabId>;
 
 const EXPLORE_ITEMS: MenuItem[] = [
   { id: "overview", label: "Overview", desc: "Architecture map, model stats, and 3D skyline" },
@@ -58,124 +59,34 @@ const TINKER_ITEMS: MenuItem[] = [
   { id: "experiments", label: "Experiments", desc: "Compare edits, patch activations, and attribute tokens" },
 ];
 
+/** Tabs that read the session as soon as they open. Until it arrives they wait. */
+const READS_SESSION = new Set<TabId>(["tokens", "cache", "sampling", "surgery", "experiments"]);
+
 /** Tabs whose picks (a neuron, a tensor, a cache cell) only mean something on the model they were made on. */
 const READS_MODEL = new Set<TabId>(["embeddings", "attention", "mlp", "residual", "cache", "weights"]);
 
-function NavMenu({
-  label,
-  items,
-  activeTab,
-  onSelect,
-}: {
-  label: string;
-  items: MenuItem[];
-  activeTab: TabId;
-  onSelect: (id: TabId) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const focusIndexRef = useRef<number | null>(null);
+/** Header actions that move into one menu when the header is narrow. */
+type MoreId = "layout" | "shortcuts" | "theme";
 
-  const activeItem = items.find((i) => i.id === activeTab);
-  const menuId = `nav-menu-${label.toLowerCase()}`;
+/** The words the prompt bar shows: what the reader last wrote. */
+function promptLine(compose: { mode: string; raw: string; messages: { role: string; content: string }[] } | undefined): string {
+  if (!compose) return "";
+  const text = compose.mode === "chat" ? compose.messages.filter((m) => m.role === "user").at(-1)?.content : compose.raw;
+  return (text ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
+}
 
-  useEffect(() => {
-    if (!open) return;
-    const idx = focusIndexRef.current;
-    if (idx !== null) {
-      focusIndexRef.current = null;
-      itemRefs.current[idx]?.focus();
-    }
-    const onDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
-  useEscape(open, () => {
-    setOpen(false);
-    btnRef.current?.focus();
-  });
-
-  const openAndFocus = (idx: number) => {
-    focusIndexRef.current = idx;
-    setOpen(true);
-  };
-
-  const onTriggerKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      if (!open) {
-        const cur = items.findIndex((i) => i.id === activeTab);
-        openAndFocus(cur >= 0 ? cur : 0);
-      } else {
-        setOpen(false);
-      }
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      openAndFocus(items.length - 1);
-    }
-  };
-
-  const onMenuKeyDown = (e: React.KeyboardEvent, idx: number) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      itemRefs.current[(idx + 1) % items.length]?.focus();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      itemRefs.current[(idx - 1 + items.length) % items.length]?.focus();
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      itemRefs.current[0]?.focus();
-    } else if (e.key === "End") {
-      e.preventDefault();
-      itemRefs.current[items.length - 1]?.focus();
-    } else if (e.key === "Tab") {
-      setOpen(false);
-    }
-  };
-
-  return (
-    <div className="nav-menu-wrap" ref={wrapRef}>
-      <button
-        ref={btnRef}
-        type="button"
-        className={`nav-btn nav-drop${activeItem ? " on" : ""}${open ? " open" : ""}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((v) => !v)}
-        onKeyDown={onTriggerKeyDown}
-      >
-        <span>{activeItem ? `${label} · ${activeItem.label}` : label}</span>
-        <span className="nav-caret" aria-hidden="true">▾</span>
-      </button>
-      {open && (
-        <div id={menuId} className="nav-dropdown" role="menu" aria-label={label}>
-          {items.map((item, idx) => (
-            <button
-              key={item.id}
-              ref={(el) => { itemRefs.current[idx] = el; }}
-              type="button"
-              role="menuitem"
-              className={`nav-dd-item${item.id === activeTab ? " on" : ""}`}
-              onClick={() => {
-                onSelect(item.id);
-                setOpen(false);
-                btnRef.current?.focus();
-              }}
-              onKeyDown={(e) => onMenuKeyDown(e, idx)}
-            >
-              <span className="nav-dd-title">{item.label}</span>
-              <span className="nav-dd-desc">{item.desc}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+/**
+ * Opening another tab starts at its heading. This sits before the page, so its effect runs first: a page that restores
+ * its place, and every later jump to a step, a term or a section, still has the last word.
+ */
+function StartAtHeading({ tab }: { tab: TabId }) {
+  const last = useRef(tab);
+  useLayoutEffect(() => {
+    if (last.current === tab) return;
+    last.current = tab;
+    document.querySelector(".main")?.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [tab]);
+  return null;
 }
 
 export default function App() {
@@ -193,8 +104,27 @@ export default function App() {
   const setNotice = useUi((s) => s.setNotice);
   useLessonsSync();
 
-  const isCollapsed = railCollapsed[tab] ?? (tab === "flow");
+  const narrow = useNarrow(), phone = usePhone();
+  const isCollapsed = panelFolded(railCollapsed, tab, narrow);
   const tokenCount = state?.tokens.length ?? 0;
+  const prompt = promptLine(state?.compose);
+
+  // Once opened, the panel is only hidden when folded, so a half-written prompt is not lost.
+  const panelOpened = useRef(false);
+  if (!isCollapsed) panelOpened.current = true;
+  // The wide panel has a different button open and folded. Focus moves to the one that takes over.
+  const sideRef = useRef<HTMLElement>(null);
+  const moveFocus = useRef(false);
+  const foldPanel = (folded: boolean) => {
+    moveFocus.current = true;
+    setRailCollapsed(tab, folded);
+  };
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    const toggles = sideRef.current?.querySelectorAll<HTMLElement>("[data-panel-toggle]") ?? [];
+    [...toggles].find((el) => el.offsetParent !== null)?.focus();
+  }, [isCollapsed]);
   const debugActive =
     !!debug.snapshot &&
     ["ready", "running", "pause_requested", "paused"].includes(debug.snapshot.state) &&
@@ -366,6 +296,77 @@ export default function App() {
     tour: <TourIndex />,
   }[tab];
 
+  const moreItems: NavItem<MoreId>[] = [
+    { id: "layout", label: "Layout", desc: "Text size, panel positions and saved layouts", testId: "open-layout" },
+    { id: "shortcuts", label: "Keyboard shortcuts", desc: "Keys you can use anywhere", testId: "open-shortcuts" },
+    { id: "theme", label: theme === "dark" ? "Light theme" : "Dark theme", desc: "Change the colours of the whole app" },
+  ];
+  const openMore = (id: MoreId) => {
+    if (id === "layout") useUi.getState().setLayoutOpen(true);
+    else if (id === "shortcuts") useUi.getState().setShortcutsOpen(true);
+    else set({ theme: theme === "dark" ? "light" : "dark" });
+  };
+  // On a phone the tools share the first line with the name, and Tab follows what the eye sees.
+  const nav = (
+    <nav key="nav" className="nav" aria-label="Sections">
+      <button type="button" className={`nav-btn${tab === "flow" ? " on" : ""}`} onClick={() => void openFlow()}>
+        Flow
+      </button>
+      <button
+        type="button"
+        className={`nav-btn nav-debug-btn${tab === "debug" ? " on" : ""}`}
+        onClick={() => setTab("debug")}
+        title="Manual live debugger: step real server operations beside the Flow guide"
+      >
+        Debug
+        {debugActive && <span className="dbg-nav-dot" aria-hidden="true" />}
+      </button>
+      <NavMenu label="Explore" items={EXPLORE_ITEMS} activeTab={tab} onSelect={setTab} />
+      <NavMenu label="Tinker" items={TINKER_ITEMS} activeTab={tab} onSelect={setTab} />
+      <button type="button" className={`nav-btn${tab === "learn" ? " on" : ""}`} onClick={() => setTab("learn")}>
+        Learn
+      </button>
+    </nav>
+  );
+  const tools = (
+    <div key="tools" className="topright">
+      {info?.model?.untrained && (
+        <span className="pill warn" data-testid="topbar-untrained-pill" title="Randomly initialized from scratch; no training performed">
+          untrained
+        </span>
+      )}
+      {lastStep && <span className="num wide-only">{lastStep.ms_forward.toFixed(0)} ms/token</span>}
+      <button type="button" className="btn sm ghost" data-testid="open-command-search" onClick={() => useUi.getState().setPaletteOpen(true)} title="Command search (Ctrl/⌘ K)">
+        Search {!narrow && <kbd className="kbd">Ctrl K</kbd>}
+      </button>
+      {!narrow && (
+        <>
+          <button type="button" className="btn sm ghost" data-testid="open-layout" onClick={() => useUi.getState().setLayoutOpen(true)} title="Layout presets, dock, resize and saved selections">
+            Layout
+          </button>
+          <button type="button" className="btn sm ghost" data-testid="open-shortcuts" onClick={() => useUi.getState().setShortcutsOpen(true)} title="Keyboard shortcuts (?)">
+            Shortcuts
+          </button>
+        </>
+      )}
+      <button type="button" className={`btn sm ${tab === "tour" ? "primary" : ""}`} onClick={() => setTab("tour")}>
+        Guided tour
+      </button>
+      {narrow ? (
+        <NavMenu label="More" items={moreItems} onSelect={openMore} triggerClass="btn sm ghost" />
+      ) : (
+        <button
+          type="button"
+          className="btn sm ghost"
+          onClick={() => set({ theme: theme === "dark" ? "light" : "dark" })}
+          aria-label="Toggle theme"
+        >
+          {theme === "dark" ? "Light" : "Dark"}
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       className={`app layout-preset-${layout.preset} layout-dock-${layout.dock} layout-tour-${layout.tourDock}${layout.compact ? " layout-compact" : ""}`}
@@ -376,53 +377,7 @@ export default function App() {
           <span className={`brand-dot ${!online ? "off" : generating ? "busy" : ""}`} title={online ? "backend connected" : "backend offline"} />
           <span title={info?.model?.loaded ? `${info.model.name || info.model.model_id} · model revision ${info.model_revision ?? info.model?.model_revision ?? ""} (local Python)` : "no model loaded · choose a local checkpoint"}>glassbox</span>
         </div>
-        <nav className="nav" aria-label="Sections">
-          <button type="button" className={`nav-btn${tab === "flow" ? " on" : ""}`} onClick={() => void openFlow()}>
-            Flow
-          </button>
-          <button
-            type="button"
-            className={`nav-btn nav-debug-btn${tab === "debug" ? " on" : ""}`}
-            onClick={() => setTab("debug")}
-            title="Manual live debugger: step real server operations beside the Flow guide"
-          >
-            Debug
-            {debugActive && <span className="dbg-nav-dot" aria-hidden="true" />}
-          </button>
-          <NavMenu label="Explore" items={EXPLORE_ITEMS} activeTab={tab} onSelect={setTab} />
-          <NavMenu label="Tinker" items={TINKER_ITEMS} activeTab={tab} onSelect={setTab} />
-          <button type="button" className={`nav-btn${tab === "learn" ? " on" : ""}`} onClick={() => setTab("learn")}>
-            Learn
-          </button>
-        </nav>
-        <div className="topright">
-          {info?.model?.untrained && (
-            <span className="pill warn" data-testid="topbar-untrained-pill" title="Randomly initialized from scratch; no training performed">
-              untrained
-            </span>
-          )}
-          {lastStep && <span className="num wide-only">{lastStep.ms_forward.toFixed(0)} ms/token</span>}
-          <button type="button" className="btn sm ghost" data-testid="open-command-search" onClick={() => useUi.getState().setPaletteOpen(true)} title="Command search (Ctrl/⌘ K)">
-            Search <kbd className="kbd">Ctrl K</kbd>
-          </button>
-          <button type="button" className="btn sm ghost" data-testid="open-layout" onClick={() => useUi.getState().setLayoutOpen(true)} title="Layout presets, dock, resize and saved selections">
-            Layout
-          </button>
-          <button type="button" className="btn sm ghost" data-testid="open-shortcuts" onClick={() => useUi.getState().setShortcutsOpen(true)} title="Keyboard shortcuts (?)">
-            Shortcuts
-          </button>
-          <button type="button" className={`btn sm ${tab === "tour" ? "primary" : ""}`} onClick={() => setTab("tour")}>
-            Guided tour
-          </button>
-          <button
-            type="button"
-            className="btn sm ghost"
-            onClick={() => set({ theme: theme === "dark" ? "light" : "dark" })}
-            aria-label="Toggle theme"
-          >
-            {theme === "dark" ? "Light" : "Dark"}
-          </button>
-        </div>
+        {phone ? [tools, nav] : [nav, tools]}
       </header>
       {notice && (
         <div className="shell-notice" role="status" aria-live="polite">
@@ -432,7 +387,7 @@ export default function App() {
       )}
       <div className="work-area">
         <div className={`body${isCollapsed ? " collapsed" : ""}`}>
-          <aside className="side" aria-label={isCollapsed ? "Context (collapsed)" : "Context and generation"}>
+          <aside ref={sideRef} className="side" aria-label={isCollapsed ? "Context (collapsed)" : "Context and generation"}>
             {modelUnloaded ? (
               <div className="side-body" style={{ padding: 12 }}>
                 <p className="muted small">
@@ -441,27 +396,47 @@ export default function App() {
                   picker to resume.
                 </p>
               </div>
-            ) : isCollapsed ? (
-              <div className="rail">
-                <button
-                  type="button"
-                  className="btn sm ghost"
-                  aria-label="Open the context panel"
-                  title="Open the context panel"
-                  onClick={() => setRailCollapsed(tab, false)}
-                >
-                  »
-                </button>
-                <span className="rail-count">{tokenCount}</span>
-                <span className="rail-vert">Context · tokens</span>
-              </div>
             ) : (
-              <div className="side-body">
-                <ContextPanel onCollapse={() => setRailCollapsed(tab, true)} />
-              </div>
+              <>
+                {narrow && (
+                  <button
+                    type="button"
+                    className="context-bar"
+                    data-panel-toggle
+                    aria-label={`${isCollapsed ? "Open the context panel" : "Collapse context panel"}. ${tokenCount} tokens${prompt ? `. Prompt: ${prompt}` : ""}`}
+                    onClick={() => foldPanel(!isCollapsed)}
+                  >
+                    <span className="context-bar-name">Context</span>
+                    <span className="rail-count">{tokenCount} tokens</span>
+                    <span className="context-bar-prompt">{prompt}</span>
+                    <span className={`nav-caret${isCollapsed ? "" : " up"}`} aria-hidden="true">▾</span>
+                  </button>
+                )}
+                {!narrow && isCollapsed && (
+                  <div className="rail">
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      data-panel-toggle
+                      aria-label="Open the context panel"
+                      title="Open the context panel"
+                      onClick={() => foldPanel(false)}
+                    >
+                      »
+                    </button>
+                    <span className="rail-count">{tokenCount}</span>
+                    <span className="rail-vert">Context · tokens</span>
+                  </div>
+                )}
+                {panelOpened.current && (
+                  <div className="side-body" hidden={isCollapsed}>
+                    <ContextPanel onCollapse={narrow ? undefined : () => foldPanel(true)} />
+                  </div>
+                )}
+              </>
             )}
           </aside>
-          {!isCollapsed && (
+          {!isCollapsed && !narrow && (
             <Resizer
               orientation={layout.dock === "bottom" ? "horizontal" : "vertical"}
               label={`Resize context panel (${layout.dock} dock)`}
@@ -474,6 +449,7 @@ export default function App() {
           )}
           <main className="main">
             <div className="main-inner">
+              <StartAtHeading tab={tab} />
               {error && (
                 <div className="error row">
                   <span style={{ flex: 1 }}>{error}</span>
@@ -510,7 +486,7 @@ export default function App() {
                 </div>
               ) : (
                 <div key={READS_MODEL.has(tab) ? `${tab}@${modelRevision}` : tab} className="tab-stage">
-                  {view}
+                  {!state && READS_SESSION.has(tab) ? <Skeleton kind="three" /> : view}
                 </div>
               )}
             </div>

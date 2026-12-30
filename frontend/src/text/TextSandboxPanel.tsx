@@ -627,7 +627,7 @@ export function TextSandboxPanel({ compact = false }: { compact?: boolean }) {
             </label>
             <label className="dbg-inline-label"><span className="faint">start</span><input className="input num" aria-label="Span start" value={start} onChange={(e) => setStart(e.target.value)} /></label>
             <label className="dbg-inline-label"><span className="faint">end</span><input className="input num" aria-label="Span end" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
-            <label className="dbg-inline-label" style={{ flex: 1, minWidth: 180 }}>
+            <label className="dbg-inline-label" style={{ flex: 1, minWidth: "min(180px, 100%)" }}>
               <span className="faint">replacement text</span>
               <input className="input mono" aria-label="Span replacement text" value={replacement} onChange={(e) => setReplacement(e.target.value)} />
             </label>

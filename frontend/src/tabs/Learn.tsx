@@ -45,6 +45,8 @@ export function Learn() {
       const el = document.getElementById(id);
       if (el) el.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
       searchRef.current?.focus({ preventScroll: true });
+      // Used once: opening Learn later from the header starts at its heading, with nothing filtered.
+      useUi.getState().setLearnFocus(null);
     }, 30);
     return () => window.clearTimeout(t);
   }, [learnFocus?.nonce]);

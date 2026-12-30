@@ -363,7 +363,7 @@ export function CompareWorkbench() {
                       <option value="user">user</option>
                       <option value="assistant">assistant</option>
                     </select>
-                    <input className="input mono" value={m.content} data-testid={`compare-message-content-${i}`} aria-label={`Message ${i + 1} content`} onChange={(e) => setMessage(i, { content: e.target.value })} style={{ flex: 1, minWidth: 180 }} />
+                    <input className="input mono" value={m.content} data-testid={`compare-message-content-${i}`} aria-label={`Message ${i + 1} content`} onChange={(e) => setMessage(i, { content: e.target.value })} style={{ flex: 1, minWidth: "min(180px, 100%)" }} />
                     <button type="button" className="btn sm ghost" disabled={messages.length <= 1} onClick={() => removeMessage(i)}>Remove</button>
                   </div>
                 ))}
@@ -813,7 +813,7 @@ export function CompareWorkbench() {
             {resultView === "raw" ? (
               <div data-testid="compare-view-raw">
                 {viewRaw?.mode === "chat" ? (
-                  <table className="t">
+                  <div className="scroll-x"><table className="t">
                     <thead><tr><th>message</th><th>role</th><th>source content (escaped)</th><th style={{ textAlign: "right" }}>UTF-8 bytes</th></tr></thead>
                     <tbody>
                       {(viewRaw.messages || []).map((m: any, i: number) => (
@@ -824,7 +824,7 @@ export function CompareWorkbench() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 ) : (
                   <div className="mono small" style={{ whiteSpace: "pre-wrap", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 6, padding: 8 }} data-testid="compare-raw-text-view">{esc(viewRaw?.raw_text) || <span className="faint">∅</span>}</div>
                 )}

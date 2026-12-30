@@ -837,14 +837,14 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
                     <div className="faint small">
                       {valuesData.source_label} · matched {valuesData.total_matched}/{valuesData.total_values} · rows {valuesData.rows.length ? valuesData.offset + 1 : 0}–{valuesData.offset + valuesData.rows.length}
                     </div>
-                    <table className="t small" aria-label="Vector values">
+                    <div className="scroll-x"><table className="t small" aria-label="Vector values">
                       <thead><tr><th>coord</th><th style={{ textAlign: "right" }}>value</th></tr></thead>
                       <tbody>
                         {valuesData.rows.map((r: AnyObj) => (
                           <tr key={r.index}><td className="num">{r.index}</td><td className="num" style={{ textAlign: "right" }}>{r.value}</td></tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></div>
                     <div className="row" style={{ gap: 4 }}>
                       <button type="button" className="btn sm" disabled={valuesData.offset <= 0} onClick={() => setValuesOffset(Math.max(0, valuesOffset - 12))}>← prev</button>
                       <button type="button" className="btn sm" disabled={valuesData.offset + 12 >= valuesData.total_matched} onClick={() => setValuesOffset(valuesOffset + 12)}>next →</button>
@@ -879,7 +879,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
                       {neighbors.search_q ? ` · search “${neighbors.search_q}” matched ${neighbors.matched_total}` : ""}
                     </div>
                     {neighbors.rows.length > 0 && (
-                      <table className="t small" aria-label="Nearest neighbour tokens">
+                      <div className="scroll-x"><table className="t small" aria-label="Nearest neighbour tokens">
                         <thead><tr><th>token</th><th style={{ textAlign: "right" }}>cosine</th><th style={{ textAlign: "right" }}>dot</th></tr></thead>
                         <tbody>
                           {neighbors.rows.map((n: AnyObj) => (
@@ -890,7 +890,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                     )}
                     <div className="row" style={{ gap: 4 }}>
                       <button type="button" className="btn sm" disabled={neighborOffset <= 0} onClick={() => { const off = Math.max(0, neighborOffset - (Number(neighborK) || 12)); setNeighborOffset(off); void runNeighbors({ offset: off }); }}>← prev</button>
@@ -1049,7 +1049,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
                   {preview.first_block_input?.changed_position_count} position(s) changed · {preview.first_block_input?.unchanged_position_count} unchanged · positions are metadata (additive vector: {preview.first_block_input?.additive_position_vector == null ? "none" : "present"})
                 </div>
                 {preview.first_block_input?.positions?.length > 0 && (
-                  <table className="t small" aria-label="First-block input comparison">
+                  <div className="scroll-x"><table className="t small" aria-label="First-block input comparison">
                     <thead><tr><th>#</th><th>token</th><th>changed</th><th style={{ textAlign: "right" }}>Δ L2</th></tr></thead>
                     <tbody>
                       {preview.first_block_input.positions.map((p: AnyObj) => (
@@ -1061,7 +1061,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 )}
                 <b className="small" style={{ marginTop: 4 }}>Target rank (next-token logits)</b>
                 {preview.target_rank?.target ? (
@@ -1070,7 +1070,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
                       target <span className="chip-tok">#{preview.target_rank.target.id} {tokDisplay(preview.target_rank.target.text)}</span>{" "}
                       ({preview.target_rank.target.source}) · {preview.target_rank.semantics}
                     </div>
-                    <table className="t small" aria-label="Target rank before and after">
+                    <div className="scroll-x"><table className="t small" aria-label="Target rank before and after">
                       <thead><tr><th /><th style={{ textAlign: "right" }}>rank</th><th style={{ textAlign: "right" }}>logit</th><th style={{ textAlign: "right" }}>prob</th></tr></thead>
                       <tbody>
                         <tr>
@@ -1086,7 +1086,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
                           <td className="num" style={{ textAlign: "right" }}>{fmt(preview.target_rank.after?.probability, 5)}</td>
                         </tr>
                       </tbody>
-                    </table>
+                    </table></div>
                     <div className="small mono">
                       Δrank <b>{preview.target_rank.delta_rank == null ? "—" : (preview.target_rank.delta_rank > 0 ? "+" : "") + preview.target_rank.delta_rank}</b>{" "}
                       ({preview.target_rank.delta_rank != null && preview.target_rank.delta_rank < 0 ? "moved up" : preview.target_rank.delta_rank != null && preview.target_rank.delta_rank > 0 ? "moved down" : "unchanged"})

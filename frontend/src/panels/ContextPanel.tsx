@@ -58,6 +58,7 @@ function Compose({ onCollapse }: { onCollapse?: () => void }) {
             <button
               type="button"
               className="btn ghost sm"
+              data-panel-toggle
               aria-label="Collapse context panel"
               title="Collapse context panel"
               onClick={onCollapse}

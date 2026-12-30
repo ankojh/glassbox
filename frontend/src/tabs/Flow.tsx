@@ -1777,7 +1777,7 @@ export function Flow() {
               {openEdit[4] && !isStale(4) && (
                 <div className="flow-inline-edit">
                   <div className="row" style={{ alignItems: "end" }}>
-                    <div style={{ flex: 1, minWidth: 180 }}>
+                    <div style={{ flex: 1, minWidth: "min(180px, 100%)" }}>
                       <Slider
                         label="Noise on all embeddings (σ)"
                         info="noise"
@@ -1804,7 +1804,7 @@ export function Flow() {
                     {mixTok !== null && (
                       <div className="row" style={{ alignItems: "end" }}>
                         <span className="pill">#{mixTok}</span>
-                        <div style={{ flex: 1, minWidth: 160 }}>
+                        <div style={{ flex: 1, minWidth: "min(160px, 100%)" }}>
                           <Slider
                             label="Blend strength (α)"
                             compact
