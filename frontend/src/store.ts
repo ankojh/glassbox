@@ -696,6 +696,9 @@ type Store = {
   syncModelRevision: (rev: any, modelId?: string | null) => void;
   tab: TabId;
   selPos: number | null;
+  /** False until the reader, a lesson or a link picks a token (or a layer or head). Until then a page may suggest a better one. */
+  pickedToken: boolean;
+  pickedHead: boolean;
   selLayer: number; // layer *slot* in the current layer order
   selHead: number;
   generating: boolean;
@@ -794,6 +797,7 @@ export const useLab = create<Store>((set, get) => ({
         // A layer or head picked on the last model may not exist on this one; 0 always does.
         selLayer: 0,
         selHead: 0,
+        pickedHead: false,
         lastStep: null,
         genLog: [],
         error: null,
@@ -804,6 +808,8 @@ export const useLab = create<Store>((set, get) => ({
   },
   tab: "flow",
   selPos: null,
+  pickedToken: false,
+  pickedHead: false,
   selLayer: 0, // set to startLayer() once the server has described the model
   selHead: 0,
   generating: false,
@@ -859,14 +865,18 @@ export const useLab = create<Store>((set, get) => ({
     try { localStorage.setItem("lab-tour", JSON.stringify(d)); } catch {}
   },
   setTab: (tab) => set({ tab }),
-  select: (p) => set((s) => ({ ...p, ...fitSelection(s.state, s.info, { ...s, ...p }) })),
+  select: (p) => set((s) => ({
+    ...p,
+    ...(p.selPos != null && { pickedToken: true }), ...((p.selLayer !== undefined || p.selHead !== undefined) && { pickedHead: true }),
+    ...fitSelection(s.state, s.info, { ...s, ...p }) })),
   setState: (s) => {
     if (s && (s as any).model_revision !== undefined) {
       get().syncModelRevision((s as any).model_revision, (s as any).model_id ?? undefined);
     }
     const n = s.tokens.length;
     const sp = get().selPos;
-    set({ state: s, rev: get().rev + 1, selPos: sp === null || sp >= n ? (n ? n - 1 : null) : sp, ...fitSelection(s, get().info, get()) });
+    const kept = sp !== null && sp < n;
+    set({ state: s, rev: get().rev + 1, selPos: kept ? sp : n ? n - 1 : null, ...(!kept && { pickedToken: false }), ...fitSelection(s, get().info, get()) });
   },
   refresh: async (options) => {
     const { rev, modelRevision, flowState } = get();

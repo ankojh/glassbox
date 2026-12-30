@@ -21,7 +21,7 @@ import {
   type ResolvedNeuron,
 } from "./think3d";
 import { TowerPicture, TowerControls, type TowerProps } from "./tower3d";
-import { checkSampleEquality, LayerTrend2D, LayerTrendControls, ResidualAddition, stopLabel } from "./residual3d";
+import { checkSampleEquality, LayerTrend2D, LayerTrendControls, LayerTrendExplain, ResidualAddition, stopLabel } from "./residual3d";
 import "./think.css";
 
 type Props = { W: Walk };
@@ -722,6 +722,7 @@ function Chances({ W }: Props) {
           minFlowIndex={0}
           maxFlowIndex={W.layers}
         />
+        <LayerTrendExplain W={W} flowIndex={at} />
       </Extra>
     </>
   );
@@ -750,6 +751,7 @@ function Rest({ W }: Props) {
       </Line>
       <Extra title="Check another layer">
         <TowerControls {...props} />
+        <LayerTrendExplain W={W} flowIndex={safeSlot + 1} />
       </Extra>
       <Extra title="See it in 3D">
         <TowerPicture {...props} />
@@ -782,6 +784,7 @@ function WholeWay({ W }: Props) {
       </Line>
       <Extra title="Check another layer">
         <TowerControls {...props} />
+        <LayerTrendExplain W={W} flowIndex={flowIdx} />
       </Extra>
       <Extra title="See it in 3D">
         <TowerPicture {...props} />

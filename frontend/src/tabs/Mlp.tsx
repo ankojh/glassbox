@@ -6,7 +6,7 @@ import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { ProbBars, TokenHeat } from "../components/charts";
 import { fmt, vis } from "../lib/color";
-import { LayerPicker } from "./Attention";
+import { LayerPicker, layerWords } from "./Attention";
 import { MlpWorkbench } from "../mlp/MlpWorkbench";
 import { useModelShape, type ModelShape } from "../model/shape";
 import { NotForModel } from "../components/NotForModel";
@@ -32,7 +32,8 @@ function topTriggers(heat: { data: Float32Array; shape: number[] } | null, toks:
     rows.push({ i: r, text: toks[r], v: heat.data[r * K + col] });
   }
   rows.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
-  return rows.slice(0, count);
+  // The same token twice says nothing new.
+  return rows.filter((r, i) => rows.findIndex((x) => x.text === r.text) === i).slice(0, count);
 }
 
 /** Check whether this neuron already has an active zero intervention on this layer. */
@@ -69,7 +70,7 @@ function TopNeurons({ data, loading, tooFew, neuronsCount, layer, slot, pos, tok
     <figure className="mlp-pic">
       <div className="mlp-head">
         <span>Strongest neurons at <strong>{vis(toks[pos] ?? "")}</strong> (token #{pos})</span>
-        <span className="num">{layerName(slot, state)}</span>
+        <span className="num">{layerWords(slot, state)}</span>
       </div>
       <ul className="mlp-list" aria-label={`Strongest neurons in ${layerName(slot, state)} at token ${pos}`}>
         {items.map((it) => {
@@ -100,7 +101,7 @@ function TopNeurons({ data, loading, tooFew, neuronsCount, layer, slot, pos, tok
         })}
       </ul>
       <figcaption className="faint">
-        Bar length shows how strongly each neuron responded at this token (blue positive, orange negative). Tap any bar to see what it pushes up or down.
+        n{items[0]?.nn} means neuron number {items[0]?.nn}. Bar length shows how strongly each one responded at this token (blue positive, orange negative), and “set off by” names the tokens in your text it responds to most. Tap any bar to see what it pushes up or down.
       </figcaption>
     </figure>
   );
@@ -139,12 +140,12 @@ function SwitchStrongest({ data, layer, disabled }: { data: any; layer: number; 
       {lastOff ? (
         <>
           <button type="button" className="btn ghost sm" onClick={() => void restore()}>
-            Switch n{lastNeuron} back on
+            Switch {lastOff.neurons.length > 1 ? `${lastOff.neurons.length} neurons` : `n${lastNeuron}`} back on
           </button>
-          <span className="faint" role="status">L{layer}.{lastNeuron} is off</span>
+          <span className="faint" role="status">{lastOff.neurons.length > 1 ? `${lastOff.neurons.length} neurons are` : `Neuron ${lastNeuron} is`} off in layer {layer}</span>
         </>
       ) : (
-        strongest !== null && <span className="faint">strongest in L{layer}</span>
+        strongest !== null && <span className="faint">the strongest one in layer {layer}</span>
       )}
     </>
   );
@@ -267,6 +268,8 @@ export function Mlp() {
       sentence={sentence}
       picture={<TopNeurons data={data} loading={loading} tooFew={tooFew} neuronsCount={m.neurons} layer={li} slot={selLayer} pos={pos} toks={toks} onPick={setNeuron} />}
       next={<SwitchStrongest data={data} layer={li} disabled={tooFew} />}
+      about={`Inspect the ${m.neurons === null ? "" : `${m.neurons.toLocaleString()} `}${m.gated ? "gated " : ""}neurons in each layer's MLP (multi-layer perceptron), the small network that works on each token alone. See which tokens make a neuron respond, then hold it at a value (clamp) or switch it off.`}
+      analogy="Like a bank of specialist switches in every layer that recognise patterns and nudge the guess for the next token."
     >
       <Fold id="mlp-heatmap" hint="top neurons across every token and layer">
         <Card title="Most active neurons" info="neuron" hint={`${layerName(selLayer, state)} · token #${pos} ${vis(toks[pos] ?? "")}`}

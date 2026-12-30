@@ -215,7 +215,7 @@ a { color: var(--accent); }
 .cut-tokens.first-rows { max-height: 164px; overflow: hidden; }
 .cut-tokens.first-rows li { height: 50.5px; align-content: center; }
 .cut-tokens.first-rows li span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.cut .link-btn { min-height: 24px; }
+.cut .link-btn, .page-first .link-btn { min-height: 24px; }
 .cut-all { justify-self: start; }
 .cut-own { display: grid; gap: 8px; flex: 1; min-width: 0; }
 
@@ -297,6 +297,7 @@ a { color: var(--accent); }
 .res-head strong { color: var(--text); font-weight: 600; }
 .res-ladder { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .res-step {
+  width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer;
   display: grid; grid-template-columns: 46px minmax(64px, 118px) minmax(0, 1fr) 44px; gap: 8px; align-items: center;
   padding: 4px 7px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
 }
@@ -495,7 +496,7 @@ textarea.input { width: 100%; resize: vertical; font-family: var(--mono); font-s
 
 .pill {
   display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 99px;
-  font-size: 11.5px; border: 1px solid var(--border-strong); color: var(--text-2); white-space: nowrap;
+  font-size: 12px; border: 1px solid var(--border-strong); color: var(--text-2); white-space: nowrap;
 }
 /* A label longer than its line wraps. In a table the table scrolls instead. */
 :is(.main, .side) .pill { max-width: 100%; border-radius: 12px; white-space: normal; }
@@ -539,7 +540,7 @@ textarea.input { width: 100%; resize: vertical; font-family: var(--mono); font-s
 .error { color: var(--danger); background: var(--danger-soft); padding: 8px 12px; border-radius: var(--radius-sm); }
 
 table.t { border-collapse: collapse; width: 100%; font-size: 13px; }
-table.t th { text-align: left; font-weight: 600; color: var(--text-2); font-size: 11.5px; padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.t th { text-align: left; font-weight: 600; color: var(--text-2); font-size: 12px; padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 table.t td { padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 table.t tr:last-child td { border-bottom: 0; }
 table.t tr.sel td { background: var(--accent-soft); }
@@ -625,7 +626,7 @@ button.tk { font: inherit; color: inherit; background: none; min-width: 24px; mi
   position: fixed; pointer-events: none; z-index: 50; background: var(--text); color: var(--bg);
   font-size: 12px; padding: 4px 8px; border-radius: 4px; max-width: 320px; white-space: pre-wrap; font-family: var(--mono);
 }
-.legend { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-3); }
+.legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); }
 .legend .bar { width: 120px; height: 8px; border-radius: 4px; }
 .probrow { display: grid; grid-template-columns: minmax(60px, 120px) 1fr 54px; gap: 8px; align-items: center; font-size: 12.5px; }
 .probrow .lbl { font-family: var(--mono); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
@@ -692,7 +693,7 @@ tr.sel .faint { color: var(--text-2); }
 .flow-lede { font-size: 15px; color: var(--text-2); max-width: 64ch; }
 .flow-play-btn { padding: 7px 14px; font-size: 14px; }
 .flow-term {
-  display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-2);
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2);
   background: var(--surface-2); border-radius: 99px; padding: 1px 4px 1px 9px; white-space: nowrap;
 }
 .flow-analogy { color: var(--text-2); font-size: 13.5px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -762,8 +763,8 @@ tr.sel .faint { color: var(--text-2); }
   display: grid; gap: 1px; border: 1px solid transparent; cursor: pointer; text-align: left;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
-.flow-lc b { font-weight: 400; font-size: 9.5px; opacity: 0.78; }
-.flow-lc em { font-style: normal; font-size: 9.5px; opacity: 0.8; }
+.flow-lc b { font-weight: 400; font-size: 12px; }
+.flow-lc em { font-style: normal; font-size: 12px; }
 .flow-lc.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .beams-wrap { width: 100%; min-width: 0; }
@@ -801,7 +802,7 @@ tr.sel .faint { color: var(--text-2); }
   height: 100%; width: 100%; background: var(--accent); border-radius: 5px;
   transform-origin: left; transform: scaleX(var(--bar, 1));
 }
-.flow-prob .v { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); text-align: right; white-space: nowrap; }
+.flow-prob .v { font-family: var(--mono); font-size: 12px; color: var(--text-2); text-align: right; white-space: nowrap; }
 .flow-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
 @media (max-width: 560px) { .flow-sliders { grid-template-columns: minmax(0, 1fr); } }
 
@@ -822,7 +823,7 @@ tr.sel .faint { color: var(--text-2); }
 }
 .flow-memory-row:hover, .flow-memory-row:focus-visible { border-color: var(--accent); outline: none; }
 .flow-slots { display: flex; gap: 4px; flex-wrap: wrap; }
-.flow-slot { font: 11.5px var(--mono); padding: 2px 6px; border-radius: 4px; background: var(--ok-soft); color: var(--ok); white-space: pre; }
+.flow-slot { font: 12px var(--mono); padding: 2px 6px; border-radius: 4px; background: var(--ok-soft); color: var(--ok); white-space: pre; }
 .flow-slot.new { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .flow-slot.stale { background: var(--warn-soft); color: var(--warn); }
 .flow-slot.ghost { background: var(--ghost-soft); color: var(--ghost); }

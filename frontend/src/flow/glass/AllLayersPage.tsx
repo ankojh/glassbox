@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { fmt, getRamp, pct, rgb, vis } from "../../lib/color";
+import { fmt, heatStyle, pct, vis } from "../../lib/color";
 import { useLab } from "../../store";
 import { layerName, rowOf } from "../layerOrder";
 import { useJourney } from "../journey/data";
@@ -7,18 +7,6 @@ import { stepById } from "../journey/steps";
 import type { PartId } from "./parts";
 import { SeeAlsoSection, ShapesSection, cleanWord, quotedWord, shapesForPart, namedWord } from "./partShared";
 import type { WeightsSummary } from "./weights";
-
-/** WCAG 2.1 AA-safe tile background + text color for a sequential ramp intensity. */
-function lensCellStyle(t: number): { background: string; color: string } {
-  const c = getRamp("seq")(t);
-  const lin = (v: number) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  };
-  const lum = 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
-  // Contrast with #fff is 1.05 / (lum + 0.05); >= 4.5 requires lum <= 0.183.
-  return { background: rgb(c), color: lum <= 0.183 ? "#fff" : "#111" };
-}
 
 /** All layers screen: guess after every layer, winning word's chance climbing (with earlier leader if different), What it looked at & per-layer controls. */
 export const rivalChance = (p?: number) => p === undefined ? "–" : pct(p, 1);
@@ -141,7 +129,7 @@ export function AllLayersPage({
           <div className="fi-lens-grid">
             {layers.map((l, idx) => {
               const isSelected = idx === selectedRow;
-              const st = lensCellStyle(0.58 * Math.sqrt(l.guess.p));
+              const st = heatStyle("seq", 0.58 * Math.sqrt(l.guess.p));
               const label = l.layer < 0 ? "embed" : `L${l.layer}`;
               return (
                 <button

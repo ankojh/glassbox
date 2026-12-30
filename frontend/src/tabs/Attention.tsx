@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { decode } from "../api";
-import { useApi, useLab, useRun, layerName, layerOf, nLayers } from "../store";
+import { useApi, useLab, useRun, layerName, layerOf, nLayers, type LabState } from "../store";
 import { Card, Empty, NoPrompt, Explain, Legend, Loading, Seg, Slider, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
@@ -43,6 +43,9 @@ function pickClearHead(prevData: any): { slot: number; head: number } | null {
   return best ? { slot: best.slot, head: best.head } : null;
 }
 
+/** "Layer 10" for the first screen, where a short name would need explaining. */
+export const layerWords = (slot: number, state: LabState | null) => layerName(slot, state).replace(/^L/, "layer ");
+
 const MAX_SHOWN = 20;
 
 function shortPct(v: number): string {
@@ -77,7 +80,7 @@ function SentenceAttention() {
       <div className="attn-head">
         <span>Looking from <strong>{vis(toks[qPos]?.text ?? "")}</strong> (token #{qPos})</span>
         <span className="num">
-          {layerName(selLayer, state)} of {n} · head {selHead}
+          {layerWords(selLayer, state)} of {n} · head {selHead}
         </span>
       </div>
       {!weights ? (
@@ -108,11 +111,11 @@ function SentenceAttention() {
       )}
       {qPos + 1 > MAX_SHOWN && (
         <button type="button" className="link-btn" style={{ justifySelf: "start" }} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-          {showAll ? "Show only the latest tokens" : `Show all ${qPos + 1} earlier tokens`}
+          {showAll ? "Show only the latest tokens" : `Show all ${qPos + 1} tokens`}
         </button>
       )}
       <figcaption className="faint">
-        Stronger shading and a higher percentage mean this head pays more attention to that earlier token. Click any token to see where it looks.
+        A head is one of several small searches in each layer. Darker shading and a higher percentage mean this head looks at that token more. The outlined token is the one looking. Click any token to see where it looks. Layers and heads are counted from 0.
       </figcaption>
     </figure>
   );
@@ -354,19 +357,15 @@ export function Attention() {
   const tourId = useLab((s) => s.lesson);
   const { special } = useModelShape();
   const [showLayer, setShowLayer] = useState(false);
-  const autoPicked = useRef(false);
+  const pickedHead = useLab((s) => s.pickedHead);
   const { data: headsSummary } = useApi<any>(!info?.arch?.state?.enabled && !special && state?.tokens.length ? "/heads" : null);
 
   // Pick one clear head on first load unless a lesson or reader already picked one.
   useEffect(() => {
-    if (autoPicked.current || tourId !== null || !headsSummary) return;
-    if (selLayer !== 0 || selHead !== 0) { autoPicked.current = true; return; }
+    if (pickedHead || tourId !== null || !headsSummary) return;
     const best = pickClearHead(headsSummary.prev);
-    if (best) {
-      autoPicked.current = true;
-      select({ selLayer: best.slot, selHead: best.head });
-    }
-  }, [headsSummary, tourId, selLayer, selHead, select]);
+    if (best) select({ selLayer: best.slot, selHead: best.head });
+  }, [headsSummary, tourId, pickedHead, select]);
 
   if (info?.arch?.state?.enabled) {
     const s = info.arch.state;
@@ -400,6 +399,8 @@ export function Attention() {
       sentence="To guess the next token, the model looks back at earlier ones. This shows where."
       picture={<SentenceAttention />}
       next={<NextHead showLayer={showLayer} setShowLayer={setShowLayer} />}
+      about="See which tokens each token looks at. A layer runs several of these searches side by side, called heads. Switch one off (ablate it) or change it, and see what happens to the guess."
+      analogy="Like a reader glancing back at earlier words to make sense of the current one."
     >
       <Fold id="attn-all-heads" hint="layer grid, full heatmap and head atlas">
         <Card title="Heads in this layer" info="head" actions={<LayerPicker />}>

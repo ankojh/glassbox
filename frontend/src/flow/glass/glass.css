@@ -16,7 +16,7 @@
 .glass, .closer {
   --g-ink: var(--text); --g-mute: light-dark(#6e6e73, #a1a1a6); --g-dim: light-dark(#8b8b92, #75757c);
   --g-bar: light-dark(#c3c5cc, #46484f); --g-spark: light-dark(#ea9a4c, #dc9f43);
-  --g-blue: light-dark(#0071e3, #0a78e8); --g-fill: light-dark(#e8e8ed, #212227); --g-fill-on: light-dark(#dedee3, #2d2e34);
+  --g-blue: light-dark(#0071e3, #0a70da); --g-fill: light-dark(#e8e8ed, #212227); --g-fill-on: light-dark(#dedee3, #2d2e34);
 }
 .glass { container-type: inline-size; min-width: 0; font-size: 17px; line-height: 1.47; letter-spacing: -.022em; color: var(--g-ink); padding-top: clamp(4px, 1.5vw, 20px); }
 .glass button { letter-spacing: inherit; }

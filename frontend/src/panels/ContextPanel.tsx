@@ -245,7 +245,7 @@ function TokenStrip({ onPick }: { onPick: () => void }) {
             <React.Fragment key={t.uid}>
               <button type="button" className={cls} style={colorFor(t, colorBy, attn)} tabIndex={t.i === at ? 0 : -1}
                 aria-pressed={selPos === t.i} aria-label={`${tokenName(t.text) || t.piece}, token ${t.i}${t.hidden ? ", hidden" : ""}`}
-                onClick={() => { set({ selPos: t.i }); onPick(); }}
+                onClick={() => { set({ selPos: t.i, pickedToken: true }); onPick(); }}
                 title={`#${t.i} · id ${t.id} · pos ${t.pos}${t.surprisal != null ? ` · ${fmt(t.surprisal, 1)} bits` : ""}`}>
                 {tokDisplay(t.text)}
               </button>

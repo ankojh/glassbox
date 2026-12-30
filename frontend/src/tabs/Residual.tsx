@@ -42,8 +42,8 @@ function GuessLadder() {
   }, [data]);
 
   // Show the turning points (where the best guess changes) plus embed and final layer, ordered bottom → top.
-  const shown = useMemo(() => {
-    if (showAll || rows.length <= 8) return [...rows].reverse();
+  const [shown, skipped] = useMemo((): [typeof rows, boolean] => {
+    if (showAll || rows.length <= 8) return [[...rows].reverse(), false];
     const picked: typeof rows = [];
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
@@ -53,7 +53,7 @@ function GuessLadder() {
     }
     // Keep the most informative milestones if there are still more than 8.
     const trimmed = picked.length <= 8 ? picked : [picked[0], ...picked.slice(-7)];
-    return [...trimmed].reverse();
+    return [[...trimmed].reverse(), trimmed.length < picked.length];
   }, [rows, showAll]);
 
   return (
@@ -67,15 +67,16 @@ function GuessLadder() {
       ) : (
         <ol className="res-ladder" aria-label={`Best guess after each layer for token ${pos}, top is final layer`}>
           {shown.map((r, i) => (
-            <li key={`${r.layer}-${i}`} className={`res-step${r.isFinal ? " final" : ""}`}
-              onClick={() => select({ selLayer: r.slot })}
-              title={`${r.layer}: best guess ${vis(r.text)} (${pct(r.p, 1)})`}>
+            <li key={`${r.layer}-${i}`}>
+              <button type="button" className={`res-step${r.isFinal ? " final" : ""}`} onClick={() => select({ selLayer: r.slot })}
+                title={`${r.layer}: best guess ${vis(r.text)} (${pct(r.p, 1)}). Click to use this layer in the tools below.`}>
               <span className="res-layer num">{r.layer}</span>
               <span className="res-guess">{vis(r.text)}</span>
               <span className="res-track" aria-hidden="true">
                 <span className="res-fill" style={{ width: `${Math.max(1, Math.min(100, r.p * 100)).toFixed(1)}%` }} />
               </span>
               <span className="res-prob num">{shortPct(r.p)}</span>
+              </button>
             </li>
           ))}
         </ol>
@@ -86,7 +87,8 @@ function GuessLadder() {
         </button>
       )}
       <figcaption className="faint">
-        Read from bottom (starting embedding) to top (final output). By default only layers where the top guess changes are shown.
+        Read from the bottom up. Each row is what the model would say if it stopped after that layer; L8 means layer 8, counted from 0, and “embed” is the token before any layer. Only the top row is its real answer.
+        {!showAll && rows.length > shown.length && (skipped ? " You see the latest layers where the guess changes." : " You see the layers where the guess changes.")}
       </figcaption>
     </figure>
   );
@@ -379,6 +381,8 @@ export function Residual() {
       sentence={sentence}
       picture={<GuessLadder />}
       next={<PickResidualToken />}
+      about={`Watch each token's ${m.width === null ? "" : `${m.width.toLocaleString()}-number `}list of numbers change through ${m.layers === 1 ? "the model's one layer" : `all ${some(m.layers, "layers")}`}. This running list is the residual stream. See which layers pushed the guess (attribution), and push it yourself (steering).`}
+      analogy="Like a shared notepad passed down a line of editors, one for each layer, where each one reads it and jots down an update."
     >
       <Fold id="residual-grid" hint="logit lens: every layer by every token">
         <LogitLens />

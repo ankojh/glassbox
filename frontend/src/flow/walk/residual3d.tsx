@@ -661,25 +661,33 @@ export function LayerTrend2D({
         {lo > 0 && <li><i className="is-out" aria-hidden="true" />Outside current range</li>}
       </ul>
 
-      {!compact && (
-        <p className="w-note w-trend-explain">
-          {at === maxIdx ? (
-            <>This is the final stop ({lbl(at)}). The readout here matches the model’s actual prediction, {winnerText} ({pctExact(favP)}).</>
-          ) : sameAsFinal ? (
-            <>{winnerText} is already in first place at {lbl(at)} ({pctExact(favP)}), though later layers still adjust the notes before the real finish.</>
-          ) : (
-            <>Intermediate guess ({quotedWord(best.text)}) differs from the final winner ({winnerText}): reading notes early applies the final output head before the remaining layers run.</>
-          )}{" "}
-          {hasScale
-            ? `Bar height runs linearly from 0% to ${pctExact(rawMax)}.`
-            : "All recorded chances are 0%."}
-        </p>
-      )}
+      {!compact && <LayerTrendExplain W={W} flowIndex={at} />}
 
       {showControls && lo < hi && (
         <LayerTrendControls W={W} flowIndex={at} onPickFlowIndex={onPickFlowIndex} minFlowIndex={lo} maxFlowIndex={hi} />
       )}
     </div>
+  );
+}
+
+/** What the chosen stop means, and the scale of the bars. Compact charts put it in a fold. */
+export function LayerTrendExplain({ W, flowIndex }: { W: Walk; flowIndex: number }) {
+  const { flow } = W.j;
+  const maxIdx = Math.max(0, flow.layers.length - 1), at = Math.max(0, Math.min(maxIdx, flowIndex));
+  const { guess: best, final_p: favP } = flow.layers[at];
+  const winnerText = quotedWord(flow.final.winner.text);
+  const rawMax = Math.max(0, ...flow.layers.map((l) => Math.max(l.guess.p, l.final_p)));
+  return (
+    <p className="w-note w-trend-explain">
+      {at === maxIdx ? (
+        <>This is the final stop ({stopLabel(flow.layers, at)}). The readout here matches the model’s actual prediction, {winnerText} ({pctExact(favP)}).</>
+      ) : best.id === flow.final.winner.id ? (
+        <>{winnerText} is already in first place at {stopLabel(flow.layers, at)} ({pctExact(favP)}), though later layers still adjust the notes before the real finish.</>
+      ) : (
+        <>Intermediate guess ({quotedWord(best.text)}) differs from the final winner ({winnerText}): reading notes early applies the final output head before the remaining layers run.</>
+      )}{" "}
+      {rawMax > 0 ? `Bar height runs linearly from 0% to ${pctExact(rawMax)}.` : "All recorded chances are 0%."}
+    </p>
   );
 }
 

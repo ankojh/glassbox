@@ -68,7 +68,7 @@ function NearestPicture({ token, dim, onPick }: { token: Picked | null; dim: num
         </ul>
       )}
       <figcaption className="faint">
-        Similarity runs from 0 (unrelated) to 1 (same direction) across all {dim === null ? "numbers" : `${dim.toLocaleString()} numbers`}. Tap any neighbour to inspect it next.
+        1 means the two lists point the same way, 0 means they have nothing in common. Compared across all {dim === null ? "numbers" : `${dim.toLocaleString()} numbers`}. Tap any neighbour to inspect it next.
       </figcaption>
     </figure>
   );
@@ -298,8 +298,9 @@ function Arithmetic({ onResult }: { onResult: (r: { point: number[]; label: stri
 function SelectedEmbeddingEdit() {
   const state = useLab((s) => s.state)!;
   const selPos = useLab((s) => s.selPos);
+  const pickedToken = useLab((s) => s.pickedToken);
   const act = useLab((s) => s.act);
-  const t = (selPos !== null ? state.tokens[selPos] : null) ?? defaultToken(state.tokens);
+  const t = (pickedToken && selPos !== null ? state.tokens[selPos] : null) ?? defaultToken(state.tokens);
   const { tied } = useModelShape();
   const { data: list } = useApi<any>("/weights");
   const table = embeddingTensor(list?.tensors ?? []);
@@ -340,12 +341,12 @@ function SelectedEmbeddingEdit() {
 }
 
 /** Pick the last ordinary word in the prompt when the reader hasn't selected a token yet. */
-function defaultToken(tokens: any[]): any | null {
+export function defaultToken(tokens: any[]): any | null {
   if (!tokens.length) return null;
   for (let i = tokens.length - 1; i >= 0; i--) {
     const t = tokens[i];
-    if (t.special) continue;
     const raw = String(t.text ?? "").trim();
+    if (/^<.*>$/.test(raw)) continue; // a marker such as <|im_start|>
     if (/[A-Za-z0-9]{2,}/.test(raw) && raw !== "assistant" && raw !== "user" && raw !== "system" && raw !== "istant" && raw !== "ass") {
       return t;
     }
@@ -356,12 +357,13 @@ function defaultToken(tokens: any[]): any | null {
 export default function Embeddings() {
   const tokens = useLab((s) => s.state?.tokens ?? []);
   const selPos = useLab((s) => s.selPos);
+  const pickedToken = useLab((s) => s.pickedToken);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [extra, setExtra] = useState<{ point: number[]; label: string } | null>(null);
   const { width, special } = useModelShape();
   useEffect(() => { setPicked(null); }, [selPos]);
   if (special) return <NotForModel title="Embeddings" info="embedding" special={special} />;
-  const selTok = (selPos !== null ? tokens[selPos] : null) ?? defaultToken(tokens);
+  const selTok = (pickedToken && selPos !== null ? tokens[selPos] : null) ?? defaultToken(tokens);
   const active: Picked | null = picked ?? (selTok ? { id: selTok.id, text: selTok.text } : null);
   const sentence = width === null
     ? "Every token starts as a list of numbers. Similar tokens get similar lists."
@@ -373,6 +375,8 @@ export default function Embeddings() {
       sentence={sentence}
       picture={<NearestPicture token={active} dim={width} onPick={setPicked} />}
       next={<PickAnotherToken current={active} onPick={setPicked} />}
+      about={`Explore the ${width === null ? "" : `${width.toLocaleString()}-number `}vector (list of numbers) each token starts as. Find its neighbours, add and subtract vectors, and blend or change them.`}
+      analogy="Like giving every token a street address on a map of meaning where similar words live in the same neighbourhood."
     >
       <Fold id="embedding-list" hint="vector strip and coordinate values"><TokenNumbers token={active} /></Fold>
       <Fold id="embedding-arithmetic" hint="king − man + woman"><Arithmetic onResult={setExtra} /></Fold>
