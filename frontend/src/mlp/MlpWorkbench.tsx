@@ -1280,7 +1280,7 @@ export function MlpWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
                     <td className="num">{fmtCell(formulaCmp.gated?.activation_at_selected_neuron, 7)}</td>
                     <td className="num">{fmtCell(formulaCmp.gated?.out_coord_contribution, 7)}</td>
                     <td className="num">{fmtCell(formulaCmp.gated?.out_coord_output_with_bias, 7)}</td>
-                    <td className="small faint">{formulaCmp.gated?.source || "—"}</td>
+                    <td className="small muted">{formulaCmp.gated?.source || "—"}</td>
                   </tr>
                   <tr style={{ background: formulaCmp.current_formula === "plain" ? "var(--accent-soft)" : undefined }}>
                     <td><b>plain</b> · act(up)</td>

@@ -1,7 +1,7 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, decode } from "../api";
 import { useApi, useLab, layerName, layerOf, useRun } from "../store";
-import { Card, Check, NoPrompt, Explain, Field, Loading, Seg, Skeleton, Slider, TabHead, ErrorBox } from "../components/ui";
+import { Card, Check, NoPrompt, Explain, Field, Loading, Seg, Skeleton, Slider, ErrorBox } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { LineChart } from "../components/charts";
@@ -12,11 +12,126 @@ import { NormWorkbench } from "../norm/NormWorkbench";
 import { ReadoutWorkbench } from "../readout/ReadoutWorkbench";
 import { some, useModelShape } from "../model/shape";
 import { NotForModel } from "../components/NotForModel";
+import { Fold, Page } from "../shell/Page";
 
 const Trajectory3D = lazy(() => import("../three/Trajectory3D"));
 
+function shortPct(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return "0%";
+  if (v < 0.005) return "<1%";
+  return `${Math.round(v * 100)}%`;
+}
+
+/** First-screen picture: best guess for the chosen token after each layer, bottom to top. */
+function GuessLadder() {
+  const { state, selPos, select } = useLab();
+  const toks = state!.tokens;
+  const pos = Math.min(toks.length - 1, Math.max(0, selPos ?? toks.length - 1));
+  const [showAll, setShowAll] = useState(false);
+  const { data, loading } = useApi<any>("/lens", { start: pos, end: pos + 1, k: 1 });
+  const rows: { layer: string; slot: number; text: string; p: number; isFinal: boolean }[] = useMemo(() => {
+    if (!data?.rows) return [];
+    const total = data.rows.length;
+    return data.rows.map((r: any, ri: number) => ({
+      layer: r.layer,
+      slot: Math.max(0, ri - 1),
+      text: r.cells?.[0]?.top?.[0]?.text ?? "",
+      p: Number(r.cells?.[0]?.top?.[0]?.p ?? 0),
+      isFinal: ri === total - 1,
+    }));
+  }, [data]);
+
+  // Show the turning points (where the best guess changes) plus embed and final layer, ordered bottom → top.
+  const shown = useMemo(() => {
+    if (showAll || rows.length <= 8) return [...rows].reverse();
+    const picked: typeof rows = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (i === 0 || i === rows.length - 1 || r.text !== rows[i - 1].text) {
+        picked.push(r);
+      }
+    }
+    // Keep the most informative milestones if there are still more than 8.
+    const trimmed = picked.length <= 8 ? picked : [picked[0], ...picked.slice(-7)];
+    return [...trimmed].reverse();
+  }, [rows, showAll]);
+
+  return (
+    <figure className="res-pic">
+      <div className="res-head">
+        <span>Next-token guess after <strong>{vis(toks[pos]?.text ?? "")}</strong> (token #{pos})</span>
+        <span className="num">{rows.length ? `${rows.length - 1} layers · top is final` : ""}</span>
+      </div>
+      {!rows.length ? (
+        <Loading on={loading} kind="bars" rows={5} />
+      ) : (
+        <ol className="res-ladder" aria-label={`Best guess after each layer for token ${pos}, top is final layer`}>
+          {shown.map((r, i) => (
+            <li key={`${r.layer}-${i}`} className={`res-step${r.isFinal ? " final" : ""}`}
+              onClick={() => select({ selLayer: r.slot })}
+              title={`${r.layer}: best guess ${vis(r.text)} (${pct(r.p, 1)})`}>
+              <span className="res-layer num">{r.layer}</span>
+              <span className="res-guess">{vis(r.text)}</span>
+              <span className="res-track" aria-hidden="true">
+                <span className="res-fill" style={{ width: `${Math.max(1, Math.min(100, r.p * 100)).toFixed(1)}%` }} />
+              </span>
+              <span className="res-prob num">{shortPct(r.p)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {rows.length > 8 && (
+        <button type="button" className="link-btn" style={{ justifySelf: "start" }} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+          {showAll ? "Show only where the guess changes" : `Show all ${rows.length} steps (embed through final layer)`}
+        </button>
+      )}
+      <figcaption className="faint">
+        Read from bottom (starting embedding) to top (final output). By default only layers where the top guess changes are shown.
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Primary action: choose another token from the sentence to follow through the layers. */
+function PickResidualToken() {
+  const { state, selPos, select } = useLab();
+  const toks = state?.tokens ?? [];
+  const pos = Math.min(toks.length - 1, Math.max(0, selPos ?? toks.length - 1));
+  const [open, setOpen] = useState(false);
+  const start = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (!open && wasOpen.current) start.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+
+  if (!open) {
+    return (
+      <button ref={start} type="button" className="btn primary" onClick={() => setOpen(true)}>
+        Choose another token
+      </button>
+    );
+  }
+  return (
+    <div className="emb-pick">
+      <span className="label">Tap any token in your text to watch its guess form:</span>
+      <div className="emb-pick-toks">
+        {toks.map((t, i) => (
+          <button key={t.uid} type="button" className={`btn sm${pos === i ? " on" : ""}`}
+            onClick={() => { select({ selPos: i }); setOpen(false); }}>
+            {vis(t.text)}
+          </button>
+        ))}
+      </div>
+      <div className="emb-pick-row">
+        <button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>Done</button>
+      </div>
+    </div>
+  );
+}
+
 function LogitLens() {
-  const { state, selPos, selLayer, select } = useLab();
+  const { state, selPos, selLayer, select, theme } = useLab();
   const [show, setShow] = useState<"top" | "final">("top");
   const T = state!.tokens.length;
   const end = Math.min(T, Math.max((selPos ?? T - 1) + 6, 24));
@@ -46,7 +161,7 @@ function LogitLens() {
                   <th className="rowh" style={{ color: ri - 1 === selLayer ? "var(--accent)" : undefined }}>{r.layer}</th>
                   {r.cells.map((c: any, j: number) => {
                     const v = show === "top" ? c.top[0].p : c.final_p;
-                    const st = heatStyle("seq", 0.8 * Math.sqrt(v));
+                    const st = heatStyle("seq", 0.8 * Math.sqrt(v), theme === "dark");
                     return (
                       <td key={j} className={start + j === selPos ? "selcol" : ""}>
                         <div style={st} title={`${r.layer}, after #${start + j}\n${c.top.map((x: any) => `${vis(x.text)} ${pct(x.p)}`).join("\n")}\nfinal answer: ${pct(c.final_p)} (rank ${c.final_rank})`}
@@ -71,17 +186,18 @@ function LogitLens() {
 }
 
 function NormProfile() {
-  const { selPos, select } = useLab();
+  const { state, selPos, select } = useLab();
   const { norm } = useModelShape();
+  const pos = Math.min((state?.tokens.length ?? 1) - 1, Math.max(0, selPos ?? (state?.tokens.length ?? 1) - 1));
   const { data } = useApi<any>("/norms");
-  if (!data || selPos === null) return null;
+  if (!data) return <Loading on kind="line" />;
   const r = decode(data.resid)!, a = decode(data.attn)!, m = decode(data.mlp)!;
   const T = r.shape[1];
-  const col = (arr: Float32Array) => Array.from({ length: r.shape[0] }, (_, l) => arr[l * T + selPos]);
+  const col = (arr: Float32Array) => Array.from({ length: r.shape[0] }, (_, l) => arr[l * T + pos]);
   return (
-    <Card title="Vector sizes through the layers" info="norm" hint={`token #${selPos}`}>
+    <Card title="Vector sizes through the layers" info="norm" hint={`token #${pos}`}>
       <LineChart height={190} log markers
-        series={[{ name: "residual stream", values: [data.embed[selPos], ...col(r.data)] }, { name: "attention wrote", values: [null, ...col(a.data)] }, { name: "MLP wrote", values: [null, ...col(m.data)] }]}
+        series={[{ name: "residual stream", values: [data.embed[pos], ...col(r.data)] }, { name: "attention wrote", values: [null, ...col(a.data)] }, { name: "MLP wrote", values: [null, ...col(m.data)] }]}
         xLabels={["emb", ...data.order.map((l: number) => `${l}`)]} onClickX={(i) => i > 0 && select({ selLayer: i - 1 })} />
       <p className="faint">Log scale. The residual grows as layers keep adding to it; {norm} rescales it before each block reads it.</p>
     </Card>
@@ -251,31 +367,45 @@ export function Residual() {
   const m = useModelShape();
   if (m.special) return <NotForModel title="Residual stream" info="residual_stream" special={m.special} />;
   if (!state?.tokens.length) return <NoPrompt />;
+  const sentence = m.layers === null
+    ? "The model's guess changes as it goes up through the layers."
+    : m.layers === 1
+      ? "The model's guess changes as it goes through its 1 layer."
+      : `The model's guess changes as it goes up through ${m.layers} layers.`;
   return (
-    <>
-      <TabHead
-        title="Residual stream"
-        info="residual_stream"
-        sub={`Watch each token's ${m.width === null ? "" : `${m.width.toLocaleString()}-number `}list of numbers change through ${m.layers === 1 ? "the model's one layer" : `all ${some(m.layers, "layers")}`}. This running list is the residual stream. See which layers pushed the guess (attribution), and push it yourself (steering).`}
-        analogy="Like a shared notepad passed down a line of editors, one for each layer, where each one reads it and jots down an update."
-      >
-        <LayerPicker />
-      </TabHead>
-      <LogitLens />
-      <div className="grid2">
+    <Page
+      tab="residual"
+      info="residual_stream"
+      sentence={sentence}
+      picture={<GuessLadder />}
+      next={<PickResidualToken />}
+    >
+      <Fold id="residual-grid" hint="logit lens: every layer by every token">
+        <LogitLens />
+      </Fold>
+      <Fold id="residual-dla" hint="direct logit attribution per head and MLP">
         <DLA />
-        <div className="col" style={{ gap: 18, alignContent: "start" }}>
-          <NormProfile />
+      </Fold>
+      <Fold id="residual-steer" hint="build and add a steering vector">
+        <div className="col" style={{ gap: 12 }}>
+          <LayerPicker />
+          <Steering />
           <Explain title="Features are directions" open>
             <p>The model represents concepts (sentiment, language, "this is a name") as directions in this {m.width === null ? "" : `${m.width.toLocaleString()}-dimensional `}space. Because nearly-perpendicular directions are plentiful in high dimensions, it stores far more features than it has dimensions (superposition).</p>
             <p>A steering vector is one such direction, estimated as the difference between average activations on two sets of prompts.</p>
           </Explain>
         </div>
-      </div>
-      <NormWorkbench mode="v1" />
-      <ReadoutWorkbench mode="v1" />
-      <Steering />
-      <Trajectory />
-    </>
+      </Fold>
+      <Fold id="residual-norms" hint="how big the residual, attention and MLP vectors get">
+        <NormProfile />
+      </Fold>
+      <Fold id="residual-3d" hint="token journeys through all layers in 3D">
+        <Trajectory />
+      </Fold>
+      <Fold id="residual-readout" hint="final norm and unembedding trace">
+        <NormWorkbench mode="v1" />
+        <ReadoutWorkbench mode="v1" />
+      </Fold>
+    </Page>
   );
 }

@@ -4,6 +4,7 @@ import { useLab } from "../store";
 import { Card } from "../components/ui";
 import { controlApi } from "../control";
 import { refreshStatus } from "../debug/controller";
+import { heatStyle } from "../lib/color";
 
 type Mode = "v1" | "control";
 type AnyObj = Record<string, any>;
@@ -131,19 +132,17 @@ function KindPill({ kind }: { kind: string }) {
   return <span className={`pill ${kind === "final" ? "ok" : "warn"}`}>{kind === "final" ? "final output" : "intermediate probe"}</span>;
 }
 
-function lensBg(prob: any, maxProb: number): React.CSSProperties {
+function lensBg(prob: any, maxProb: number, dark: boolean): React.CSSProperties {
   const n = Number(prob);
   if (!Number.isFinite(n)) return {};
   const t = Math.max(0, Math.min(1, n / Math.max(maxProb, 1e-9)));
-  return {
-    background: `rgba(45, 85, 200, ${Math.round((0.05 + 0.72 * Math.sqrt(t)) * 100) / 100})`,
-    color: t > 0.55 ? "#fff" : undefined,
-  };
+  return heatStyle("seq", 0.85 * Math.sqrt(t), dark);
 }
 
 export function ReadoutWorkbench({ mode, compact = false }: { mode: Mode; compact?: boolean }) {
   const labState = useLab((s) => s.state);
   const labRev = useLab((s) => s.rev);
+  const labTheme = useLab((s) => s.theme);
   const snap = useLab((s) => s.debug.snapshot);
   const cap = useLab((s) => s.debug.capability);
   const ownershipLost = useLab((s) => s.debug.ownershipLost);
@@ -1108,7 +1107,7 @@ export function ReadoutWorkbench({ mode, compact = false }: { mode: Mode; compac
                           <td
                             key={c.token_index}
                             className={`click ${Number(c.token_index) === Number(sel.token) ? "selcol" : ""}`}
-                            style={{ minWidth: 76, ...lensBg(c.top?.prob, maxProb) }}
+                            style={{ minWidth: 76, ...lensBg(c.top?.prob, maxProb, labTheme === "dark") }}
                             title={`${row.label} (${row.kind}) · token #${c.token_index}\ntop: ${c.top?.text} (#${c.top?.id}) p=${fmtCell(c.top?.prob, 6)} logit=${fmtCell(c.top?.logit, 5)}\nentropy ${fmtCell(c.entropy_bits, 4)} bits · margin ${fmtCell(c.margin_logit, 4)} · omitted mass ${fmtCell(c.omitted_mass_after_top1, 4)}\n${row.normalized_by}`}
                             onClick={() => {
                               pickToken(Number(c.token_index));
@@ -1118,14 +1117,14 @@ export function ReadoutWorkbench({ mode, compact = false }: { mode: Mode; compac
                               }
                             }}
                           >
-                            <div>{fmtCell(c.top?.text, 10)} <span className="faint">{pctVal(c.top?.prob)}</span></div>
+                            <div>{fmtCell(c.top?.text, 10)} <span>{pctVal(c.top?.prob)}</span></div>
                             {c.pinned_focus && (
                               <div className="small" title={`focus pin #${c.pinned_focus.id}: logit ${fmtCell(c.pinned_focus.logit, 5)}, rank ${c.pinned_focus.rank}`}>
-                                focus #{c.pinned_focus.id}: {pctVal(c.pinned_focus.prob)} <span className="faint">r{c.pinned_focus.rank}</span>
+                                focus #{c.pinned_focus.id}: {pctVal(c.pinned_focus.prob)} <span>r{c.pinned_focus.rank}</span>
                               </div>
                             )}
                             {c.teacher_target && (
-                              <div className="small faint">target {pctVal(c.teacher_target.prob)} · r{c.teacher_target.rank}</div>
+                              <div className="small">target {pctVal(c.teacher_target.prob)} · r{c.teacher_target.rank}</div>
                             )}
                           </td>
                         ))}

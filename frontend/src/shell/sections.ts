@@ -99,6 +99,17 @@ export const SECTIONS = [
   { id: "attn-scores", tab: "attention", group: "Look closer", label: "Exact scores, masks and softmax", words: "dot product scaled causal mask shifted exp softmax logits zero row", names: ["scores workbench"] },
   { id: "attn-mix", tab: "attention", group: "Look closer", label: "Exact value mix and matrices", words: "pattern value mix z output projection residual waterfall concatenation", names: ["mix workbench", "value transport"] },
 
+  { id: "mlp-heatmap", tab: "mlp", group: "Start here", label: "The heat map", words: "top neurons activation sparsity heatmap layer magnitudes", names: ["most active neurons"] },
+  { id: "mlp-neuron", tab: "mlp", group: "Start here", label: "How a neuron works", words: "clamp zero promotes suppresses triggers gate swiglu gelu silu diagram experts", names: ["how the mlp computes", "neuron detail"] },
+  { id: "mlp-trace", tab: "mlp", group: "Look closer", label: "Trace every number", words: "mlp workbench gate up down product bias residual isolated edit", names: ["mlp workbench"] },
+
+  { id: "residual-grid", tab: "residual", group: "Start here", label: "The full grid", words: "logit lens layers tokens probability chance of final answer", names: ["logit lens"] },
+  { id: "residual-dla", tab: "residual", group: "Start here", label: "Who pushed for the answer?", words: "direct logit attribution dla heads mlps logit difference", names: ["direct logit attribution"] },
+  { id: "residual-steer", tab: "residual", group: "Start here", label: "Steer it", words: "steering vector contrast direction coefficient resid_pre resid_mid resid_post", names: ["steering vectors"] },
+  { id: "residual-norms", tab: "residual", group: "Look closer", label: "Vector sizes", words: "norm profile magnitude residual attention mlp growth", names: ["vector sizes through the layers"] },
+  { id: "residual-3d", tab: "residual", group: "Look closer", label: "3D paths", words: "trajectory 3d pca token journeys unit length", names: ["token journeys in 3d"] },
+  { id: "residual-readout", tab: "residual", group: "Look closer", label: "Exact readout", words: "final norm unembedding rmsnorm layernorm readout workbench", names: ["norm workbench", "readout workbench"] },
+
   { id: "compare-models", tab: "overview", group: "Below the diagram", label: "Compare two models", words: "side by side same input tokenizers architectures" },
   { id: "sampler", tab: "sampling", group: "Next token", label: "Sampler settings", words: "sampling filters penalties", names: ["temperature", "top-k", "top-p", "min-p", "typical-p", "nucleus sampling", "repetition penalty", "mirostat"], textOnly: NO_SAMPLING },
   { id: "speculative", tab: "sampling", group: "Below the sampler", label: "Speculative decoding", words: "draft model target verify accept reject", textOnly: NO_SAMPLING },

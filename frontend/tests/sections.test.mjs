@@ -128,7 +128,8 @@ const TAB_FILES = {
   overview: "tabs/Overview.tsx", sampling: "tabs/Sampling.tsx",
   surgery: "tabs/Surgery.tsx", builder: "tabs/Builder.tsx",
   tokens: "tabs/Tokens.tsx", embeddings: "tabs/Embeddings.tsx",
-  attention: "tabs/Attention.tsx",
+  attention: "tabs/Attention.tsx", mlp: "tabs/Mlp.tsx",
+  residual: "tabs/Residual.tsx",
 };
 
 test("catalog has unique ids and labels, valid tabs, contiguous groups, and required sections", () => {
