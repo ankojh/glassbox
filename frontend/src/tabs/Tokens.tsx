@@ -144,7 +144,7 @@ function Template() {
   const state = useLab((s) => s.state)!;
   const info = useLab((s) => s.info);
   const wait = usePromptWait();
-  const send = (template: any) => void sendText("/compose", (now) => ({ ...ownInput(now, info?.template).compose, template })).catch(() => {});
+  const send = (template: any) => void sendText("/compose", (now) => ({ ...ownInput(now).compose, template })).catch(() => {});
   const [t, setT] = useState<any>(state.compose.template ?? info?.template ?? {});
   useEffect(() => setT(state.compose.template ?? info?.template ?? {}), [info]);
   const upd = (k: string, v: any) => setT({ ...t, [k]: v });
@@ -307,7 +307,7 @@ function TypeYourOwn() {
   const cut = async () => {
     if (!text.trim()) return;
     try {
-      const sent = await sendText("/compose", (state) => withOwnText(ownInput(state, useLab.getState().info?.template).compose, text));
+      const sent = await sendText("/compose", (state) => withOwnText(ownInput(state).compose, text));
       // Words typed while it was on its way stay, to be sent next.
       if (sent) setText((typed) => (typed === text ? null : typed));
     } catch { /* The reason shows at the top of the page, and the words stay here. */ }

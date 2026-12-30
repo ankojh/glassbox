@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
-import { troubleOf } from "../api";
+import { currentWorkspaceToken, troubleOf } from "../api";
 import { useLab, type LabState } from "../store";
 import { ownInput } from "./ownText";
 
@@ -13,8 +13,9 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const changed = <T>(before: T, edited: T, live: T): T => (same(before, edited) ? live : edited);
 
 export const startDraft = (live: Compose): DraftPrompt => ({ ...live, messages: live.messages.map((m, from) => ({ ...m, from })) });
-/** The draft as it is sent. */
-export const sendable = (c: DraftPrompt): Compose => ({ ...c, messages: c.messages.map(({ from, ...m }) => m) });
+/** The draft as it is sent. Only the last message can go on, so one before it is ended. */
+export const sendable = (c: DraftPrompt): Compose =>
+  ({ ...c, messages: c.messages.map(({ from, open, ...m }, i, all) => ({ ...m, ...(open && i === all.length - 1 && { open }) })) });
 
 /** The draft on top of a prompt that was changed elsewhere: fields edited here stay, and everything else follows the live prompt. */
 export function rebaseDraft(before: Compose, edited: DraftPrompt, live: Compose): DraftPrompt {
@@ -32,6 +33,30 @@ export function rebaseDraft(before: Compose, edited: DraftPrompt, live: Compose)
     template: changed(before.template, edited.template, live.template),
     messages: [...kept, ...now.slice(before.messages.length), ...edited.messages.filter((m) => m.from === undefined)],
   };
+}
+
+/** A draft with the live prompt it changes. After a send, `base` is what was sent, and `before` how to take that back. */
+export type DraftState = { base: Compose; c: DraftPrompt; sending: boolean; before?: { base: Compose; places: (number | undefined)[] } };
+export const freshDraft = (live: Compose): DraftState => ({ base: live, c: startDraft(live), sending: false });
+
+const renumber = (c: DraftPrompt, from: (old: number | undefined, i: number) => number | undefined): DraftPrompt =>
+  ({ ...c, messages: c.messages.map((m, i) => ({ ...m, from: from(m.from, i) })) });
+
+/** The draft as a change of what is being sent, so typing goes on while the answer is on its way. */
+export const beginSend = (d: DraftState, sent: Compose): DraftState => {
+  const { base, c } = takeBack(d);
+  return { base: sent, c: renumber(c, (_, i) => i), sending: true, before: { base, places: c.messages.map((m) => m.from) } };
+};
+export const takeBack = ({ before, ...d }: DraftState): DraftState =>
+  before ? { ...d, base: before.base, c: renumber(d.c, (from) => (from === undefined ? from : before.places[from])), sending: false } : d;
+
+/** The draft after a new look at the live prompt. While nobody knows whether a send arrived, the live prompt decides it. */
+export function settleDraft(d: DraftState, live: Compose): DraftState {
+  if (d.before && !samePrompt(live, d.base)) {
+    if (samePrompt(live, d.before.base)) return d;
+    d = takeBack(d);
+  }
+  return { base: live, c: rebaseDraft(d.base, d.c, live), sending: false };
 }
 
 const samePrompt = (a: Compose, b: Compose) =>
@@ -53,7 +78,7 @@ export function usePromptWait(): string | null {
  * way: that would change what the run is writing.
  */
 export async function sendText(path: "/compose" | "/context", body: object | ((state: LabState) => object)): Promise<boolean> {
-  const { state, generating, act, refresh, setError } = useLab.getState();
+  const { state, generating, act, refresh, setError } = useLab.getState(), workspace = currentWorkspaceToken();
   if (!state || waitReason(generating, usePromptSend.getState().pending)) return false;
   usePromptSend.setState({ pending: true });
   const sent = typeof body === "function" ? body(state) : body;
@@ -64,8 +89,10 @@ export async function sendText(path: "/compose" | "/context", body: object | ((s
     if (troubleOf(e) !== "unreachable") throw e;
     // No answer came, but the text may have arrived.
     await refresh();
-    const now = useLab.getState().state;
-    if (!now || now.revision === state.revision || (path === "/compose" && !samePrompt(now.compose, sent as Compose))) throw e;
+    const now = useLab.getState().state, { op, text } = sent as { op?: string; text?: string };
+    if (!now || now.revision === state.revision || workspace !== currentWorkspaceToken()) throw e;
+    if (path === "/compose" && !samePrompt(now.compose, sent as Compose)) throw e;
+    if (op === "reply" && now.compose.messages.at(-1)?.content !== text) throw e;
     setError(null);
     return true;
   } finally {
@@ -75,8 +102,8 @@ export async function sendText(path: "/compose" | "/context", body: object | ((s
 
 /** The reader's words with their tokens, and the prompt to edit. See ownInput. */
 export function useOwnInput() {
-  const state = useLab((s) => s.state)!, template = useLab((s) => s.info?.template);
-  return useMemo(() => ownInput(state, template), [state, template]);
+  const state = useLab((s) => s.state)!;
+  return useMemo(() => ownInput(state), [state]);
 }
 
 export type Draft = {
@@ -89,30 +116,26 @@ export type Draft = {
 export function useDraft(): Draft {
   const live = useOwnInput().compose, kept = JSON.stringify(live);
   const generating = useLab((s) => s.generating);
-  const [draft, setDraft] = useState(() => ({ base: live, c: startDraft(live), sending: false }));
-  const { base, c, sending } = draft;
+  const [draft, setDraft] = useState(() => freshDraft(live));
+  const { c, sending } = draft;
   useEffect(() => {
     // A run only adds to the text. Changes made elsewhere meanwhile are taken in when it is over, and the same goes for a send.
-    if (!generating && !sending) setDraft((d) => ({ ...d, base: live, c: rebaseDraft(d.base, d.c, live) }));
+    if (!generating && !sending) setDraft((d) => settleDraft(d, live));
   }, [kept, generating, sending]);
-  const renumber = (d: DraftPrompt, from: (old: number | undefined, i: number) => number | undefined) =>
-    ({ ...d, messages: d.messages.map((m, i) => ({ ...m, from: from(m.from, i) })) });
   const apply = async () => {
-    const sent = sendable(c), places = c.messages.map((m) => m.from);
-    let done = false, begun = false;
+    const sent = sendable(c);
     try {
-      done = await sendText("/compose", () => {
-        begun = true;
-        // From here on the draft is a change of what was sent, so typing goes on while the answer is on its way.
-        setDraft((d) => ({ base: sent, c: renumber(d.c, (_, i) => i), sending: true }));
-        return sent;
-      });
-    } catch { /* The reason shows at the top of the page. */ }
-    if (begun) setDraft((d) => (done ? { ...d, sending: false } : { base, c: renumber(d.c, (from) => (from === undefined ? from : places[from])), sending: false }));
-    return done;
+      const done = await sendText("/compose", () => { setDraft((d) => beginSend(d, sent)); return sent; });
+      if (done) setDraft((d) => ({ ...d, sending: false, before: undefined }));
+      return done;
+    } catch (e) {
+      // The reason shows at the top of the page. Without an answer the text may still arrive.
+      setDraft((d) => (troubleOf(e) === "unreachable" ? { ...d, sending: false } : takeBack(d)));
+      return false;
+    }
   };
   return {
     c, setC: (next) => setDraft((d) => ({ ...d, c: next })), dirty: !samePrompt(sendable(c), live), apply,
-    discard: () => setDraft((d) => ({ ...d, base: live, c: startDraft(live) })),
+    discard: () => setDraft((d) => (d.sending ? { ...d, c: startDraft(d.base) } : freshDraft(live))),
   };
 }

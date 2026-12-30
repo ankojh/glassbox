@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { close, load } from "./load.mjs";
 
-let ownInput, withOwnText, startDraft, sendable, rebaseDraft, sendText, waitReason, useLab, moveChip;
+let ownInput, withOwnText, startDraft, sendable, rebaseDraft, freshDraft, beginSend, settleDraft, takeBack, sendText, waitReason, useLab, moveChip;
 before(async () => {
   ({ ownInput, withOwnText } = await load("/src/lib/ownText.ts"));
-  ({ startDraft, sendable, rebaseDraft, sendText, waitReason } = await load("/src/lib/promptDraft.ts"));
+  ({ startDraft, sendable, rebaseDraft, freshDraft, beginSend, settleDraft, takeBack, sendText, waitReason } = await load("/src/lib/promptDraft.ts"));
   ({ useLab } = await load("/src/store.ts"));
   ({ moveChip } = await load("/src/components/cellMoves.ts"));
 });
@@ -24,24 +24,24 @@ const SYS = "system: You are a helpful assistant.";
 const writing = (s, ...more) => ({ ...s, tokens: [...s.tokens, ...more.map((text, k) => ({ i: s.tokens.length + k, text, src: "gen" }))] });
 
 test("text the model wrote first is the reader's once they send it", () => {
-  const sent = ownInput(LIVE["own answer sent"], chatML);
+  const sent = ownInput(LIVE["own answer sent"]);
   const answer = LIVE["own answer sent"].compose.messages[1].content;
   assert.ok(answer.length > 5 && LIVE.generated.text.includes(answer));
   assert.equal(sent.text, answer);
   assert.equal(texts(sent.tokens), answer);
   assert.deepEqual(said(sent.compose), [SYS, `user: ${answer}`]);
-  const raw = LIVE["raw sent"], own = ownInput(raw, null);
+  const raw = LIVE["raw sent"], own = ownInput(raw);
   assert.ok(raw.compose.raw.length > "The capital of France is".length);
   assert.equal(own.compose.raw, raw.compose.raw);
   assert.equal(own.tokens.length, raw.tokens.length);
 });
 
 test("text and tokens come from the same message, also after Reply as user", () => {
-  const one = ownInput(LIVE.generated, chatML);
+  const one = ownInput(LIVE.generated);
   assert.equal(one.text, "Name the sea.");
   assert.equal(texts(one.tokens), "Name the sea.");
   assert.deepEqual(said(one.compose), [SYS, "user: Name the sea."], "the answer is not part of the prompt");
-  const two = ownInput(LIVE.reply, chatML);
+  const two = ownInput(LIVE.reply);
   assert.equal(two.text, "And the sky?");
   assert.equal(texts(two.tokens), "And the sky?");
   const next = said(withOwnText(two.compose, "And the sun?"));
@@ -50,19 +50,22 @@ test("text and tokens come from the same message, also after Reply as user", () 
 });
 
 test("a marker in the reader's words does not turn the chat into raw text", () => {
-  const own = ownInput(LIVE.marker, chatML), words = "What does <|im_end|> do?";
+  const own = ownInput(LIVE.marker), words = "What does <|im_end|> do?";
   assert.deepEqual([own.text, texts(own.tokens), own.compose.mode, own.byHand], [words, words, "chat", false]);
   assert.deepEqual(said(withOwnText(own.compose, "Next")), [SYS, "user: Next"]);
-  // Cut by hand as well, its turns cannot be read back. The chat that was sent stays, and the page says so.
-  const cut = ownInput(LIVE["marker cut"], chatML);
+  // Also when it is cut by hand.
+  const left = ownInput(LIVE["marker cut"]);
+  assert.deepEqual([left.text, texts(left.tokens), left.byHand], [words, words, false]);
+  // Without its first token the text cannot be split into messages. The chat that was saved stays, and the page says so.
+  const cut = ownInput(LIVE.unreadable);
   assert.equal(cut.byHand, true);
-  assert.equal(cut.compose, LIVE["marker cut"].compose);
+  assert.equal(cut.compose, LIVE.unreadable.compose);
   assert.equal(cut.text, texts(cut.tokens));
 });
 
 test("a broken template still has the messages, so the original can be restored", () => {
   for (const name of ["no end", "no start", "line end"]) {
-    const own = ownInput(LIVE[name], chatML);
+    const own = ownInput(LIVE[name]);
     assert.deepEqual([own.compose.mode, own.text, texts(own.tokens), own.byHand], ["chat", "Hi there", "Hi there", false], name);
     assert.deepEqual(said({ ...own.compose, template: chatML }), [SYS, "user: Hi there"], name);
   }
@@ -70,11 +73,11 @@ test("a broken template still has the messages, so the original can be restored"
 
 test("nothing changes for the editors while the model writes, also past an end marker", () => {
   const more = ["Blue", "<|im_end|>", "\n", "<|im_start|>", "user", "\n", "Bye", "<|im_end|>"];
-  for (const name of ["reply", "reply cut", "raw sent", "marker cut"]) assert.deepEqual(ownInput(writing(LIVE[name], ...more), chatML), ownInput(LIVE[name], chatML), name);
+  for (const name of ["reply", "reply cut", "raw sent", "marker cut", "unreadable"]) assert.deepEqual(ownInput(writing(LIVE[name], ...more)), ownInput(LIVE[name]), name);
 });
 
 test("a message that was cut by hand shows what is left of it", () => {
-  const cut = ownInput(LIVE["reply cut"], chatML), left = cut.compose.messages.at(-1);
+  const cut = ownInput(LIVE["reply cut"]), left = cut.compose.messages.at(-1);
   assert.equal(cut.byHand, false);
   assert.ok(left.content && "And the sky?".startsWith(left.content) && left.content !== "And the sky?");
   assert.equal(cut.text, left.content);
@@ -102,6 +105,34 @@ test("saving one field elsewhere keeps an unsent edit of another field", () => {
 test("words typed while a text is on its way are still there when it arrives", () => {
   const sent = chat(["user", "One"]), typed = withOwnText(startDraft(sent), "One two");
   assert.deepEqual(said(sendable(rebaseDraft(sent, typed, sent))), ["user: One two"]);
+});
+
+test("a send nobody answered is settled by the next look at the live prompt", () => {
+  const old = chat(["user", "One"]);
+  const typed = { ...freshDraft(old), c: { ...startDraft(old), messages: [...startDraft(old).messages, { role: "assistant", content: "Two" }, { role: "user", content: "Three" }] } };
+  const sent = sendable(typed.c), waiting = { ...beginSend(typed, sent), sending: false };
+  const words = (d) => said(sendable(d.c)), plain = (c) => JSON.parse(JSON.stringify(c));
+  const three = ["user: One", "assistant: Two", "user: Three"];
+  assert.deepEqual(words(settleDraft(waiting, sent)), three, "it had arrived: nothing is there twice");
+  const still = settleDraft(waiting, old);
+  assert.deepEqual(words(still), three, "not known yet: the draft stays");
+  assert.deepEqual(words(settleDraft(still, sent)), three, "it arrived late");
+  // It never arrived, and the prompt was changed elsewhere: the added messages are still a draft.
+  const other = chat(["user", "Changed"]);
+  assert.deepEqual(words(settleDraft(still, other)), ["user: Changed", ...three.slice(1)]);
+  assert.deepEqual(plain(takeBack(waiting).c), typed.c);
+  // Sent a second time after no answer to the first.
+  assert.deepEqual(words(settleDraft(beginSend(still, sent), sent)), three);
+  assert.deepEqual(plain(takeBack(beginSend(still, sent)).c), typed.c);
+});
+
+test("only the last message can go on without an end", () => {
+  const own = ownInput(LIVE["answer cut"]).compose;
+  assert.deepEqual(own.messages.at(-1), { role: "assistant", content: "Blue and", open: true });
+  const draft = startDraft(own);
+  assert.deepEqual(sendable(draft), own);
+  const more = sendable({ ...draft, messages: [...draft.messages, { role: "user", content: "Next" }] });
+  assert.ok(more.messages.every((m) => !("open" in m)));
 });
 
 test("no new text is sent while the model writes, or while another text is on its way", async () => {
@@ -150,17 +181,30 @@ test("a text that gets no answer opens the way again, and counts as sent if it h
     return new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)));
   };
   try {
-    for (const path of ["/compose", "/context"]) {
+    const reply = { op: "reply", text: "New" };
+    for (const [path, body] of [["/compose", sent], ["/context", reply]]) {
       live = before;
       useLab.setState({ state: before, generating: false, error: null });
-      await assert.rejects(sendText(path, sent), undefined, `${path} did not arrive`);
+      await assert.rejects(sendText(path, body), undefined, `${path} did not arrive`);
       assert.ok(useLab.getState().error);
       // The way is open again. This time the server had taken it in, and only its answer was lost.
       live = { ...before, revision: 2, compose: sent };
-      assert.equal(await sendText(path, sent), true, path);
+      assert.equal(await sendText(path, body), true, path);
       assert.equal(useLab.getState().error, null);
       assert.equal(useLab.getState().state.revision, 2);
+      // Another change, or another place on the server, is not a sign that it arrived.
+      live = { ...before, revision: 3 };
+      await assert.rejects(sendText(path, body), undefined, `${path}: something else changed`);
     }
+    const open = globalThis.fetch;
+    let asked = 0;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/state") && !asked++) return new Response(JSON.stringify({ error: { code: "not_found", details: { reason: "workspace_not_found" } } }), { status: 404 });
+      return String(url).endsWith("/open") ? new Response(JSON.stringify({ workspace_id: "another" })) : open(url, init);
+    };
+    useLab.setState({ state: before });
+    live = { ...before, revision: 9, compose: sent };
+    await assert.rejects(sendText("/compose", sent), undefined, "a new workspace");
   } finally {
     clearTimeout(keep); patience.ms = ms; globalThis.fetch = realFetch;
     useLab.setState({ state: was.state, generating: was.generating, error: was.error, trouble: was.trouble });

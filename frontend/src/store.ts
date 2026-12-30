@@ -54,9 +54,9 @@ export type LabState = {
   knobs: Record<string, any>;
   default_knobs: Record<string, any>;
   modified_weights: string[];
-  compose: { mode: "chat" | "raw"; messages: { role: string; content: string }[]; raw: string; template?: Record<string, any> };
+  compose: { mode: "chat" | "raw"; messages: { role: string; content: string; open?: boolean }[]; raw: string; template?: Record<string, any> };
   /** How the live tokens relate to `compose`: see Session.prompt_view. `holds` while they are exactly that prompt, plus what was generated. */
-  prompt: { holds: boolean; length: number; text: string; own: [number, number] | null; marks: number };
+  prompt: { holds: boolean; length: number; text: string; messages: { role: string; content: string; open?: boolean }[] | null; own: [number, number] | null; marks: number };
   pos_offset: number;
   branches: { id: number; name: string; parent: number | null; fork_at: number | null; length: number; tail: string; current: boolean }[];
   branch: number;
