@@ -38,7 +38,7 @@ export function CachePage({ onOpen, weights }: OutPageProps) {
           <span>1<small>token to work out</small></span>
           <span className="fi-eq-res"><u>not</u><span>{(T + 1).toLocaleString()}<small>the whole text again</small></span></span>
         </div>
-        <Say>K and V are the key and the value of each token: the lists other tokens look at. {warning ?? "Every layer keeps them, so in the next round only the new word goes through the model."}</Say>
+        <Say>K and V are the key and the value of each token: the lists other tokens look at. {warning ?? "Every layer keeps them, so in the next round only the new token goes through the model."}</Say>
       </div>
 
       <div className="fi-sections">
@@ -52,18 +52,18 @@ export function CachePage({ onOpen, weights }: OutPageProps) {
                 {room > 0 && <div className="fi-shape-item"><small>Full, at {room.toLocaleString()} tokens</small><strong>{size(bytes * room)}</strong><span>{(numbers * room).toLocaleString()} numbers</span></div>}
               </div>
               <p>For one token that is 2 lists (key and value) × {many(sets, "set")} × {dh} numbers × {many(layers, "layer")} = {numbers.toLocaleString()} numbers, of {Number((bytes / numbers).toFixed(1))} bytes each.</p>
-              <p>It grows with every word. That is why long chats need more memory, also in big models.</p>
+              <p>It grows with every token. That is why long chats need more memory, also in big models.</p>
               {kept !== T && <p>Right now {kept.toLocaleString()} of the {T.toLocaleString()} tokens are kept. Only saved entries are available for reuse.</p>}
             </>
           ) : <p>{data ? "Nothing is kept right now. It fills up in the next round." : "Loading the size…"}</p>}
         </Sec>
         <Sec t="What does it save?">
-          <p>Say the model writes ten more words. With the store it works out {ten} tokens in all, one per round. Without it, every round would start from the first word again: {without.toLocaleString()} tokens.</p>
+          <p>Say the model writes ten more tokens. With the store it works out {ten} tokens in all, one per round. Without it, every round would start from the first token again: {without.toLocaleString()} tokens.</p>
           <p>{warning ?? "The result is the same either way. Only the time differs."}</p>
         </Sec>
         <Sec t="Why are the queries not kept?">
-          <p>A <strong>query</strong> is a token’s own question: which words matter to me? It is asked once, when the token goes through a layer, and never needed again. Later words ask questions of their own, and for that they need the keys and values of the words before them.</p>
-          {!warning && <p>It is safe to keep those because no word may look ahead. An earlier token never notices the words that come after it, so its key and value stay the same.</p>}
+          <p>A <strong>query</strong> is a token’s own question: which tokens matter to me? It is asked once, when the token goes through a layer, and never needed again. Later tokens ask questions of their own, and for that they need the keys and values of the tokens before them.</p>
+          {!warning && <p>It is safe to keep those because no token may look ahead. An earlier token never notices the tokens that come after it, so its key and value stay the same.</p>}
           <div className="fi-links"><PartLink to="qkv" onOpen={onOpen}>Query, key, value</PartLink><PartLink to="mask" onOpen={onOpen}>Causal mask</PartLink></div>
         </Sec>
         {heads > 0 && kv > 0 && (

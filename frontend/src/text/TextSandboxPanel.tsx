@@ -726,7 +726,7 @@ export function TextSandboxPanel({ compact = false }: { compact?: boolean }) {
           <button type="button" className="btn sm" data-text-redo onClick={() => void sb.command("redo")} disabled={sb.busy || !(ws?.redo_count > 0)}>Redo ({ws?.redo_count ?? 0})</button>
           <button type="button" className="btn sm" data-text-reset onClick={() => void sb.command("reset")} disabled={sb.busy || (!(ws?.undo_count > 0) && ws?.revision === 0)}>Reset sandbox</button>
           <span className="spacer" />
-          <button type="button" className="btn sm" data-text-apply-context onClick={() => void sb.command("apply_to_context")} disabled={sb.busy || sb.pending?.status === "lost"} title="Explicitly write the sandbox token ids and positions to the live v1 branch; cache reconciles via Session.commit">
+          <button type="button" className="btn sm" data-text-apply-context onClick={() => void sb.command("apply_to_context")} disabled={sb.busy || sb.pending?.status === "lost"} title="Copy the tokens and positions of this sandbox into your live text. The KV cache is updated to match.">
             Apply to live context
           </button>
           <button type="button" className="btn sm ghost" onClick={() => void sb.resetFromSession()} disabled={sb.busy}>Reset from live prompt</button>

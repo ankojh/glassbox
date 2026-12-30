@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { api, decode } from "../api";
 import { useApi, useLab, layerName, layerOf, useRun } from "../store";
-import { Card, Check, Empty, Explain, Field, Loading, Seg, Skeleton, Slider, TabHead, ErrorBox } from "../components/ui";
+import { Card, Check, NoPrompt, Explain, Field, Loading, Seg, Skeleton, Slider, TabHead, ErrorBox } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { LineChart } from "../components/charts";
@@ -250,13 +250,13 @@ export function Residual() {
   const { state } = useLab();
   const m = useModelShape();
   if (m.special) return <NotForModel title="Residual stream" info="residual_stream" special={m.special} />;
-  if (!state?.tokens.length) return <Empty>Apply a prompt first.</Empty>;
+  if (!state?.tokens.length) return <NoPrompt />;
   return (
     <>
       <TabHead
         title="Residual stream"
         info="residual_stream"
-        sub={`Watch each token's ${m.width === null ? "" : `${m.width.toLocaleString()}-number `}vector evolve across ${m.layers === 1 ? "the model's one layer" : `all ${some(m.layers, "layers")}`}, attribute predictions, and steer behavior.`}
+        sub={`Watch each token's ${m.width === null ? "" : `${m.width.toLocaleString()}-number `}list of numbers change through ${m.layers === 1 ? "the model's one layer" : `all ${some(m.layers, "layers")}`}. This running list is the residual stream. See which layers pushed the guess (attribution), and push it yourself (steering).`}
         analogy="Like a shared notepad passed down a line of editors, one for each layer, where each one reads it and jots down an update."
       >
         <LayerPicker />

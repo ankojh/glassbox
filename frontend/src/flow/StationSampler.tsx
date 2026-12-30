@@ -464,7 +464,7 @@ export function StationResult({
 
         <div className="row">
           <button type="button" className="btn primary" disabled={generating || playing || controlsDisabled} onClick={onNext}>
-            Add the word
+            Add the token
           </button>
           {playing ? (
             <button type="button" className="btn" onClick={onStop}>
@@ -478,7 +478,7 @@ export function StationResult({
           <span className="faint">
             {playing
               ? "Generating step by step…"
-              : "Highlighted token is a preview — press Add the word to keep it."}
+              : "Highlighted token is a preview — press Add the token to keep it."}
           </span>
         </div>
         <StepMaths step={stepById.append} open={flowDetailed} />

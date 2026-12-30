@@ -125,11 +125,11 @@ export function AlonePicture3D({ W }: { W: Walk }) {
   });
 
   const legend: LegendItem[] = [
-    { color: c.spark, label: `Asking piece (${W.me}, +)` },
-    { color: c.sparkDeep, label: "Asking piece (−)" },
+    { color: c.spark, label: `Asking token (${W.me}, +)` },
+    { color: c.sparkDeep, label: "Asking token (−)" },
     ...(!single
       ? [
-          { color: c.calm, label: "Separate earlier pieces (unread)" },
+          { color: c.calm, label: "Separate earlier tokens (unread)" },
           { color: c.zero, label: "No link across wall", shape: "line" as const },
         ]
       : [{ color: c.zero, label: "Zero plane", shape: "line" as const }]),
@@ -148,15 +148,15 @@ export function AlonePicture3D({ W }: { W: Walk }) {
 
   const approxDims = Math.max(1, Math.round(W.dim / nDims));
   const sceneLabel = single
-    ? `Isolated starting notes for the single piece ${W.me}. No earlier pieces exist.`
-    : `Isolated starting notes for ${cols.length} pieces. ${W.me} sits alone on its own lane with no links to earlier pieces.`;
+    ? `Isolated starting notes for the single token ${W.me}. No earlier tokens exist.`
+    : `Isolated starting notes for ${cols.length} tokens. ${W.me} sits alone on its own lane with no links to earlier tokens.`;
 
   return (
     <div className="wp-scene-wrap">
       <div className="wp-scene-badges">
         <span className="wp-badge own">Asking: #{W.pos + 1} {W.me}</span>
         <span className="wp-badge">
-          {single ? "1 piece · no earlier pieces" : "Measured starting notes · no links yet"}
+          {single ? "1 token · no earlier tokens" : "Measured starting notes · no links yet"}
         </span>
       </div>
       <Scene
@@ -164,7 +164,7 @@ export function AlonePicture3D({ W }: { W: Walk }) {
         from={single ? [4.6, 3.2, 6.6] : [3.8, 3.9, 10.6]}
         look={[0, 0.15, 0]}
         legend={legend}
-        listHead={["Piece", "Note length (L2 norm)"]}
+        listHead={["Token", "Note length (L2 norm)"]}
         list={list}
         onSelectRow={(idx) => {
           const tokI = cols[idx];
@@ -173,7 +173,7 @@ export function AlonePicture3D({ W }: { W: Walk }) {
         hint={single ? "Drag or use arrows to turn" : "Click a lane or drag to turn"}
         note={
           <>
-            Across (X): pieces in text order{omitted > 0 ? ` (${cols.length} of ${W.T} shown)` : ""}.{" "}
+            Across (X): tokens in text order{omitted > 0 ? ` (${cols.length} of ${W.T} shown)` : ""}.{" "}
             Depth (Z): {nDims} averaged groups from {W.dim.toLocaleString()} numbers (≈{approxDims} per bar).{" "}
             {bars.length === 0
               ? "Height (Y): all displayed averages are zero."
@@ -359,24 +359,24 @@ export function NeededPicture3D({ W }: { W: Walk }) {
         <span className="wp-badge">Not measured attention</span>
       </div>
       <Scene
-        label={`Separate notes for ${cols.length} pieces with ${pickSet.size} reader-chosen clue ${pickSet.size === 1 ? "bridge" : "bridges"}. Dashed lines are guesses, not measured attention.`}
+        label={`Separate notes for ${cols.length} tokens with ${pickSet.size} reader-chosen clue ${pickSet.size === 1 ? "bridge" : "bridges"}. Dashed lines are guesses, not measured attention.`}
         from={[1.6, 3.3, single ? 6.4 : 10.1]}
         look={[0, 0.72, 0]}
         legend={legend}
-        listHead={["Piece", "Status"]}
+        listHead={["Token", "Status"]}
         list={list}
         onSelectRow={(idx) => {
           const tokI = cols[idx];
           if (tokI !== undefined && tokI !== W.pos) W.togglePick(tokI);
         }}
-        hint={single ? "Drag or use arrows to turn" : "Click a piece to pick a clue, or drag to turn"}
+        hint={single ? "Drag or use arrows to turn" : "Click a token to pick a clue, or drag to turn"}
         note={
           <>
-            Structural view: each stack represents one piece’s separate notes (not measured magnitudes).{" "}
+            Structural view: each stack represents one token’s separate notes (not measured magnitudes).{" "}
             {shownPicks.length > 0
               ? `Dashed blue lines show your ${pickSet.size} ${pickSet.size === 1 ? "pick" : "picks"}. You’ll compare these with measured orange attention on the next steps.`
-              : "Tap pieces below (or in 3D) to draw dashed guesses of which clues help."}
-            {omitted > 0 && ` Showing ${cols.length} of ${W.T} pieces${omittedPicks > 0 ? ` (${omittedPicks} picked outside view)` : ""}.`}
+              : "Tap tokens below (or in 3D) to draw dashed guesses of which clues help."}
+            {omitted > 0 && ` Showing ${cols.length} of ${W.T} tokens${omittedPicks > 0 ? ` (${omittedPicks} picked outside view)` : ""}.`}
           </>
         }
       >
@@ -551,10 +551,10 @@ export function LayerPlan3D({
           kind: "attn",
           normVal: stream?.attn.norm ?? null,
           angleDeg: stream?.attn.angle_deg ?? null,
-          role: W.has.several ? "Cross-piece update" : "Self-only update",
+          role: W.has.several ? "Cross-token update" : "Self-only update",
           detail: stream
-            ? `${W.has.several ? "Reads other pieces" : "Reads itself only"} · exact proportional height (L2 length)`
-            : W.has.several ? "Cross-piece branch · structural height" : "Self-only branch · structural height",
+            ? `${W.has.several ? "Reads other tokens" : "Reads itself only"} · exact proportional height (L2 length)`
+            : W.has.several ? "Cross-token branch · structural height" : "Self-only branch · structural height",
         }, 1.45);
       }
     }
@@ -741,10 +741,10 @@ export function LayerPlan3D({
       shape: "bar",
     },
     ...(hasStructBlocks && stream
-      ? [{ color: c.calm, label: "Norms & other pieces (fixed height)", shape: "bar" as const }]
+      ? [{ color: c.calm, label: "Norms & other tokens (fixed height)", shape: "bar" as const }]
       : []),
     ...(W.has.several
-      ? [{ color: c.spark, label: "Other pieces cross in", shape: "line" as const }]
+      ? [{ color: c.spark, label: "Other tokens cross in", shape: "line" as const }]
       : []),
     { color: c.blue, label: "Additions (+ Add 1, + Add 2)", shape: "dot" },
   ];
@@ -780,7 +780,7 @@ export function LayerPlan3D({
         </span>
       </div>
       <Scene
-        label={`Exploded 3D diagram of one layer showing two residual additions, ${W.has.several ? "attention reading earlier pieces" : "attention reading only itself"}, and MLP staying local.`}
+        label={`Exploded 3D diagram of one layer showing two residual additions, ${W.has.several ? "attention reading earlier tokens" : "attention reading only itself"}, and MLP staying local.`}
         from={[2.2, 5.2, 10.2]}
         look={[0, 0.35, 0.15]}
         fov={35}
@@ -796,13 +796,13 @@ export function LayerPlan3D({
           <>
             Depth separates <b>kept notes</b> (back line) from <b>work steps</b> (middle)
             {W.has.several
-              ? <> and <b>other pieces</b> (front, entering only at Attention).</>
-              : <> — with 1 piece there are no other pieces to cross over.</>}{" "}
+              ? <> and <b>other tokens</b> (front, entering only at Attention).</>
+              : <> — with 1 token there are no other tokens to cross over.</>}{" "}
             {stream ? (
               <>
                 Solid bar height is exactly proportional to list size (0 to {fmtSigned(peakNorm, 2)}
                 {hasZeroBar ? "; zero values rest flat on their baseline marker" : ""}).{" "}
-                {hasStructBlocks && <>Faded blocks (norms{peerBoxes.length > 0 ? ", other pieces" : ""}) are fixed-height stand-ins.</>}
+                {hasStructBlocks && <>Faded blocks (norms{peerBoxes.length > 0 ? ", other tokens" : ""}) are fixed-height stand-ins.</>}
               </>
             ) : (
               "All blocks use fixed structural height while layer measurements load."
@@ -949,7 +949,7 @@ export function LayerPlan3D({
           MLP · local
         </Tag>
         {peerPositions.length > 0 && (
-          <Tag at={[attnNode.x, 0.72, zPeers + 0.45]} tone="hot">Other pieces</Tag>
+          <Tag at={[attnNode.x, 0.72, zPeers + 0.45]} tone="hot">Other tokens</Tag>
         )}
       </Scene>
     </div>

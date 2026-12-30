@@ -1074,7 +1074,7 @@ const EDGE_CASES = {
     try {
       const mask = await b.ev(`({ no: document.querySelectorAll('.fa-tri .no').length, text: __t.root().textContent })`);
       if (mask.no) fail(`mask: ${mask.no} squares are drawn as blocked`);
-      if (/No word may look ahead|is replaced before shares|held back in the same way/i.test(mask.text)) fail("mask: the text still says that nobody looks ahead");
+      if (/No (word|token) may look ahead|is replaced before shares|held back in the same way/i.test(mask.text)) fail("mask: the text still says that nobody looks ahead");
       await b.ev(`location.hash = '#flow/layer-5/attention/map'`);
       await b.until(`document.querySelector('.fa-map canvas')`); await wait(500);
       await b.ev(`document.querySelector('.fa-map canvas').focus()`);
@@ -1139,9 +1139,9 @@ const EDGE_CASES = {
       await b.ev(`__t.press('^Every token$')`); await wait(500);
       const T = await b.ev(`__t.api('/state').then((s) => s.tokens.length)`);
       const pick = async (label, v) => { await b.ev(`__t.type('select[aria-label="${label}"]', '${v}')`); await wait(500); };
-      const last = await b.ev(`document.querySelector('select[aria-label="Words that look"]')?.options.length ?? 0`);
+      const last = await b.ev(`document.querySelector('select[aria-label="Tokens that look"]')?.options.length ?? 0`);
       if (!last) return fail("rows and columns cannot be moved on their own");
-      await pick("Words that look", last - 1); await pick("Words looked at", 0);
+      await pick("Tokens that look", last - 1); await pick("Tokens looked at", 0);
       await b.until(`document.querySelector('.fa-map canvas')`); // the map is away while a new part of it loads
       await b.ev(`document.querySelector('.fa-map canvas').focus()`);
       const key = (k) => b.ev(`document.querySelector('.fa-map canvas').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true }))`);

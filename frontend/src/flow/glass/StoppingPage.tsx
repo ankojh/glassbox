@@ -51,7 +51,7 @@ export function StoppingPage({ onOpen, weights, acts, stations }: OutPageProps) 
         </Sec>
         <Sec t="In your text">
           <p>{step.now?.(j)}</p>
-          {e && <p>That puts <code>{e.text}</code> at number {e.rank.toLocaleString()} of {j.vocab.toLocaleString()} candidates. Add a few words and look again: the number moves with every one.</p>}
+          {e && <p>That puts <code>{e.text}</code> at number {e.rank.toLocaleString()} of {j.vocab.toLocaleString()} candidates. Add a few tokens and look again: the number moves with every one.</p>}
           <WriteButtons acts={acts} j={j} />
         </Sec>
         <Sec t="Limits on length">

@@ -50,7 +50,7 @@ export function DrawPage({ onOpen, weights, stations, acts }: OutPageProps) {
         {cut && u !== null && (
           <div className="fo-draw" data-testid="draw-before">
             <ChanceLine tall slices={before} hot={would?.id} point={u} label={`The model’s own chances, before the settings, with the same point at ${u.toFixed(3)}`} />
-            <p className="fo-cap">The model’s own chances, before the settings. There the same point {would?.id === undefined ? "lands on one of the words not listed by name" : <>lands on <b>{quotedWord(would.text)}</b>, {chance(would.p)} of the line</>}.</p>
+            <p className="fo-cap">The model’s own chances, before the settings. There the same point {would?.id === undefined ? "lands on one of the tokens not listed by name" : <>lands on <b>{quotedWord(would.text)}</b>, {chance(would.p)} of the line</>}.</p>
           </div>
         )}
         {chosen && (
@@ -60,10 +60,10 @@ export function DrawPage({ onOpen, weights, stations, acts }: OutPageProps) {
           {p.greedy
             ? <>Greedy mode is on, so there is no random point: the favourite always wins. The same text then always gets the same reply.</>
             : one && !p.approximate
-              ? <>Every word gets a stretch as wide as its chance, and a random point picks one. Here {cut ? "the settings leave only" : "there is in effect only"} {spoken(chosen?.text ?? "", j.flow.end?.text)}, so it wins wherever the point lands.{cut && u !== null && " The second line shows what chance could do without them."}</>
+              ? <>Every token gets a stretch as wide as its chance, and a random point picks one. Here {cut ? "the settings leave only" : "there is in effect only"} {spoken(chosen?.text ?? "", j.flow.end?.text)}, so it wins wherever the point lands.{cut && u !== null && " The second line shows what chance could do without them."}</>
               : chosen && top && chosen.id !== top.id
-                ? <>Every word gets a stretch as wide as its chance. The point missed {spoken(top.text)}, the favourite with {odds(top.p)}, and landed on a narrower one{top.p >= 0.4 ? ": a favourite wins often, not always." : ". With chances this close, almost any word can win."}</>
-                : <>Every word gets a stretch as wide as its chance, and a random point picks one. Wide stretches are hit more often.</>}
+                ? <>Every token gets a stretch as wide as its chance. The point missed {spoken(top.text)}, the favourite with {odds(top.p)}, and landed on a narrower one{top.p >= 0.4 ? ": a favourite wins often, not always." : ". With chances this close, almost any token can win."}</>
+                : <>Every token gets a stretch as wide as its chance, and a random point picks one. Wide stretches are hit more often.</>}
         </Say>
         <DrawButtons j={j} acts={acts} again />
       </div>
@@ -72,14 +72,14 @@ export function DrawPage({ onOpen, weights, stations, acts }: OutPageProps) {
         <Sec t="What happens" open><p>{step.plain as React.ReactNode}{p.greedy && " Greedy mode skips all of that and takes the widest stretch."}</p></Sec>
         <Sec t="In your text">
           <p>{chosen && !p.greedy ? <>The pick is {spoken(chosen.text)}, which had a {chance(chosen.p)} chance.</> : step.now?.(j)}{u !== null && hit && <> The point is {u.toFixed(4)}, and {spoken(hit.text)} covers the line from {hit.start.toFixed(4)} to {(hit.start + hit.p).toFixed(4)}.</>}</p>
-          {missed && <p>{spoken(c.text)}, the word you follow, {mine ? <>covers {chance(mine.p)} of the line, and the point missed it.</> : one ? <>is no longer on the line: the settings dropped it.</> : <>is not among the widest stretches, so it is not drawn by name.</>}</p>}
+          {missed && <p>{spoken(c.text)}, the token you follow, {mine ? <>covers {chance(mine.p)} of the line, and the point missed it.</> : one ? <>is no longer on the line: the settings dropped it.</> : <>is not among the widest stretches, so it is not drawn by name.</>}</p>}
         </Sec>
         {!p.greedy && (cut || !one) && (
           <Sec t="Move the point yourself">
-            <p>Slide the point along the line and see which word it would pick. This is only for trying: it changes nothing.{cut && " The line shows the model’s own chances, before the settings."}</p>
-            <ChanceLine tall slices={shown} hot={there?.id} point={at} label={`The point at ${at.toFixed(3)} is on ${there ? nameOf(there.text) : "no word"}`} />
+            <p>Slide the point along the line and see which token it would pick. This is only for trying: it changes nothing.{cut && " The line shows the model’s own chances, before the settings."}</p>
+            <ChanceLine tall slices={shown} hot={there?.id} point={at} label={`The point at ${at.toFixed(3)} is on ${there ? nameOf(there.text) : "no token"}`} />
             <input type="range" className="fo-range" aria-label="Random point" min={0} max={0.999} step={0.001} value={at} onChange={(e) => setOwn(Number(e.target.value))} />
-            <p aria-live="polite">At {at.toFixed(3)} it is {there?.id === undefined ? "one of the many words not listed by name" : <><b>{quotedWord(there.text)}</b>, with {chance(there.p)} of the line</>}.</p>
+            <p aria-live="polite">At {at.toFixed(3)} it is {there?.id === undefined ? "one of the many tokens not listed by name" : <><b>{quotedWord(there.text)}</b>, with {chance(there.p)} of the line</>}.</p>
           </Sec>
         )}
         <Sec t="Chance, but repeatable">
@@ -87,17 +87,17 @@ export function DrawPage({ onOpen, weights, stations, acts }: OutPageProps) {
           <p>This is the only step where chance decides. Everything before it is arithmetic that comes out the same every time.</p>
         </Sec>
         <Sec t="Why not always take the favourite?">
-          <p>You can: that is <strong>greedy mode</strong>. Replies are then steady, but often dull, and long ones tend to get stuck repeating themselves. A little chance keeps a text moving. Too much lets in words that make no sense.</p>
+          <p>You can: that is <strong>greedy mode</strong>. Replies are then steady, but often dull, and long ones tend to get stuck repeating themselves. A little chance keeps a text moving. Too much lets in tokens that make no sense.</p>
           <p>For facts, code or sums, people often choose greedy mode or a low temperature.</p>
         </Sec>
         <Sec t="The exact maths">
-          <p>Sort the words by chance and add the chances up along the way. The pick is the first word where the running total reaches the random number <code>u</code>, between 0 and 1.</p>
+          <p>Sort the tokens by chance and add the chances up along the way. The pick is the first token where the running total reaches the random number <code>u</code>, between 0 and 1.</p>
           {u !== null && hit && <p>Here <code>{hit.start.toFixed(4)} &lt; {u.toFixed(4)} ≤ {(hit.start + hit.p).toFixed(4)}</code>, which is the stretch of {spoken(hit.text)}.</p>}
           <p>{step.maths as React.ReactNode}</p>
         </Sec>
         <StepTail
           partId="draw" onOpen={onOpen} weights={weights} quiz={step.quiz}
-          mixup={<p>A surprising word is not always a mistake of the model. It may have rated the word low, and the point landed there anyway.</p>}
+          mixup={<p>A surprising token is not always a mistake of the model. It may have rated the token low, and the point landed there anyway.</p>}
           change={<>
             <p>Switch to greedy mode, or change the settings that shape the line.</p>
             <div className="fi-change">{stations.dice?.()}</div>

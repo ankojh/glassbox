@@ -697,11 +697,11 @@ export function WeightsWorkbench({ mode, compact = false }: { mode: Mode; compac
     <div ref={rootRef} className="col" style={{ gap: 14 }} data-testid="weights-workbench" data-weights-mode={mode} data-editor-anchor="weights">
       <Card
         title={compact ? "Weights audit · inventory, aliases, reversible patches & precision" : "Weights audit · parameter inventory, aliases, reversible patches, precision diagnostics & measured model effects"}
-        hint={inspectData ? `bind session r${bind.session_revision ?? "—"} · model v${bind.model_version ?? "—"} · cache v${bind.cache_version ?? "—"} · ws rev ${workspace?.revision ?? 0}` : mode === "control" ? "control-bound live weights" : "v1 live weights"}
+        hint={inspectData ? `bind session r${bind.session_revision ?? "—"} · model v${bind.model_version ?? "—"} · cache v${bind.cache_version ?? "—"} · ws rev ${workspace?.revision ?? 0}` : mode === "control" ? "control-bound live weights" : "your live weights"}
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <button type="button" className="btn sm" data-testid="weights-refresh-btn" onClick={() => setRefreshNonce((n) => n + 1)}>Refresh</button>
-            <span className="pill" data-testid="weights-mode-pill">mode {mode === "control" ? "control" : "v1"}</span>
+            <span className="pill" data-testid="weights-mode-pill">{mode === "control" ? "Debug run" : "live session"}</span>
             <span className="pill">model math in Python</span>
           </span>
         }

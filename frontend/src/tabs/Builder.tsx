@@ -468,7 +468,7 @@ function SavedModels({
       actions={<span className="pill">untrained from scratch</span>}
     >
       {models.length === 0 ? (
-        <Empty>No built checkpoints yet. Create one above; it is saved in this private workspace store and can be reloaded or exported.</Empty>
+        <Empty>No built checkpoints yet. Create one above; it is saved in your workspace, and you can reload or export it.</Empty>
       ) : (
         <div className="scroll-x">
           <table className="t" data-testid="builder-saved-table">
@@ -775,8 +775,8 @@ export function Builder() {
     <>
       <TabHead
         title="Model builder"
-        sub="Create a real, configurable CPU transformer from scratch with seeded deterministic initialization, preview parameter counts and memory before allocation, then save, export and reload it through the registry."
-        analogy="Like assembling a tiny engine from a blueprint — every cylinder, gear and wire is counted before you build it."
+        sub="Choose the sizes of a tiny model and create it. You see how many numbers it will hold (parameters) and how much memory it needs first. It starts with random numbers, so it writes nonsense until you train it. Then save, export or reload it."
+        analogy="Like building a tiny engine from a drawing, with every part counted first."
       />
       {schemaError && <div className="error" role="alert">Builder schema unavailable: {schemaError}</div>}
       {!schema && !schemaError && <Empty>Loading builder schema…</Empty>}

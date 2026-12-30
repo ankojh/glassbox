@@ -292,12 +292,13 @@ function LegacyDebug() {
         <div className="dbg-head-text">
           <div className="row dbg-title-row">
             <h1>Debug workspace</h1>
-            <span className="pill accent">manual · live control</span>
-            {activeControl && <span className="pill warn">control owns session</span>}
+            <span className="pill accent">manual stepping</span>
+            {activeControl && <span className="pill warn">run in progress · other pages paused</span>}
           </div>
           <p className="dbg-lede">
-            Submit text, step real server operations, inspect the acknowledged boundary, run to a layer, token, or
-            word, and pause at a real boundary. Nothing advances unless you press Step or Run.
+            Give the model some text and run it one real operation at a time. Stop at a layer, a token or a word to see
+            its numbers. Nothing moves until you press Step or Run. While a run is open, editing and generating are
+            paused on the other pages. Press Stop to free them.
           </p>
         </div>
         <div className="row dbg-head-actions">
@@ -306,7 +307,7 @@ function LegacyDebug() {
             className="btn"
             data-dbg-focus="dbg-open-flow"
             onClick={() => void openFlow()}
-            title="Switch to the manual v1 Flow guide with fresh server state (does not generate)"
+            title="Open the step-by-step guide. It does not generate anything."
           >
             Open Flow guide
           </button>
@@ -315,15 +316,15 @@ function LegacyDebug() {
 
       {debug.ownershipLost && (
         <div className="dbg-alert dbg-alert-error" role="alert">
-          <strong>Lost ownership of this control</strong>
+          <strong>This tab no longer controls the run</strong>
           <span>{debug.ownershipMessage}</span>
           <span>
-            This tab can no longer command the live control; staged work is discarded by the server when it ends or its
-            lease expires. Read-only v1 state stays available in Flow.
+            You cannot step it from here any more. It ends by itself when it has no contact for a while, and changes you had
+            not applied are dropped. You can still look around in Flow.
           </span>
           <div className="row">
             <button type="button" className="btn sm ghost" data-dbg-focus="dbg-forget" onClick={() => ctl.forgetLocalControl()}>
-              Forget local control
+              Forget this run
             </button>
             <button
               type="button"
@@ -390,7 +391,7 @@ function LegacyDebug() {
             {live ? (
               <StateBadge state={live.state} closed={live.closed} />
             ) : (
-              <span className="pill">no control yet</span>
+              <span className="pill">no run yet</span>
             )}
             {hasPending && (
               <span className={`pill ${lost.length ? "danger" : "warn"}`} data-pending-count={pendingList.length}>
@@ -445,8 +446,8 @@ function LegacyDebug() {
               <span className="faint">state</span>
               <strong>{live.closed ? `${live.state} (closed)` : live.state}</strong>
             </div>
-            <div title="Lease is renewed by acknowledged commands, status checks, and heartbeats while this tab is visible.">
-              <span className="faint">lease</span>
+            <div title="How long the run waits without contact before it ends (its lease). Every command renews it, and so does keeping this page open.">
+              <span className="faint">ends if left (lease)</span>
               <strong className="num">
                 {fmtNumber(live.lease?.seconds ?? 0)}s · {leaseLeftS > 0 ? `${leaseLeftS}s left` : "elapsed"}
               </strong>
@@ -472,8 +473,7 @@ function LegacyDebug() {
           </div>
         ) : (
           <p className="faint">
-            No manual control has been started from this tab. Submit a prompt below; starting a control prepares the
-            runner without executing any model work.
+            There is no run yet. Write a prompt below and press Start control. The model does nothing until you press Step or Run.
           </p>
         )}
 
@@ -582,7 +582,7 @@ function LegacyDebug() {
             className="btn dbg-key-btn"
             aria-keyshortcuts="X"
             disabled={!canStop}
-            title="Cancel the control and discard uncommitted staged work (X)"
+            title="Stop the run and drop changes you have not applied (X). Editing and generating work again on the other pages."
             onClick={() => void ctl.stopControl()}
           >
             <span>Stop</span>
@@ -900,7 +900,7 @@ function LegacyDebug() {
         <section className="card dbg-card dbg-composer" aria-label="Submit a prompt">
           <div className="card-head">
             <h3>{live ? "Start a new control" : "Submit a prompt"}</h3>
-            <span className="faint">Manual only — starting prepares the runner and executes nothing until Step or Run.</span>
+            <span className="faint">Starting only gets the model ready. Step or Run makes it work.</span>
           </div>
           <label className="dbg-field-block">
             <span className="label label-row">Prompt</span>
@@ -984,7 +984,7 @@ function LegacyDebug() {
               />
             </label>
             <label className="dbg-field-block">
-              <span className="label">Control lease (seconds)</span>
+              <span className="label">End the run if left alone (lease, seconds)</span>
               <input
                 type="number"
                 className="input num"
@@ -1193,12 +1193,12 @@ export function Debug() {
       <>
         <TabHead
           title="Debug"
-          sub="This selective state-space / hybrid model exposes real Python operation stepping through explicit recurrent-memory capabilities in the workbench below. Legacy causal Debug stepping and generation are disabled."
-          analogy="Like pausing inside the recurrent update (conv → Δ/B/C → discretize → state update → gate) one real operation at a time."
+          sub="Run this state-space model (SSM) one real operation at a time in the workbench below. The usual Debug steps and text generation are made for ordinary text models, so they are off here."
+          analogy="Like pausing a machine after every small movement to look inside."
         />
         <div className="dbg-alert" role="status" data-testid="debug-state-disabled">
           <strong>{mode === "hybrid" ? "Hybrid state-space model · use recurrent stepping" : "Pure state-space model · attention tools unavailable"}</strong>
-          <span>The legacy causal Debug controller is inactive for state-space architectures. The workbench below steps the real Python operation boundaries via /api/state/step, shows recurrent state × time × layer, single updates, editable decay/state, gradients, replay and memory comparison bound to the current model/state revision.</span>
+          <span>The usual Debug controls do not fit a state-space model. The workbench below runs its real operations one at a time (conv → Δ/B/C → discretize → state update → gate). It shows the memory for each token and layer, and you can edit it, replay it and compare it.</span>
         </div>
         <div style={{ height: 14 }} />
         <StateWorkbench />
@@ -1217,13 +1217,13 @@ export function Debug() {
         <TabHead
           title="Debug"
           sub={mode === "encoder"
-            ? "This encoder-only model uses a real Python cross-stepping generator in the workbench below. Causal decoder stepping and generation are unsupported and disabled."
-            : "This encoder-decoder model exposes real encoder/self/cross operation stepping in the workbench below. Use /api/cross/step; causal legacy generation cannot supply source memory."}
-          analogy="Like inspecting one operation at a time across the source encoder and target decoder instead of a single causal stream."
+            ? "Run this encoder one real operation at a time in the workbench below. It reads a whole text at once and does not write a next token, so generation is off."
+            : "Run this encoder and decoder pair one real operation at a time in the workbench below. It needs a source text, so the usual generate controls are off."}
+          analogy="Like watching a translator read the source, then write the translation, one small action at a time."
         />
         <div className="dbg-alert" role="status" data-testid="debug-cross-disabled">
           <strong>{mode === "encoder" ? "Encoder-only model · causal generation disabled" : "Encoder-decoder model · use cross stepping"}</strong>
-          <span>The legacy causal Debug controller is inactive for cross architectures. The workbench below steps the real Python operation boundaries, shows encoder memory, decoder self-attention, rectangular cross-attention and separate caches bound to the current model/state revision.</span>
+          <span>The usual Debug controls do not fit this model. The workbench below runs its real operations one at a time. It shows what the encoder saved, how the decoder looks at its own text (self-attention) and at the source (cross-attention), and their separate caches.</span>
         </div>
         <div style={{ height: 14 }} />
         <CrossWorkbench />

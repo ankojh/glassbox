@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { decode } from "../api";
 import { useApi, useLab, useRun, layerName, layerOf, nLayers } from "../store";
-import { Card, Empty, Explain, Legend, Loading, Seg, Slider, TabHead } from "../components/ui";
+import { Card, Empty, NoPrompt, Explain, Legend, Loading, Seg, Slider, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { LineChart, TokenHeat } from "../components/charts";
@@ -235,14 +235,14 @@ export function Attention() {
         <TabHead
           title="Attention"
           info="attention"
-          sub="Legacy attention tools are unavailable for selective state-space architectures; use the recurrent-memory workbench."
-          analogy="SSM layers carry a fixed-size recurrent state and no attention heads or KV cache."
+          sub="This page shows attention, which the loaded state-space model (SSM) does not use in every layer. Use the state-space workbench in Overview instead."
+          analogy="Like keeping one page of running notes instead of looking back through everything that was said."
         />
         <Card title="Attention tools unavailable">
           <div data-testid="attention-state-unavailable" className="empty">
             <Empty data-testid="attention-state-unavailable-note">
               {s.arch_mode === "hybrid"
-                ? `Hybrid stack: attention exists only in attention layers ${JSON.stringify(s.attention_layers)} and is inspectable in the state-space workbench; legacy attention/KV endpoints are disabled.`
+                ? `Hybrid stack: attention exists only in attention layers ${JSON.stringify(s.attention_layers)} and you can look at it in the state-space workbench.`
                 : "Pure selective state-space stack: there are no attention layers, patterns, heads or KV cache. Inspect recurrent state × time × layer and single updates in the state-space workbench instead."}
               {" "}Unavailable attention tools: {JSON.stringify(s.unavailable_attention_tools)}.
             </Empty>
@@ -252,13 +252,13 @@ export function Attention() {
     );
   }
   if (special) return <NotForModel title="Attention" info="attention" special={special} />;
-  if (!state?.tokens.length) return <Empty>Apply a prompt first.</Empty>;
+  if (!state?.tokens.length) return <NoPrompt />;
   return (
     <>
       <TabHead
         title="Attention"
         info="attention"
-        sub="Inspect which earlier tokens each attention head reads from, and ablate or reshape individual heads."
+        sub="See which tokens each token looks at. A layer runs several of these searches side by side, called heads. Switch one off (ablate it) or change it, and see what happens to the guess."
         analogy="Like a reader glancing back at earlier words to make sense of the current one."
       />
       <Card title="Heads in this layer" info="head" actions={<LayerPicker />}>

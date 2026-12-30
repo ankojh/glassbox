@@ -578,7 +578,7 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
   }
   if (mode === "v1" && !serverGraph && !loadError) {
     return (
-      <Card title="Graph surgery · ordered slots, shared source weights & presets" hint="v1 session graph">
+      <Card title="Graph surgery · ordered slots, shared source weights & presets" hint="your live session">
         <span className="faint">Loading Surgery graph state in Python…</span>
       </Card>
     );
@@ -603,13 +603,13 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
           : "Graph surgery · ordered slots, source weights, policies, reversible transactions & named presets"}
         hint={
           mode === "v1"
-            ? `v1 live graph · ws rev ${workspace?.revision ?? 0}`
+            ? `your live session · workspace revision ${workspace?.revision ?? 0}`
             : `control-bound live graph · ws rev ${workspace?.revision ?? 0} · r${snap?.revision ?? "—"} · ${snap?.cursor ?? "—"}`
         }
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <button type="button" className="btn sm" data-testid="surgery-refresh-btn" onClick={() => setRefreshNonce((n) => n + 1)}>Refresh</button>
-            <span className="pill" data-testid="surgery-mode-pill">mode {mode === "control" ? "control" : "v1"}</span>
+            <span className="pill" data-testid="surgery-mode-pill">{mode === "control" ? "Debug run" : "live session"}</span>
             <span className="pill">model math in Python</span>
           </span>
         }
@@ -691,9 +691,9 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
             </select>
           </label>
           <span className="pill">active graph: {String(!!serverGraph?.active)}</span>
-          <span className="pill">v1 baseline recoverable: {String(v1Data?.v1_baseline_recoverable ?? true)}</span>
+          <span className="pill">can return to the original order: {String(v1Data?.v1_baseline_recoverable ?? true)}</span>
           {serverGraph?.active && <span className="pill ok">custom graph active</span>}
-          {!serverGraph?.active && <span className="pill">legacy v1 layer_order path</span>}
+          {!serverGraph?.active && <span className="pill">layers in their usual order</span>}
         </div>
         <div className="small faint" style={{ margin: "6px 0" }}>
           Bypass removes a slot from execution while keeping it editable here; repeat duplicates a slot with a new stable id pointing at the same
@@ -900,9 +900,9 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
             className="btn ghost"
             data-testid="surgery-reset-btn"
             disabled={applying || steppingHeld || (mode === "control" && !controlEditable)}
-            onClick={() => runOverridePreview("reset", {}, "reset to v1 baseline")}
+            onClick={() => runOverridePreview("reset", {}, "reset to the original order")}
           >
-            Preview reset to v1 baseline
+            Preview reset to the original order
           </button>
         </div>
       </Card>
@@ -935,7 +935,7 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
             <span className="pill">graph active after: {String(!!preview.candidate?.active)}</span>
             <span className="pill">empty policy after: {String(preview.candidate?.empty_policy ?? "—")}</span>
             <StatPill label="active slots">{String(preview.plan?.length ?? "—")}</StatPill>
-            <StatPill label="previous graph preserved">{preview.previous?.graph ? "custom graph" : "v1 baseline"}</StatPill>
+            <StatPill label="previous graph preserved">{preview.previous?.graph ? "custom graph" : "original order"}</StatPill>
             {preview.effect?.measured && (
               <span className={`pill ${preview.effect.restore?.restored_exact ? "ok" : "warn"}`} data-testid="surgery-effect-pill">
                 probe max |Δlogit| {fmtCell(preview.effect.comparison?.max_abs_diff, 6)} · exact equal {String(!!preview.effect.comparison?.exact_equal)} · restore exact {String(!!preview.effect.restore?.restored_exact)}

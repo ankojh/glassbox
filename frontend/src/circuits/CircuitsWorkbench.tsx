@@ -471,9 +471,9 @@ export function CircuitsWorkbench({ height = 380 }: { height?: number }) {
           <div className="row"><Pill tone="ghost">explicit · isolated · Python math</Pill></div>
         </div>
         <p className="faint small">
-          Start a manual control in Debug and pause at a boundary (for example until operation <span className="mono">forward</span> completes).
-          These explicit experiments run isolated local forward passes on the prompts you enter here; they never edit the paused context, KV cache,
-          interventions or weights, and never advance the cursor. They reuse the paused-control owner capability, revision and cursor binding and the lease status.
+          Start a run in Debug and pause it (for example until operation <span className="mono">forward</span> completes).
+          The experiments here run separately on the prompts you enter. They never change the paused run, its text, its KV cache or the
+          weights. While this view is open it also keeps the paused run from ending by itself.
         </p>
       </section>
     );

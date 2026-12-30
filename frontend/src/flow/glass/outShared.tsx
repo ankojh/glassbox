@@ -58,7 +58,7 @@ export function CandidateBar({ c }: { c: Candidate }) {
   const at = rows.findIndex((x) => x.id === c.id);
   const why = j.locked ? "Rerun your change first, so these numbers match the rest of the page" : undefined;
   return (
-    <div className="fi-layer-bar fa-bar" role="group" aria-label="Choose the candidate word to follow">
+    <div className="fi-layer-bar fa-bar" role="group" aria-label="Choose the candidate token to follow">
       <button type="button" className="fi-step-btn" disabled={j.locked || at <= 0} onClick={() => j.setWord(rows[at - 1].id)} aria-label="Previous candidate">‹</button>
       <div className={`fi-layer-picker-pill${j.locked ? " is-disabled" : ""}`}>
         <span className="fi-layer-picker-face" aria-hidden="true"><span className="fw-face">{quotedWord(c.text)}</span><span className="fi-caret">▾</span></span>
@@ -75,7 +75,7 @@ export function CandidateBar({ c }: { c: Candidate }) {
 export function WhichSoftmax({ here, onOpen }: { here: "softmax" | "probabilities"; onOpen: (id: PartId) => void }) {
   return (
     <div className="fi-seg-switch" role="group" aria-label="Which of the two softmax steps">
-      {([["softmax", "Inside attention"], ["probabilities", "For the next word"]] as const).map(([id, name]) => (
+      {([["softmax", "Inside attention"], ["probabilities", "For the next token"]] as const).map(([id, name]) => (
         <button key={id} type="button" className={here === id ? "on" : ""} aria-pressed={here === id} onClick={() => here !== id && onOpen(id)}>{name}</button>
       ))}
     </div>
@@ -89,15 +89,15 @@ export function TwoSoftmaxes({ here, onOpen }: { here: "softmax" | "probabilitie
       <p>Softmax is one piece of arithmetic: it turns any list of scores into shares of 100%. This model uses it in two places, on two very different lists.</p>
       <div className="jr-scroll">
         <table className="jr-tbl fo-pair">
-          <thead><tr><th /><th>Inside attention</th><th>For the next word</th></tr></thead>
+          <thead><tr><th /><th>Inside attention</th><th>For the next token</th></tr></thead>
           <tbody>
-            <tr><th>Scores go in for</th><td>the {many(n, "token")} of your text</td><td>all {j.vocab.toLocaleString()} words the model knows</td></tr>
-            <tr><th>The result says</th><td>how much to look at each token</td><td>how likely each word is to come next</td></tr>
+            <tr><th>Scores go in for</th><td>the {many(n, "token")} of your text</td><td>all {j.vocab.toLocaleString()} tokens the model knows</td></tr>
+            <tr><th>The result says</th><td>how much to look at each token</td><td>how likely each token is to come next</td></tr>
             <tr><th>It runs</th><td>in every head of all {j.nLayers} layers</td><td>once, after the last layer</td></tr>
           </tbody>
         </table>
       </div>
-      <div className="fi-links"><button type="button" className="fi-pill-link" onClick={() => onOpen(other)}>{other === "softmax" ? "Softmax inside attention" : "Softmax for the next word"} ›</button></div>
+      <div className="fi-links"><button type="button" className="fi-pill-link" onClick={() => onOpen(other)}>{other === "softmax" ? "Softmax inside attention" : "Softmax for the next token"} ›</button></div>
     </>
   );
 }
@@ -126,7 +126,7 @@ export function WriteButtons({ acts, j }: { acts: FlowActs; j: Journey }) {
   const c = j.preview.chosen, end = endState(j);
   return (
     <div className="fo-go">
-      <button type="button" className="fi-btn go" data-action="add-word" disabled={!acts.canAdd || !c} onClick={acts.add}>{end === "about" ? "Add the end marker" : "Add the word"}</button>
+      <button type="button" className="fi-btn go" data-action="add-word" disabled={!acts.canAdd || !c} onClick={acts.add}>{end === "about" ? "Add the end marker" : "Add the token"}</button>
       {acts.playing
         ? <button type="button" className="fi-btn" data-action="stop-words" onClick={acts.stop}>Stop</button>
         : <button type="button" className="fi-btn" data-action="play-words" disabled={!acts.canAdd} onClick={acts.play}>Keep going</button>}

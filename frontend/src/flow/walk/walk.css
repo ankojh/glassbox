@@ -3,7 +3,7 @@
 .w-root :where(button), .w-modes button { background: none; border: 0; padding: 0; letter-spacing: inherit; cursor: pointer; }
 .w-root button:disabled { cursor: default; opacity: .55; }
 .w-root a, .w-modes a, .w-quiet { text-decoration: none; color: var(--fi-link); }
-.w-root :is(a, button, select, summary, input, textarea, [tabindex="0"]):focus-visible, .w-modes :focus-visible { outline: 3px solid var(--fi-blue); outline-offset: 2px; }
+.w-root :is(a, button, select, summary, input, textarea, [tabindex="0"]):focus-visible, .w-views :focus-visible { outline: 3px solid var(--fi-blue); outline-offset: 2px; }
 .w-root h1:focus { outline: none; }
 .w-quiet:hover:not(:disabled), .w-top > a:hover, .w-steps a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .w-note, .w-title p { color: var(--fi-mute); font-size: 15px; letter-spacing: -.01em; }
@@ -13,6 +13,12 @@
 .w-modes :is(a,button), .w-switch button { padding: 6px 14px; border-radius: 18px; color: var(--fi-mute); }
 .w-modes :is([aria-current],:hover), .w-switch :is([aria-pressed=true],:hover) { color: var(--fi-ink); }
 .w-modes [aria-current], .w-switch [aria-pressed=true] { background: light-dark(#fff,#414146); box-shadow: 0 1px 4px #0002; }
+.w-views { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; min-width: 0; font-size: 14px; }
+.w-views details { color: var(--fi-mute); min-width: 0; }
+.w-views details[open] { flex-basis: 100%; }
+.w-views summary { cursor: pointer; width: fit-content; padding-block: 4px; }
+.w-views p { max-width: 78ch; line-height: 1.45; }
+.w-views b { color: var(--fi-ink); font-weight: 600; }
 .w-chapters { display: flex; margin: 18px 0 clamp(24px, 4cqi, 46px); gap: 5px; }
 .w-chapters a { flex: auto; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 0 11px; color: var(--fi-mute); font-size: 14px; border-bottom: 3px solid var(--fi-edge); white-space: nowrap; }
 .w-chapters b { font-weight: 400; }

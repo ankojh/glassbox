@@ -574,7 +574,7 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
         }
         setPreview(null);
         setPreviewError(null);
-        setNotice(`${op} committed to isolated v1 position workspace · rev ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session/cache untouched`);
+        setNotice(`${op} saved in a separate copy · revision ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session/cache untouched`);
       } else {
         const body = await controlApi.positionApply({
           control_id: snap!.control_id,
@@ -729,7 +729,7 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
       <div className="col" style={{ gap: 14 }} data-testid="position-workbench" data-position-mode={mode} data-position-scheme="learned_absolute_table">
         <Card
           title={compact ? "Positions & learned position table" : "Positions & learned position table · GPT-2 workbench"}
-          hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "v1 isolated"}
+          hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "separate copy · your session stays as it is"}
           actions={
             <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
               <label className="small">
@@ -888,7 +888,7 @@ export function PositionWorkbench({ mode, compact = false }: { mode: Mode; compa
       <Card
         title={compact ? "Positions & rotary pairs" : "Positions & rotary pairs · exact rotary workbench"}
         info="rope"
-        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "v1 isolated"}
+        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "separate copy · your session stays as it is"}
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
             <label className="small">

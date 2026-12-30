@@ -618,7 +618,7 @@ export function ReadoutWorkbench({ mode, compact = false }: { mode: Mode; compac
         if (body.workspace) setWorkspace(body.workspace);
         setPreview(null);
         setPreviewError(null);
-        setNotice(`${op} committed to isolated v1 readout workspace · rev ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session/cache untouched`);
+        setNotice(`${op} saved in a separate copy · revision ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session/cache untouched`);
       } else {
         const body = await controlApi.readoutApply({
           control_id: snap!.control_id,
@@ -688,7 +688,7 @@ export function ReadoutWorkbench({ mode, compact = false }: { mode: Mode; compac
       <Card
         title={compact ? "Readout · predictions across depth & isolated edits" : "Readout trace · hidden rows, full-vocab predictions, lenses & isolated edits"}
         info="logits"
-        hint={data ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "v1 isolated"}
+        hint={data ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "separate copy · your session stays as it is"}
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <label className="small">

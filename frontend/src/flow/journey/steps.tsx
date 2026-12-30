@@ -43,11 +43,11 @@ export type Step = {
 };
 
 export const PARTS = [
-  { title: "Your text becomes tokens", sub: "The model can’t read letters, so your words are wrapped, cut up and numbered." },
+  { title: "Your text becomes tokens", sub: "The model works with numbers, so your words are wrapped, cut up and numbered." },
   { title: "Tokens get meaning", sub: "Each number is swapped for a long list of numbers that captures what the token is like." },
   { title: "Inside one layer", sub: "One layer, opened up move by move. Pick any layer; every number is from the real model." },
   { title: "The same moves, again and again", sub: "Every layer repeats that recipe with its own learned numbers, and a guess takes shape." },
-  { title: "Picking the next word", sub: "The final numbers become a vote, the vote becomes a word, and the loop starts over." },
+  { title: "Picking the next token", sub: "The final numbers become a vote, the vote becomes a token, and the loop starts over." },
 ];
 
 const M = ({ children }: { children: React.ReactNode }) => <code className="jr-formula">{children}</code>;
@@ -63,9 +63,9 @@ const shift = (j: Journey, table: string) =>
 export function cacheWarning(j: Journey) {
   if (j.flow.fresh) return "The saved work no longer fits this text. The answer differs from a fresh run.";
   switch (j.flow.cache_warning) {
-    case "ahead": return "Words can look ahead, so adding a word can change what earlier words need.";
-    case "hidden": return "Some words are hidden. Earlier work may still use them.";
-    case "evicted": return "Some words have left the store. A fresh run can still use them.";
+    case "ahead": return "Tokens can look ahead, so adding one can change what earlier tokens need.";
+    case "hidden": return "Some tokens are hidden. Earlier work may still use them.";
+    case "evicted": return "Some tokens have left the store. A fresh run can still use them.";
     case "edited": return "Some saved numbers changed or were switched off. A fresh run can give a different answer.";
     default: return null;
   }
@@ -116,21 +116,21 @@ export const STEPS: Step[] = [
     ] },
   },
   {
-    id: "split", part: 0, station: 3, stale: 3, title: "Cut into pieces", term: "Tokens", info: "token", Visual: V.SplitVisual,
-    plain: "The text is chopped into pieces called tokens. Common words stay whole. Rarer words are split into chunks, so any text can be built from one fixed set of pieces.",
-    now: (j) => <>Your text became {j.flow.tokens.length} pieces. A dot such as <Tok text=" the" /> marks a leading space: it belongs to the token, so “the” and “ the” are two different pieces.</>,
-    maths: <>The method is byte-pair encoding. Start from single bytes and keep gluing together the pair that was most common in the training text. The markers skip this and are always one piece each. The ↵ symbol is a line break.</>,
-    mixup: "Tokens aren’t words or syllables. “assistant” is split here into “ass” and “istant” only because those chunks were frequent.",
+    id: "split", part: 0, station: 3, stale: 3, title: "Cut into tokens", term: "Tokens", info: "token", Visual: V.SplitVisual,
+    plain: "The text is chopped into small pieces called tokens. A token can be a word, part of a word, punctuation or a space. The tokenizer decides how a word is split: a common word may be one token or several. That way any text can be built from one fixed set.",
+    now: (j) => <>Your text became {j.flow.tokens.length} tokens. A dot such as <Tok text=" the" /> marks a leading space that is part of the token. So “the” and “ the” can be two different tokens.</>,
+    maths: <>The method is byte-pair encoding. Start from single bytes and keep gluing together the pair that was most common in the training text. The markers skip this and are always one token each. The ↵ symbol is a line break.</>,
+    mixup: "Tokens aren’t words or syllables. In SmolLM2-135M, “assistant” is split into “ass” and “istant” only because those chunks were frequent.",
     quiz: { q: "Why not simply use whole words?", options: [
-      { t: "New words, typos and other languages would have no entry", ok: true, why: "Yes. With pieces, even a word nobody has seen before can be spelled out." },
-      { t: "The model reads one letter at a time", why: "It never sees letters at all, which is why models can stumble when counting them." },
+      { t: "New words, typos and other languages would have no entry", ok: true, why: "Yes. With tokens, even a word nobody has seen before can be spelled out." },
+      { t: "The model reads one letter at a time", why: "It receives tokens, which are often longer than one letter. That is why models can stumble when counting letters." },
     ] },
     tryIt: "Replace or hide a token",
   },
   {
     id: "ids", part: 0, stale: 3, title: "Swapped for ID numbers", term: "Token IDs", info: "token_id", Visual: V.IdsVisual,
-    plain: "Each piece has a fixed number, like a page number in a dictionary. From here on the letters are gone. The model works only with these numbers and the order they come in.",
-    now: (j) => <>The last piece, {lastOne(j)}, is number {j.last.id} out of {j.vocab.toLocaleString()}. It sits at place {j.flow.pos}, because counting starts at 0.</>,
+    plain: "Each token has a fixed number, like a page number in a dictionary. From here on the letters are gone. The model works only with these numbers and the order they come in.",
+    now: (j) => <>The last token, {lastOne(j)}, is number {j.last.id} out of {j.vocab.toLocaleString()}. It sits at place {j.flow.pos}, because counting starts at 0.</>,
     maths: (j) => <>The input is now a list of {j.flow.tokens.length} whole numbers between 0 and {(j.vocab - 1).toLocaleString()}. The numbers carry no meaning by themselves: token 500 isn’t “bigger” than, or similar to, token 501. Meaning arrives in the next step.</>,
   },
   // ---------------------------------------------------------------- part 2
@@ -157,7 +157,7 @@ export const STEPS: Step[] = [
     plain: "Picture each token carrying a notepad. It starts with the row from the table. Every layer reads the notepad and adds a little to it, and nothing is ever wiped clean.",
     now: (j) => <>There are {j.flow.tokens.length} notepads, each with {j.dim} numbers. So far, each one knows only its own token. {lastOne(j)} has no idea what came before it.</>,
     maths: (j) => <>This running total is the residual stream, a table of {j.flow.tokens.length} tokens × {j.dim} numbers. Its shape never changes from the first layer to the last. All tokens go through a layer together, and only attention lets one read from another.</>,
-    mixup: "The next word isn’t predicted from an average of all the notepads. Only the last one is used, so everything useful has to be copied into it first.",
+    mixup: "The next token isn’t predicted from an average of all the notepads. Only the last one is used, so everything useful has to be copied into it first.",
   },
   // ---------------------------------------------------------------- part 3
   {
@@ -289,55 +289,55 @@ export const STEPS: Step[] = [
   },
   {
     id: "confidence", part: 3, stale: 6, title: "When does it make up its mind?", term: "Confidence by layer", info: "logit_lens", Visual: V.ConfidenceVisual,
-    plain: "Follow one word, the one that ends up as favourite, through all the layers. Often its chance stays near zero for a long time and climbs only near the end.",
+    plain: "Follow one token, the one that ends up as favourite, through all the layers. Often its chance stays near zero for a long time and climbs only near the end.",
     now: (j) => { const ls = j.flow.layers, k = ls.findIndex((l) => l.final_p >= 0.5); return k < 0 ? <>{quote(j.flow.final.winner.text)} never reaches 50%: the model stays unsure.</> : <>{quote(j.flow.final.winner.text)} first passes 50% {ls[k].layer < 0 ? "before the first layer" : `after layer ${ls[k].layer}`}.</>; },
     maths: <>The same logit lens, for one fixed token. Dips are normal: a layer can push in another direction before a later one corrects it.</>,
   },
   // ---------------------------------------------------------------- part 5
   {
-    id: "match", part: 4, stale: 6, title: "Compare with every word", term: "Logits", info: "logits", Visual: V.MatchVisual,
+    id: "match", part: 4, stale: 6, title: "Compare with every token", term: "Logits", info: "logits", Visual: V.MatchVisual,
     plain: "The last token’s finished column is evened out one final time, then compared with every token in the dictionary. The better the fit, the higher the score.",
     now: (j) => <>{quote(j.flow.top[0].text)} fits best, with a score of {j.flow.top[0].logit.toFixed(2)}.</>,
     maths: (j) => <><M>score = norm(x) · row of that token</M>, for all {j.vocab.toLocaleString()} rows. These raw scores are called logits. {j.model.tied ? <>In this model the rows are the <b>same table</b> used in the lookup step (“tied embeddings”), so the way in and the way out share one map of meaning.</> : <>This model keeps a second table for this, apart from the one in the lookup step.</>} Only differences between scores matter, not their absolute height.</>,
-    quiz: { q: "Whose column is used to predict the next word?", options: [
+    quiz: { q: "Whose column is used to predict the next token?", options: [
       { t: "Only the last token’s", ok: true, why: "Right. Attention has already gathered what it needs from the others." },
       { t: "The average of all tokens", why: "The other columns are ignored here. They did their work through attention." },
     ] },
   },
   {
     id: "probs", part: 4, station: 6, stale: 6, title: "Scores become chances", term: "Probabilities", info: "softmax", Visual: V.ProbsVisual,
-    plain: "The same trick as in attention turns the scores into chances that add up to 100%. This is the model’s complete answer: not one word, but a chance for every word.",
+    plain: "The same trick as in attention turns the scores into chances that add up to 100%. This is the model’s complete answer: not one token, but a chance for every token.",
     now: (j) => <>{quote(j.flow.top[0].text)} has {pct(j.flow.top[0].p, 1)}, followed by {quote(j.flow.top[1].text)} with {pct(j.flow.top[1].p, 1)}.</>,
     maths: <><M>chance = e<sup>score</sup> ÷ sum of all e<sup>score</sup></M>. A high chance means “this is how such a text usually continues”, not “this is true”. That gap is one reason models can state wrong things confidently.</>,
-    tryIt: "Ban or boost a word",
+    tryIt: "Ban or boost a token",
   },
   {
     id: "filter", part: 4, stale: 7, title: "Reshape the odds", term: "Temperature and filters", info: "temperature", Visual: V.FilterVisual,
-    plain: "The model is finished; now the settings take over. Temperature makes the odds sharper or flatter. Filters remove unlikely words, and what remains is scaled back up to 100%.",
-    now: (j) => j.preview.greedy ? <>Greedy mode skips this and takes the top word.</> : <>With temperature {j.cfg.temperature}, {j.preview.alive.toLocaleString()} {j.preview.alive === 1 ? "word is" : "words are"} left in the draw.</>,
+    plain: "The model is finished; now the settings take over. Temperature makes the odds sharper or flatter. Filters remove unlikely tokens, and what remains is scaled back up to 100%.",
+    now: (j) => j.preview.greedy ? <>Greedy mode skips this and takes the top token.</> : <>With temperature {j.cfg.temperature}, {j.preview.alive.toLocaleString()} {j.preview.alive === 1 ? "token is" : "tokens are"} left in the draw.</>,
     maths: <>Temperature divides every score before the softmax: <M>e<sup>score ÷ T</sup></M>. Below 1 favours the leader, above 1 helps the others. <b>Top-k</b> keeps the k best, <b>top-p</b> keeps the smallest group whose chances reach p, and <b>min-p</b> drops anything far behind the leader. None of this changes the model.</>,
     tryIt: "Change the temperature",
   },
   {
     id: "dice", part: 4, station: 7, stale: 7, title: "The draw", term: "Sampling", info: "sample_mode", Visual: V.DiceVisual,
-    plain: "Lay the remaining words along a line, each as wide as its chance. Pick a random point on the line. Whichever word it lands in is the next word.",
+    plain: "Lay the remaining tokens along a line, each as wide as its chance. Pick a random point on the line. Whichever token it lands in comes next.",
     now: (j) => j.preview.chosen ? <>The pick is {quote(j.preview.chosen.text)}, which had a {chance(j.preview.chosen.p)} chance.</> : null,
     maths: <>The random number comes from a seeded generator, so the same seed and settings give the same text again. All of the randomness in a reply comes from this one step. Everything before it is plain arithmetic.</>,
     quiz: { q: "You ask the same question twice and get different answers. Why?", options: [
-      { t: "The random point landed elsewhere", ok: true, why: "Yes. The chances for the first word were identical, and different picks then lead down different paths." },
+      { t: "The random point landed elsewhere", ok: true, why: "Yes. The chances for the first token were identical, and different picks then lead down different paths." },
       { t: "The model learned from the first question", why: "It learns nothing while you chat. Its numbers are fixed." },
     ] },
     tryIt: "Try greedy mode",
   },
   {
-    id: "append", part: 4, station: 8, stale: 8, title: "Add the new word", term: "Output token", info: "autoregressive", Visual: V.AppendVisual,
-    plain: "The chosen token goes on the end of the text. The model can’t take it back: from now on its own word is part of what it reads.",
-    now: (j) => endState(j) === "closed" ? <>The model has already closed its turn, so a chat app would stop here. You can still add {quote(j.preview.chosen?.text ?? "")} to see what it would write next.</> : j.preview.chosen ? <>{quote(j.preview.chosen.text)} would be added. It’s still a preview; press <b>Add the word</b> to make it real.</> : null,
+    id: "append", part: 4, station: 8, stale: 8, title: "Add the new token", term: "Output token", info: "autoregressive", Visual: V.AppendVisual,
+    plain: "The chosen token goes on the end of the text. The model can’t take it back: from now on its own token is part of what it reads.",
+    now: (j) => endState(j) === "closed" ? <>The model has already closed its turn, so a chat app would stop here. You can still add {quote(j.preview.chosen?.text ?? "")} to see what it would write next.</> : j.preview.chosen ? <>{quote(j.preview.chosen.text)} would be added. It’s still a preview; press <b>Add the token</b> to make it real.</> : null,
     maths: <>Feeding output back in as input is called autoregression. It’s why an unlucky early pick can steer a whole reply, and why asking for step-by-step reasoning can help: the written steps become input for later ones.</>,
   },
   {
     id: "memory", part: 4, stale: 8, title: "What it keeps for next time", term: "KV cache", info: "kv_cache", Visual: V.MemoryVisual,
-    plain: "Reading everything again for each new word would be wasteful. So every layer keeps the keys and values it already worked out, and next time only the new token goes through the layers.",
+    plain: "Reading everything again for each new token would be wasteful. So every layer keeps the keys and values it already worked out, and next time only the new token goes through the layers.",
     now: (j) => <>{j.flow.tokens.length} tokens are remembered, so the next step handles 1 token instead of {j.flow.tokens.length + 1}.</>,
     maths: <>Earlier tokens can’t see later ones, so their keys and values never change and are safe to reuse. Queries aren’t kept, because only the newest token asks. The cache grows with every token, which is why long chats need more memory. It changes the speed, not the result.</>,
     fit: (j) => {
@@ -370,9 +370,9 @@ export const numberOf = (id: string) => STEPS.findIndex((s) => s.id === id) + 1;
 export type Tutorial = { id: string; title: string; blurb: string; minutes: number; steps: string[] };
 export const TUTORIALS: Tutorial[] = [
   { id: "quick", title: "The short version", minutes: 4, blurb: "The whole idea in 11 steps, from the transformer map into a layer and attention. Start here if this is all new.", steps: ["part:transformer", "text", "split", "lookup", "map", "part:attention", "shares", "repeat", "probs", "dice", "loop"] },
-  { id: "full", title: "The full journey", minutes: 15, blurb: "Every single step, from your text to the next word.", steps: STEPS.map((s) => s.id) },
+  { id: "full", title: "The full journey", minutes: 15, blurb: "Every single step, from your text to the next token.", steps: STEPS.map((s) => s.id) },
   { id: "chat", title: "Chat markers explained", minutes: 3, blurb: "What <|im_start|> means, and why the last <|im_end|> isn’t there.", steps: ["text", "wrap", "openturn", "split", "ids", "loop"] },
   { id: "attention", title: "Attention, move by move", minutes: 6, blurb: "How a token looks back and decides what matters.", steps: ["stream", "map", "norm", "qkv", "position", "scores", "shares", "blend", "heads", "addattn"] },
   { id: "thinking", title: "The rest of the layer", minutes: 5, blurb: "Neurons, the running total, and how a guess forms.", steps: ["map", "addattn", "mlp", "neurons", "addmlp", "repeat", "confidence"] },
-  { id: "picking", title: "Picking the word", minutes: 5, blurb: "Scores, chances, temperature, the draw and memory.", steps: ["match", "probs", "filter", "dice", "append", "memory", "loop"] },
+  { id: "picking", title: "Picking the token", minutes: 5, blurb: "Scores, chances, temperature, the draw and memory.", steps: ["match", "probs", "filter", "dice", "append", "memory", "loop"] },
 ];

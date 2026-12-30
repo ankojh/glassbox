@@ -34,7 +34,7 @@ export function Sentence({ W, selected, marked, onPick, light, showMe = false }:
   </div>;
 }
 
-export function WordPicker({ W, selected = W.sel, onPick = W.setSel, label = "Choose a piece" }: {
+export function WordPicker({ W, selected = W.sel, onPick = W.setSel, label = "Choose a token" }: {
   W: Walk; selected?: number; onPick?: (i: number) => void; label?: string;
 }) {
   return <label className="w-word-picker">{label}
@@ -76,13 +76,13 @@ export function Rows({ W, first, second, selected, marked, onPick }: Marks & {
     })}
   </>;
   return <div className={`w-rows${second ? " two" : ""}`}>
-    <div className="w-row w-note"><span>Piece</span>{series.map((s, i) => <span key={i}>{s.label}</span>)}</div>
+    <div className="w-row w-note"><span>Token</span>{series.map((s, i) => <span key={i}>{s.label}</span>)}</div>
     {W.rows.map(({ i, label }, n) => {
       const className = "w-row" + (i === selected ? " selected" : "") + (marked?.includes(i) ? " marked" : "");
       return onPick ? <button key={i} className={className} aria-pressed={i === selected} onClick={() => onPick(i)}>{cells(n, label)}</button>
         : <div key={i} className={className}>{cells(n, label)}</div>;
     })}
-    {!!omitted.length && <div className="w-row w-other">{cells(W.rows.length, `Other pieces (${omitted.length})`)}</div>}
+    {!!omitted.length && <div className="w-row w-other">{cells(W.rows.length, `Other tokens (${omitted.length})`)}</div>}
     {onPick && !!omitted.length && <WordPicker W={W} selected={selected} onPick={onPick} />}
   </div>;
 }

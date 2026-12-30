@@ -669,7 +669,7 @@ export function MlpWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
         if (body.workspace) setWorkspace(body.workspace);
         setPreview(null);
         setPreviewError(null);
-        setNotice(`${op} committed to isolated v1 MLP workspace · rev ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session/cache untouched`);
+        setNotice(`${op} saved in a separate copy · revision ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session/cache untouched`);
       } else {
         const body = await controlApi.mlpApply({
           control_id: snap!.control_id,
@@ -716,7 +716,7 @@ export function MlpWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
       <Card
         title={compact ? "MLP neurons · gate/up → activation → down → residual" : "MLP neuron trace · gate/up, activation, down projection & signed write"}
         info="mlp"
-        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "v1 isolated"}
+        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "separate copy · your session stays as it is"}
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
             <label className="small">

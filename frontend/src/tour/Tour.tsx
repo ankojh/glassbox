@@ -8,7 +8,7 @@ import { ChallengeBox, OpMath } from "../lessons/LessonUi";
 import { useLessons } from "../lessons/store";
 import { useLayout } from "../layout/store";
 import { Resizer } from "../shell/Resizer";
-import { openSection, sectionById } from "../shell/sections";
+import { openSection, pageTitle, sectionById } from "../shell/sections";
 import { useUi } from "../shell/store";
 
 function useCtx(): Ctx | null {
@@ -78,7 +78,7 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
         {st.challenge && !firstChallenge && (
           <div className="row small" style={{ gap: 6 }}>
             <span className={`pill ${ch?.passed ? "ok" : ch?.status === "retry" ? "warn" : "accent"}`}>
-              challenge: {ch?.passed ? "passed (computed)" : ch?.status || "pending"}
+              exercise: {ch?.passed ? "passed" : ch?.status || "not tried yet"}
             </span>
             {ch?.message && <span className="faint">{ch.message}</span>}
           </div>
@@ -86,7 +86,7 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
         {unsupported && (
           <div className="step-unsupported" role="note">
             <span className="small">
-              <b>Unsupported on this model:</b> {support.reason}
+              <b>This step does not fit the loaded model:</b> {support.reason}
             </span>
             <button
               type="button"
@@ -102,7 +102,7 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
                 }
               }}
             >
-              {skipped ? `Skipped: ${support.skipped_reason || support.reason}` : "Skip unsupported step"}
+              {skipped ? `Skipped: ${support.skipped_reason || support.reason}` : "Skip this step"}
             </button>
           </div>
         )}
@@ -137,7 +137,7 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
               </button>
             ) : st.tab && st.tab !== tab && (
               <button type="button" className="btn sm ghost" onClick={() => setTab(st.tab!)}>
-                open {st.tab} →
+                Open {pageTitle(st.tab)} →
               </button>
             )}
           </div>
@@ -265,13 +265,13 @@ export function TourPanel() {
           <h3>{l.title}</h3>
           <span className="small faint" data-testid="lesson-baseline-status">
             {baseline
-              ? `baseline saved · rev ${baseline.model_revision} · ${baseline.token_count} tokens`
+              ? `your workspace is saved (${baseline.token_count} tokens) and comes back when you leave`
               : "no saved copy of this workspace"}
           </span>
         </div>
         <div className="row" style={{ gap: 2 }}>
           <button type="button" className="btn ghost sm" onClick={() => set({ tourOpen: false })} aria-label="Minimise lesson panel">–</button>
-          <button type="button" className="btn ghost sm" disabled={wait !== null} onClick={leave} aria-label={baseline ? "Leave lesson and restore baseline" : "Leave lesson"}>✕</button>
+          <button type="button" className="btn ghost sm" disabled={wait !== null} onClick={leave} aria-label={baseline ? "Leave lesson and restore my workspace" : "Leave lesson"}>✕</button>
         </div>
       </div>
       <div>
@@ -308,9 +308,9 @@ export function TourPanel() {
           disabled={wait !== null || !baseline}
           data-testid="lesson-restore-baseline"
           onClick={() => void restoreLessonBaseline()}
-          title="Restore the pre-lesson workspace baseline (Esc)"
+          title="Leave the lesson and get back the text, edits and settings you had before it (Esc)"
         >
-          Restore baseline (Esc)
+          Restore my workspace (Esc)
         </button>
         {lesson < LESSONS.length - 1
           ? <button type="button" className={`btn sm ${finished ? "primary" : ""}`} disabled={wait !== null} onClick={() => go(lesson + 1)}>Next lesson →</button>
@@ -335,20 +335,19 @@ export function TourIndex() {
     <>
       <TabHead
         title="Guided tour"
-        sub={`${LESSONS.length} hands-on lessons (${total} steps), each a real experiment on the live model with exact substituted equations, units, shapes, assumptions, misconceptions and resettable computed challenges. A lesson card follows you across tabs; buttons can set things up and steps tick using computed state. Escape restores the pre-lesson workspace.`}
-        analogy="Like lab bench notebooks: short experiments you can run in any order, each revealing one piece of how the model works."
+        sub={`${LESSONS.length} short lessons you do yourself, on the loaded model. A card tells you what to press and why, and goes with you from page to page. Your workspace is saved first and comes back when you leave with Escape. A few lessons use small made-up examples, and say so.`}
+        analogy="Like a set of short science experiments. Take them in any order."
       >
         <button type="button" className="btn ghost sm" onClick={() => { set({ tourDone: {}, tourData: {} }); try { localStorage.removeItem("lab-tour"); } catch {} }}>Reset progress</button>
       </TabHead>
       <div className="row faint">
-        <span>{doneSteps} of {total} steps done{skipped ? ` · ${skipped} unsupported skipped` : ""}</span>
+        <span>{doneSteps} of {total} steps done{skipped ? ` · ${skipped} skipped` : ""}</span>
         <span>· about {LESSONS.reduce((a, l) => a + l.minutes, 0)} minutes in total</span>
-        <span>· each lesson starts by capturing a restorable baseline, so they can be taken in any order</span>
       </div>
       <div className="row small faint" style={{ marginTop: -6 }}>
         <span><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">K</kbd> command search</span>
         <span>· <kbd className="kbd">?</kbd> shortcuts</span>
-        <span>· <kbd className="kbd">Esc</kbd> restore baseline</span>
+        <span>· <kbd className="kbd">Esc</kbd> leave a lesson and restore my workspace</span>
       </div>
       <div className="grid2">
         {LESSONS.map((l, k) => {
@@ -357,7 +356,7 @@ export function TourIndex() {
           const hasChallenge = l.steps.some((s) => s.challenge);
           const hasOp = l.steps.some((s) => s.op);
           return (
-            <Card key={l.id} interactive title={<><span className="num faint">{k + 1}</span> {l.title}</>} hint={`${l.tab} · ~${l.minutes} min · ${l.steps.length} steps`}
+            <Card key={l.id} interactive title={<><span className="num faint">{k + 1}</span> {l.title}</>} hint={`${pageTitle(l.tab)} · ~${l.minutes} min · ${l.steps.length} steps`}
               actions={<button type="button" className={`btn sm ${finished ? "" : "primary"}`} data-testid={`start-lesson-${l.id}`} disabled={wait !== null} onClick={() => start(k)}>{starting === k ? "Saving…" : finished ? "Redo" : n > 0 ? "Resume" : "Start"}</button>}>
               <p className="muted">{l.goal}</p>
               <div className="row" style={{ gap: 8 }}>
@@ -365,7 +364,7 @@ export function TourIndex() {
                 <span className="faint num">{n}/{l.steps.length}</span>
                 {finished && <span className="pill ok">done</span>}
                 {hasOp && <span className="pill accent">equation</span>}
-                {hasChallenge && <span className="pill warn">computed challenge</span>}
+                {hasChallenge && <span className="pill warn">exercise</span>}
               </div>
             </Card>
           );

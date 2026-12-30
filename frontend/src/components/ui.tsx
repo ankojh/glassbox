@@ -27,7 +27,7 @@ export function TabHead({
         {children}
       </div>
       <p className="sub">{sub}</p>
-      {analogy && <p className="tab-analogy"><i>{analogy}</i></p>}
+      {analogy && <p className="tab-analogy">Analogy: <i>{analogy}</i></p>}
     </div>
   );
 }
@@ -224,6 +224,10 @@ export function Num({ id, value, onChange, step = 1, min, max, label, width }: {
 
 export function Empty({ children }: { children: React.ReactNode }) {
   return <div className="empty">{children}</div>;
+}
+/** Shown in place of anything that needs tokens to look at. */
+export function NoPrompt() {
+  return <Empty>There is no text to look at yet. Write a prompt in the Context panel and press <b>Apply prompt</b>.</Empty>;
 }
 
 export type SkeletonKind = "bars" | "heatmap" | "three" | "line" | "inline";

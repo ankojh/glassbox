@@ -764,7 +764,7 @@ export function SamplingWorkbench({ mode, compact = false }: { mode: Mode; compa
           expected_session_revision: Number(useLab.getState().state?.revision ?? NaN),
         });
         if (body.state) useLab.getState().setState(body.state);
-        setNotice(`${op} committed to isolated v1 sampling workspace · rev ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session/cache/RNG untouched`);
+        setNotice(`${op} saved in a separate copy · revision ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session/cache/RNG untouched`);
         setPreviewData(null);
         previewedSigRef.current = "";
         setTrialsData(null);
@@ -1007,11 +1007,11 @@ export function SamplingWorkbench({ mode, compact = false }: { mode: Mode; compa
       <Card
         title={compact ? "Sampling · every stage, CDF draw, isolated chain & bounded trials" : "Sampling decisions · stages, CDF draw, edits, trials & outcome trace"}
         info="sample_mode"
-        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "v1 isolated"}
+        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "separate copy · your session stays as it is"}
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <button type="button" className="btn sm" data-testid="sampling-refresh-btn" onClick={() => setRefreshNonce((n) => n + 1)}>Refresh</button>
-            <span className="pill" data-testid="sampling-mode-pill">mode {mode === "control" ? "control isolated" : "v1 isolated"}</span>
+            <span className="pill" data-testid="sampling-mode-pill">{mode === "control" ? "separate copy of the Debug run" : "separate copy"}</span>
             <span className="pill">sampler stage math in Python</span>
           </span>
         }
@@ -1029,7 +1029,7 @@ export function SamplingWorkbench({ mode, compact = false }: { mode: Mode; compa
         {loading && !inspectData && <span className="faint">Inspecting authoritative sampler chain on cloned RNG state…</span>}
         {inspectData && (
           <div className="row" style={{ gap: 6, flexWrap: "wrap" }} data-testid="sampling-bind-row">
-            <span className="pill">control rev {String(snap?.revision ?? "v1")}</span>
+            <span className="pill">{snap?.revision == null ? "no Debug run" : `Debug run revision ${snap.revision}`}</span>
             <span className="pill">session rev {String(sessionRev)}</span>
             <span className="pill">workspace rev {String(workspaceRev)}</span>
             <span className="pill">logits <span className="mono">{String(inspectData.logits?.source ?? "—")}</span></span>
@@ -1132,7 +1132,7 @@ export function SamplingWorkbench({ mode, compact = false }: { mode: Mode; compa
             <button type="button" className="btn ghost sm" data-testid="sampling-order-default-btn" onClick={defaultOrder}>reset order</button>
           </div>
           <span className="small faint">
-            Raw logits/probabilities are exposed first, then these stages run in this exact order; mirostat is applied as the mode stage after the order when mode=mirostat. Any registered stage not in the order is exposed as omitted. Editing seed or mirostat_tau resets the preview generator to a fresh seed state (mirroring v1 reseed + mu=2*tau); other edits clone the current live RNG state and adaptive mu. A manual next ID consumes no final uniform draw.
+            Raw logits/probabilities are exposed first, then these stages run in this exact order; mirostat is applied as the mode stage after the order when mode=mirostat. Any registered stage not in the order is exposed as omitted. Editing seed or mirostat_tau resets the preview generator to a fresh seed state (and sets mu to 2*tau); other edits clone the current live RNG state and adaptive mu. A manual next ID consumes no final uniform draw.
           </span>
         </div>
 

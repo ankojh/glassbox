@@ -112,7 +112,7 @@ export function ScoresPage({ onOpen, weights }: AttnPageProps) {
                 {all ? "Show only your words" : keys.length > ALL ? `Show the strongest ${ALL} of ${keys.length.toLocaleString()} tokens` : `Show all ${keys.length} tokens`}
               </button>
             )}
-            <Say>A longer bar is a better fit; press a word to see its sum. Each list has {d.dims.head_dim} numbers, and dividing by the square root of that, {Number(Math.sqrt(d.dims.head_dim).toFixed(2))}, keeps the scores from growing too big.</Say>
+            <Say>A longer bar is a better fit; press a token to see its sum. Each list has {d.dims.head_dim} numbers, and dividing by the square root of that, {Number(Math.sqrt(d.dims.head_dim).toFixed(2))}, keeps the scores from growing too big.</Say>
           </>
         ) : <Waiting what="scores" />}
       </div>

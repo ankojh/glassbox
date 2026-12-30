@@ -37,7 +37,7 @@ function AddsUp({ s, dim }: { s: OutData["score"]; dim: number }) {
           <tbody>
             {big.map(({ p, i }) => <tr key={i}><td>#{i + 1}</td><td className="num">{signed(list[i], 2)}</td><td className="num">{signed(row[i], 2)}</td><td className="num">{signed(p, 2)}</td></tr>)}
             <tr><td colSpan={3}>the other {(products.length - big.length).toLocaleString()} products</td><td className="num">{signed(rest, 2)}</td></tr>
-            {s.bias !== null && <tr><td colSpan={3}>this word’s own bias, a learned extra</td><td className="num">{signed(s.bias, 2)}</td></tr>}
+            {s.bias !== null && <tr><td colSpan={3}>this token’s own bias, a learned extra</td><td className="num">{signed(s.bias, 2)}</td></tr>}
             <tr><td colSpan={3}><b>score</b></td><td className="num"><b>{signed(s.logit, 2)}</b></td></tr>
           </tbody>
         </table>
@@ -55,7 +55,7 @@ function Spread({ d, c }: { d: OutData["spread"]; c: Candidate }) {
     <div className="fo-spread">
       <div className="fo-spread-tag" aria-hidden="true"><b style={at > 50 ? { right: `${100 - at}%` } : { left: `${at}%` }}>{nameOf(c.text)} {signed(c.logit, 1)}</b></div>
       <div className="fo-spread-plot">
-        <svg viewBox={`0 0 ${n} 100`} preserveAspectRatio="none" role="img" aria-label={`Scores of ${d.count.toLocaleString()} words, from ${signed(d.lo, 1)} to ${signed(d.hi, 1)}, most of them near ${signed(d.mean, 1)}`}>
+        <svg viewBox={`0 0 ${n} 100`} preserveAspectRatio="none" role="img" aria-label={`Scores of ${d.count.toLocaleString()} tokens, from ${signed(d.lo, 1)} to ${signed(d.hi, 1)}, most of them near ${signed(d.mean, 1)}`}>
           <path d={`M0 100 ${d.bins.map((b, i) => { const y = 100 - (b ? Math.max(1.2, (b / top) * 98) : 0); return `L${i} ${y} L${i + 1} ${y}`; }).join(" ")} L${n} 100 Z`} fill="var(--fi-line)" />
         </svg>
         <i style={{ left: `${at}%` }} />
@@ -96,7 +96,7 @@ export function UnembeddingPage({ onOpen, weights }: OutPageProps) {
           {parts !== null && <><span>{parts.toFixed(2)}<small>speaks for it</small></span><u>−</u><span>{(parts - total).toFixed(2)}<small>speaks against it</small></span></>}
           <span className="fi-eq-res">{parts !== null && <u>=</u>}<span>{signed(total, 2)}<small>score for {quotedWord(c.text)}</small></span></span>
         </div>
-        <div className="fa-rows" role="group" aria-label="The words with the highest scores. Pick one to follow it.">
+        <div className="fa-rows" role="group" aria-label="The tokens with the highest scores. Pick one to follow it.">
           {rows.map((r) => (
             <button key={r.id} type="button" disabled={j.locked} aria-pressed={r.id === c.id} className={r.id === c.id ? "hot" : ""} onClick={() => j.setWord(r.id)}>
               <b>{nameOf(r.text)}</b>
@@ -105,13 +105,13 @@ export function UnembeddingPage({ onOpen, weights }: OutPageProps) {
             </button>
           ))}
         </div>
-        <Say>The last token’s list is compared with all {j.vocab.toLocaleString()} words the model knows, and each gets a score. Press a word to follow it from here on; now it is {spoken(c.text, j.flow.end?.text)}.</Say>
+        <Say>The last token’s list is compared with all {j.vocab.toLocaleString()} tokens the model knows, and each gets a score. Press a token to follow it from here on; now it is {spoken(c.text, j.flow.end?.text)}.</Say>
       </div>
 
       <div className="fi-sections">
         <Sec t="What happens" open>
           <p>{step.plain as React.ReactNode}</p>
-          <p>These raw scores are called <strong>logits</strong>. “Unembedding” is the way back: the embedding turned a word into a list, and this step finds the words that go with a list. (By “word” we mean a token here, which can also be a piece of a word or a sign.)</p>
+          <p>These raw scores are called <strong>logits</strong>. “Unembedding” is the way back: the embedding turned a token into a list, and this step finds the tokens that go with a list.</p>
         </Sec>
         <Sec t="In your text">
           <p>{step.now?.(j)}</p>
@@ -123,14 +123,14 @@ export function UnembeddingPage({ onOpen, weights }: OutPageProps) {
         {data && (
           <Sec t={`All ${data.spread.count.toLocaleString()} scores at once`}>
             <Spread d={data.spread} c={c} />
-            <p>The hill shows how many words get which score. Most are near the average of {signed(data.spread.mean, 1)}. The few words that would make sense here are so far to the right, and so few, that the hill does not show them.</p>
+            <p>The hill shows how many tokens get which score. Most are near the average of {signed(data.spread.mean, 1)}. The few tokens that would make sense here are so far to the right, and so few, that the hill does not show them.</p>
           </Sec>
         )}
         <Sec t="Only the gaps count">
           <p>
-            A score of {signed(c.logit, 2)} means nothing by itself. Add 5 to every score and the model would say exactly the same. What counts is how far one word is ahead of another.
+            A score of {signed(c.logit, 2)} means nothing by itself. Add 5 to every score and the model would say exactly the same. What counts is how far one token is ahead of another.
           </p>
-          <p>{quotedWord(a.text)} is {gap.toFixed(2)} points ahead of {quotedWord(b.text)}. Each point multiplies the chance by about 2.7, so it is e<sup>{gap.toFixed(2)}</sup> = {Math.exp(gap) < 1e5 ? Math.exp(gap).toFixed(Math.exp(gap) < 100 ? 1 : 0) : Math.exp(gap).toExponential(1)} times as likely. The next step does this for all words.</p>
+          <p>{quotedWord(a.text)} is {gap.toFixed(2)} points ahead of {quotedWord(b.text)}. Each point multiplies the chance by about 2.7, so it is e<sup>{gap.toFixed(2)}</sup> = {Math.exp(gap) < 1e5 ? Math.exp(gap).toFixed(Math.exp(gap) < 100 ? 1 : 0) : Math.exp(gap).toExponential(1)} times as likely. The next step does this for all tokens.</p>
         </Sec>
         <Sec t={tied ? "The same table as at the start" : "A table of its own"}>
           {tied ? (
@@ -149,10 +149,10 @@ export function UnembeddingPage({ onOpen, weights }: OutPageProps) {
         </Sec>
         <StepTail
           partId="unembedding" onOpen={onOpen} weights={weights} quiz={step.quiz}
-          mixup={<p>The model does not look a word up or search a text for it. It scores every single word it knows, each time, even the ones that make no sense here. {quotedWord(j.flow.top[0].text)} just comes out on top.</p>}
+          mixup={<p>The model does not look a token up or search a text for it. It scores every single token it knows, each time, even the ones that make no sense here. {quotedWord(j.flow.top[0].text)} just comes out on top.</p>}
           change={<>
-            <p>You can ban a word or lift its score. That is done after this step, on the finished scores.</p>
-            <div className="fi-links"><PartLink to="probabilities" onOpen={onOpen}>Ban, boost or pick a word</PartLink><ToolLink tab="weights">Tinker: Weights</ToolLink></div>
+            <p>You can ban a token or lift its score. That is done after this step, on the finished scores.</p>
+            <div className="fi-links"><PartLink to="probabilities" onOpen={onOpen}>Ban, boost or pick a token</PartLink><ToolLink tab="weights">Tinker: Weights</ToolLink></div>
           </>}
         />
       </div>

@@ -39,8 +39,8 @@ export function SpacePicture({ W }: { W: Walk }) {
 
   const legend: LegendItem[] = [
     { color: c.spark, label: "Inspected (large) & nearest neighbours", shape: "dot" },
-    { color: c.blue, label: "Other pieces from your text / focused dot", shape: "dot" },
-    { color: c.calm, label: "Other dictionary pieces", shape: "dot" },
+    { color: c.blue, label: "Other tokens from your text / focused dot", shape: "dot" },
+    { color: c.calm, label: "Other dictionary tokens", shape: "dot" },
   ];
 
   const list = [
@@ -49,12 +49,12 @@ export function SpacePicture({ W }: { W: Walk }) {
       value: "1.000 (selected)",
       on: active.id === home.id,
       detail: inspectedIsAsking
-        ? "Also the asking piece"
+        ? "Also the asking token"
         : askingMatchesHome
-          ? `Piece #${d.i + 1} · same ID as asking piece #${W.pos + 1}`
+          ? `Token #${d.i + 1} · same ID as asking token #${W.pos + 1}`
           : matches.length > 1
-            ? `Same map dot at pieces ${formatPieces(matches)}`
-            : `Piece #${d.i + 1} in text`,
+            ? `Same map dot at tokens ${formatPieces(matches)}`
+            : `Token #${d.i + 1} in text`,
     },
     ...sorted.map((p) => ({
       name: `${chipText(p.text)} (ID ${p.id.toLocaleString()})`,
@@ -65,7 +65,7 @@ export function SpacePicture({ W }: { W: Walk }) {
           ? "Nearest neighbour"
           : p.own
             ? p.id === askingInText
-              ? "From your text (matches asking piece)"
+              ? "From your text (matches asking token)"
               : "From your text"
             : "Dictionary sample",
     })),
@@ -79,12 +79,12 @@ export function SpacePicture({ W }: { W: Walk }) {
         </span>
         {!inspectedIsAsking && (
           <span className="wn-badge ask">
-            Asking piece: #{W.pos + 1} {W.me}
+            Asking token: #{W.pos + 1} {W.me}
             {askingMatchesHome ? " (same dot)" : ""}
           </span>
         )}
         {matches.length > 1 && (
-          <span className="wn-badge">Same ID at pieces {formatPieces(matches)} (one dot)</span>
+          <span className="wn-badge">Same ID at tokens {formatPieces(matches)} (one dot)</span>
         )}
       </div>
       {W.T > 1 && (
@@ -105,7 +105,7 @@ export function SpacePicture({ W }: { W: Walk }) {
       <Scene
         label={`3D embedding map around ${W.name(d.i)}`}
         from={[3, 2.6, 9.8]}
-        listHead={["Piece", `Exact similarity to ${W.name(d.i)}`]}
+        listHead={["Token", `Exact similarity to ${W.name(d.i)}`]}
         hint="Drag, use arrows, or tap a dot"
         legend={legend}
         list={list}
@@ -146,7 +146,7 @@ export function SpacePicture({ W }: { W: Walk }) {
         {active === home ? (
           <>
             {d.points.length > 1 ? `Gold lines connect ${W.name(d.i)} to its closest neighbours.` : `Only ${W.name(d.i)} is in this map view.`}
-            {d.points.some((p) => p !== home && p.own) && " Blue dots are other pieces from your text."}
+            {d.points.some((p) => p !== home && p.own) && " Blue dots are other tokens from your text."}
           </>
         ) : (
           <>
@@ -258,7 +258,7 @@ export function EmbeddingSlice3D({ W }: { W: Walk }) {
     },
     { color: c.sparkDeep, label: `${rowLabel} (−)` },
     ...(tokIdx !== W.pos
-      ? [{ color: c.blue, label: `Asking piece: #${W.pos + 1} ${W.me} (+)` }]
+      ? [{ color: c.blue, label: `Asking token: #${W.pos + 1} ${W.me} (+)` }]
       : []),
     ...(sameRowElsewhere.length > 0
       ? [{ color: c.rowOn, label: "Same ID & base row (tinted plate)" }]
@@ -277,7 +277,7 @@ export function EmbeddingSlice3D({ W }: { W: Walk }) {
       tokI === tokIdx
         ? rows.length > 1
           ? "Lifted out of table"
-          : "Only piece in text"
+          : "Only token in text"
         : flow.tokens[tokI].id === selectedToken.id
           ? "Same ID & identical base row"
           : undefined,
@@ -290,17 +290,17 @@ export function EmbeddingSlice3D({ W }: { W: Walk }) {
           Inspecting #{tokIdx + 1} {W.name(tokIdx)} · ID {selectedToken.id.toLocaleString()}
         </span>
         {tokIdx !== W.pos && (
-          <span className="wn-badge ask">Asking piece: #{W.pos + 1} {W.me}</span>
+          <span className="wn-badge ask">Asking token: #{W.pos + 1} {W.me}</span>
         )}
         {dupCount > 1 && (
           <span className="wn-badge">Appears {dupCount}× (same base row)</span>
         )}
       </div>
       <Scene
-        label={`Base embedding rows for ${many(cols.length, "piece")}, with ${W.name(tokIdx)} ${rows.length > 1 ? "lifted out" : "shown"}`}
+        label={`Base embedding rows for ${many(cols.length, "token")}, with ${W.name(tokIdx)} ${rows.length > 1 ? "lifted out" : "shown"}`}
         from={[rows.length > 1 ? 1.8 : 4.2, rows.length > 1 ? 5.6 : 4.1, Math.max(11.2, rows.length * 1.8)]}
         look={[rows.length > 1 ? -1.25 : 0, 0.3, 0]}
-        listHead={["Piece (number · ID)", "First grouped averages"]}
+        listHead={["Token (number · ID)", "First grouped averages"]}
         list={list}
         legend={legend}
         onSelectRow={(idx) => {
@@ -308,7 +308,7 @@ export function EmbeddingSlice3D({ W }: { W: Walk }) {
           if (!locked && i !== undefined) setTokIdx(i);
         }}
         hint={rows.length > 1 ? "Click a bar or drag to turn" : "Drag or use arrows to turn"}
-        note={`Dimension groups across (${colCount} averages from ${W.dim.toLocaleString()} numbers; ≈${approxPerBar.toLocaleString()} per bar), ${rows.length > 1 ? "pieces in depth" : "1 piece"}${omitted > 0 ? ` (${omitted} other pieces omitted)` : ""}, ${hasNonZero ? `shared signed scale −${fmtSigned(scale, 3)} to +${fmtSigned(scale, 3)}.` : "all values are 0."} Base lookup values before position is added.`}
+        note={`Dimension groups across (${colCount} averages from ${W.dim.toLocaleString()} numbers; ≈${approxPerBar.toLocaleString()} per bar), ${rows.length > 1 ? "tokens in depth" : "1 token"}${omitted > 0 ? ` (${omitted} other tokens omitted)` : ""}, ${hasNonZero ? `shared signed scale −${fmtSigned(scale, 3)} to +${fmtSigned(scale, 3)}.` : "all values are 0."} Base lookup values before position is added.`}
       >
         <Boxes
           items={plates}
@@ -453,12 +453,12 @@ export function NotesPicture({ W, end = false }: { W: Walk; end?: boolean }) {
   const approxDimsPerBar = out ? groupSize : Math.max(1, Math.round(W.dim / Math.max(1, cells)));
 
   const legend: LegendItem[] = [
-    { color: c.spark, label: `Asking piece: #${W.pos + 1} ${W.me} (+)` },
-    { color: c.sparkDeep, label: `Asking piece (−)` },
+    { color: c.spark, label: `Asking token: #${W.pos + 1} ${W.me} (+)` },
+    { color: c.sparkDeep, label: `Asking token (−)` },
     ...(activeToken !== W.pos
       ? [{ color: c.blue, label: `Inspected: #${activeToken + 1} ${W.name(activeToken)} (+)` }]
       : []),
-    { color: end ? c.pale : c.calm, label: "Other pieces (per-column scale)" },
+    { color: end ? c.pale : c.calm, label: "Other tokens (per-column scale)" },
     ...(!end ? [{ color: c.minus, label: "Negative (−)" }] : []),
   ];
 
@@ -466,15 +466,15 @@ export function NotesPicture({ W, end = false }: { W: Walk; end?: boolean }) {
     <div className="wn-notes">
       <div className="wn-badges">
         <p className="wn-title">
-          {many(W.dim, "number")} <span>per piece</span>
+          {many(W.dim, "number")} <span>per token</span>
         </p>
         <span className="wn-badge ask">Asking: #{W.pos + 1} {W.me}</span>
       </div>
       <Scene
-        label="One column of numbers for each piece shown (per-column scaling)"
+        label="One column of numbers for each token shown (per-column scaling)"
         from={[3.6, 3.9, Math.max(9.8, shown.length * 1.19)]}
         look={[0, 1.75, 0]}
-        listHead={["Piece", "First few group averages"]}
+        listHead={["Token", "First few group averages"]}
         legend={legend}
         onSelectRow={(idx) => {
           if (shown[idx] !== undefined) setPick({ flow, i: shown[idx] });
@@ -487,7 +487,7 @@ export function NotesPicture({ W, end = false }: { W: Walk; end?: boolean }) {
         }))}
         note={
           <>
-            {shown.length < W.T && <>Showing {shown.length} of {many(W.T, "piece")}. </>}
+            {shown.length < W.T && <>Showing {shown.length} of {many(W.T, "token")}. </>}
             Each column shows {many(cells, "average")} (≈{many(approxDimsPerBar, "number")} per bar).
             {hasPlaced
               ? " Already includes learned position."
@@ -524,7 +524,7 @@ export function NotesPicture({ W, end = false }: { W: Walk; end?: boolean }) {
         ))}
         {askIdx >= 0 && (
           <Tag at={[x(askIdx), 4, 0]} tone="hot">
-            {end ? "goes on" : "asking piece"}
+            {end ? "goes on" : "asking token"}
           </Tag>
         )}
       </Scene>

@@ -64,8 +64,8 @@ export function Training() {
       <TabHead
         title="Training"
         info="loss"
-        sub="Run live gradient descent on custom text, watch the loss drop, and check what the model forgets."
-        analogy="Like nudging every dial a tiny bit after every wrong guess so the model is less surprised next time."
+        sub="Show the model your own text and adjust its weights in small steps (gradient descent). Watch the loss, which measures how badly it guessed. It often falls on the text you train on, but the model can get worse elsewhere, so check what it forgot."
+        analogy="Like nudging every dial a tiny bit so the text you showed becomes less surprising."
       />
       <SectionList tab="training" title="Training" />
       <Section id="corpus"><CorpusWorkbench /></Section>

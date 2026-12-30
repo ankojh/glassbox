@@ -39,20 +39,20 @@ function Together({ t }: { t: TextInfo }) {
         <input className="fw-any" value={typed} maxLength={28} placeholder="or type a word" aria-label="Any word to put together" onChange={(e) => { setTyped(e.target.value); setOther(e.target.value || null); }} />
       </div>
       {other === null ? (
-        w?.special ? <p>{quotedWord(tok.text)} is a chat marker. Markers skip all this: each is one piece from the start. Pick a word above.</p>
+        w?.special ? <p>{quotedWord(tok.text)} is a chat marker. Markers skip all this: each is one token from the start. Pick a word above.</p>
         : w?.steps ? (
           <>
-            {w.scope === "piece" && <p>The stretch around it is long, so here is only the piece you are following.</p>}
-            {!w.made && <p>The pieces in your text are not cut this way: {j.written ? "the model wrote them one by one, or you changed them" : "you changed them"}. This is how the tokenizer would cut the same letters.</p>}
+            {w.scope === "piece" && <p>The stretch around it is long, so here is only the token you are following.</p>}
+            {!w.made && <p>The tokens in your text are not cut this way: {j.written ? "the model wrote them one by one, or you changed them" : "you changed them"}. This is how the tokenizer would cut the same letters.</p>}
             <Replay key={j.tokIdx} steps={w.steps} />
           </>
         ) : <p role="status">{error ? `Could not load the steps: ${error}` : w ? "The steps of this model’s tokenizer cannot be replayed here." : "Loading the steps…"}</p>
       ) : (
         <>
           {words.slice(0, 4).map((x, i) => <Replay key={`${other}${i}`} steps={x.steps} />)}
-          {words.length > 1 && <p>{words.length > 4 ? `The first 4 of ${words.length} stretches are shown. ` : ""}The tokenizer cut this into {words.length} stretches first, and pieces never reach across them.</p>}
+          {words.length > 1 && <p>{words.length > 4 ? `The first 4 of ${words.length} stretches are shown. ` : ""}The tokenizer cut this into {words.length} stretches first, and tokens never reach across them.</p>}
           {after && plain && after.length !== plain && (
-            <p>With a space in front it goes another way and ends as {many(after.length, "piece")}: {after.map((p, i) => <PartChip key={i} piece={p} />)}. Inside a sentence there is nearly always a space.</p>
+            <p>With a space in front it goes another way and ends as {many(after.length, "token")}: {after.map((p, i) => <PartChip key={i} piece={p} />)}. Inside a sentence there is nearly always a space.</p>
           )}
           {!cut && <p role="status">{cutError ? `Could not cut this: ${cutError}` : "Cutting…"}</p>}
         </>
@@ -72,7 +72,7 @@ function SameWord({ word }: { word: string }) {
   const rows = forms.filter((f) => cuts.has(f));
   return (
     <>
-      <p>To you it is one word. To the model a capital letter or a space in front makes it another token, with another number:</p>
+      <p>To you it is one word. A capital letter or a space in front can change its tokens and their numbers:</p>
       <div className="fw-forms">
         {rows.map((f) => (
           <div key={f} className={f === word ? "on" : ""}>
@@ -92,7 +92,7 @@ function Spelling() {
   return (
     <>
       <p>
-        Ask a model how many r’s are in “strawberry” and it may stumble. It never sees the letters.
+        Ask a model how many r’s are in “strawberry” and it may stumble. It receives token IDs, not the spelling.
         {w && parts && w.ids.every((x) => x !== null) && <> Inside a sentence, all it gets for “strawberry” is {parts.length === 1 ? "one number" : `${parts.length} numbers`}: <strong>{ids(w.ids as number[])}</strong>.</>}
       </p>
       <p>It can still learn how words are spelled, from texts that spell them out. But it has to remember it, where you can simply look.</p>
@@ -108,7 +108,7 @@ function OtherScripts({ t }: { t: TextInfo }) {
     <>
       <p>
         A computer stores text as <strong>bytes</strong>, small numbers from 0 to 255. An English letter is one byte; other letters and emoji take two to four.
-        Common ones have been joined into one token. Rare ones stay in several, each only <strong>part of a character</strong>, shown as <Ring />.
+        Common ones have often been joined into one token. Rare ones stay in several, each only <strong>part of a character</strong>, shown as <Ring />.
       </p>
       {cuts ? (
         <div className="fw-scripts" role="table" aria-label="Characters, their bytes and their tokens">
@@ -136,7 +136,7 @@ export function TokenizerPage({ onOpen, weights, stations }: AttnPageProps & { s
   const { data: w } = useWord(j);
   const tok = j.flow.tokens[j.tokIdx], bytes = bytesOf(tok);
   const shownTexts = (t.mine.length && t.mine.includes(j.tokIdx) ? t.mine : t.origins.map((_, i) => i)).map((i) => j.flow.tokens[i].text);
-  const pieces = many(t.mine.length, "piece");
+  const pieces = many(t.mine.length, "token");
   const mates = w && w.scope === "word" && w.to > w.from ? w : null;
   const marks = Object.entries(special ?? {}).sort((a, b) => a[1] - b[1]);
   const v = profile?.vocabulary;
@@ -149,7 +149,7 @@ export function TokenizerPage({ onOpen, weights, stations }: AttnPageProps & { s
         <Chips places={t.mine} extra={j.turns ? ", with the markers" : ""} all={false} mates={mates ? [mates.from, mates.to] : undefined} />
         <Signs texts={shownTexts} />
         <Say>
-          Each box is one <b>token</b>: a piece of text the model has a number for. Common words stay whole, and rarer ones are cut into several.
+          Each box is one <b>token</b>: a piece of text the model has a number for. A word may be one token or several, depending on the tokenizer.
         </Say>
       </div>
 
@@ -161,9 +161,9 @@ export function TokenizerPage({ onOpen, weights, stations }: AttnPageProps & { s
             {t.total > t.mine.length && <> With the markers{t.system ? ", the system message" : ""} and everything else in the chat it is {t.total.toLocaleString()}.</>}
           </p>
           <p>
-            {isPart(tok.text) ? "The piece you are following is only part of a character" : <>You are following {quotedWord(tok.text)}</>}: {many(bytes.length, "byte")} of text
+            {isPart(tok.text) ? "The token you are following is only part of a character" : <>You are following {quotedWord(tok.text)}</>}: {many(bytes.length, "byte")} of text
             ({bytes.slice(0, 12).join(" ")}{bytes.length > 12 ? " …" : ""}) in one token{/^ \S/.test(tok.text) && bytes.length > 1 ? "; the first one, 32, is the space" : ""}.
-            {mates && <> Its word was cut into {many(mates.to - mates.from + 1, "piece")}.</>}
+            {mates && <> Its word was cut into {many(mates.to - mates.from + 1, "token")}.</>}
           </p>
         </Sec>
         <Sec t="How a word is put together"><Together t={t} /></Sec>
@@ -171,8 +171,8 @@ export function TokenizerPage({ onOpen, weights, stations }: AttnPageProps & { s
         <Sec t="Why is spelling hard for a model?"><Spelling /></Sec>
         <Sec t="Emoji and other scripts"><OtherScripts t={t} /></Sec>
         {marks.length > 0 && (
-          <Sec t="Pieces that are never cut">
-            <p>This model has {many(marks.length, "special token")}, such as the chat markers. They skip the steps above: each is one piece with a number of its own, so the model cannot mistake it for ordinary words.</p>
+          <Sec t="Tokens that are never cut">
+            <p>This model has {many(marks.length, "special token")}, such as the chat markers. They skip the steps above: each is one token with a number of its own, so the model cannot mistake it for ordinary words.</p>
             <div className="fw-specials">{marks.map(([name, id]) => <span key={name}><code>{name}</code> {id.toLocaleString()}</span>)}</div>
           </Sec>
         )}
@@ -181,17 +181,17 @@ export function TokenizerPage({ onOpen, weights, stations }: AttnPageProps & { s
           <p>As a rule: while any neighbours <code>(a, b)</code> have a rule, join the pair with the lowest rank everywhere in the stretch.</p>
           {profile && v && (
             <p>
-              {adds ? <>{v.byte_level_single_byte_pieces.toLocaleString()} single bytes + {profile.merges.toLocaleString()} rules, each making one new piece, + {v.special.toLocaleString()} special tokens = <strong>{profile.vocab_size.toLocaleString()}</strong> tokens in the dictionary.</>
+              {adds ? <>{v.byte_level_single_byte_pieces.toLocaleString()} single bytes + {profile.merges.toLocaleString()} rules, each making one new token, + {v.special.toLocaleString()} special tokens = <strong>{profile.vocab_size.toLocaleString()}</strong> tokens in the dictionary.</>
                 : <>{profile.merges.toLocaleString()} rules, and {profile.vocab_size.toLocaleString()} tokens in the dictionary.</>}
             </p>
           )}
         </Sec>
         <StepTail
           partId="tokenizer" onOpen={onOpen} weights={weights}
-          mixup={<p>Tokens aren’t words or syllables. Nobody chose where to cut; the pieces are simply the ones that were frequent in the text the tokenizer was trained on.</p>}
+          mixup={<p>Tokens aren’t words or syllables. Nobody chose where to cut; most longer tokens are simply chunks that were frequent in the text the tokenizer was trained on.</p>}
           quiz={step.quiz}
           change={<>
-            <p>Press a piece to replace, hide or delete it. Later parts are out of date until you run it again.</p>
+            <p>Press a token to replace, hide or delete it. Later parts are out of date until you run it again.</p>
             <div className="fi-change">{stations.split?.()}</div>
             <div className="fi-links"><ToolLink tab="tokens">Explore: Tokens</ToolLink><ToolLink tab="training">Train a tokenizer of your own</ToolLink><PartLink to="prompt" onOpen={onOpen}>Change your words</PartLink></div>
           </>}

@@ -229,7 +229,7 @@ export function TurnPicture({ W, pair, shift }: { W: Walk; pair: number; shift: 
   ];
   return (
     <Scene
-      label="Each place turns the hand a little further" from={[5.4, 2.6, 6.4]} listHead={["Piece", "Turned by"]} fov={36}
+      label="Each place turns the hand a little further" from={[5.4, 2.6, 6.4]} listHead={["Token", "Turned by"]} fov={36}
       legend={legend}
       note={`Pair (${pair}, ${pair + half}) turns by ${fmtSigned(per, 4)} rad per place. Shifting the whole text moves every hand equally, so the angle between Query and Key stays identical. Value is never rotated.`}
       list={places.map((i) => {
@@ -291,7 +291,7 @@ export function ReachPicture({ W }: { W: Walk }) {
           name: r.name,
           value: `reach ${fmtSigned(reach, 2)} · dot ≈ ${fmtSigned(impliedDot, 1)}`,
           on: r.i === W.sel,
-          detail: r.i === W.best?.i ? "Top-scoring key in this head" : r.i === W.pos ? "Asking piece's own key" : undefined,
+          detail: r.i === W.best?.i ? "Top-scoring key in this head" : r.i === W.pos ? "Asking token's own key" : undefined,
         };
       })}
     >
@@ -428,7 +428,7 @@ export function Scores3D({
     (hasNonZero
       ? `Both rows share one signed score axis (−${fmtSigned(scale, 1)} to +${fmtSigned(scale, 1)} score; percentages are shown separately below).`
       : "All shown eligible scores are 0 on the shared zero plane (percentages are shown separately below).") +
-    (hasOmitted ? ` Showing ${rows.length} of ${W.T} pieces (softmax still uses all eligible pieces).` : "") +
+    (hasOmitted ? ` Showing ${rows.length} of ${W.T} tokens (softmax still uses all eligible tokens).` : "") +
     (!ins.checks.attention ? " Edits changed this head's recorded shares; softmax-by-score stays distinct below." : "");
 
   const bestRowIdx = rows.findIndex((r) => r.i === W.best?.i);
@@ -444,7 +444,7 @@ export function Scores3D({
       label="Raw dot products and scaled scores on a shared signed zero axis"
       from={[3.2, 4.1, activeRows.length > 1 ? 10.6 : 9.6]}
       look={[0, 0.25, 0]}
-      listHead={["Piece", "Score (signed) · share shown separately"]}
+      listHead={["Token", "Score (signed) · share shown separately"]}
       list={list}
       legend={legend}
       note={noteText}
@@ -452,7 +452,7 @@ export function Scores3D({
         const r = rows[idx];
         if (r) W.setSel(r.i);
       }}
-      hint="Click a bar to pick a piece, or drag to turn"
+      hint="Click a bar to pick a token, or drag to turn"
     >
       <Boxes items={plates} opacity={0.42} />
       {/* Zero plane (also handles clicks on exact-0 baseline cues and empty column slots) */}
@@ -661,7 +661,7 @@ export function Shares3D({ W }: { W: Walk }) {
     ...(edited ? [{ color: c.calm, label: "Softmax by score (%)" }] : []),
     { color: c.blue, label: edited ? "Used after edit (%)" : "Attention share (%)" },
     ...(hasNegShare ? [{ color: c.minus, label: "Negative edited share (%)" }] : []),
-    { color: c.spark, label: `Top piece (${W.bestName})` },
+    { color: c.spark, label: `Top token (${W.bestName})` },
     ...(rows.some((r) => !keys[r.i]?.allowed) ? [{ color: c.mute, label: "Blocked (× not a measured zero)", shape: "hollow" as const }] : []),
     ...(hasZero ? [{ color: c.zero, label: "Measured 0% (baseline tick)", shape: "line" as const }] : []),
   ];
@@ -671,8 +671,8 @@ export function Shares3D({ W }: { W: Walk }) {
       ? `Signed share axis: −${Math.round(barCap * 100)}% to +${Math.round(barCap * 100)}%.`
       : `Proportion axis: 0% to ${Math.round(barCap * 100)}%.`) +
     (summary.isPartial
-      ? ` Showing ${summary.shownCount} of ${summary.totalCount} pieces (${shortPct(summary.shownSum)} visible, ${shortPct(summary.omittedSum)} omitted — not re-normalized).`
-      : ` All ${summary.totalCount} pieces sum to ${shortPct(summary.totalSum)}.`) +
+      ? ` Showing ${summary.shownCount} of ${summary.totalCount} tokens (${shortPct(summary.shownSum)} visible, ${shortPct(summary.omittedSum)} omitted — not re-normalized).`
+      : ` All ${summary.totalCount} tokens sum to ${shortPct(summary.totalSum)}.`) +
     (edited ? " An edit changed the recorded shares; both rows stay separate." : "");
 
   return (
@@ -680,7 +680,7 @@ export function Shares3D({ W }: { W: Walk }) {
       label={edited ? "Softmax by score versus edited shares (0% to 100%)" : "Attention shares (0% to 100%)"}
       from={[3.0, 3.8, edited ? 10.6 : 9.6]}
       look={[0, 0.55, 0]}
-      listHead={["Piece", edited ? "Used share · Softmax by score" : "Share (score)"]}
+      listHead={["Token", edited ? "Used share · Softmax by score" : "Share (score)"]}
       list={list}
       legend={legend}
       note={noteText}
@@ -688,7 +688,7 @@ export function Shares3D({ W }: { W: Walk }) {
         const r = rows[idx];
         if (r) W.setSel(r.i);
       }}
-      hint="Click a bar to pick a piece, or drag to turn"
+      hint="Click a bar to pick a token, or drag to turn"
     >
       <Boxes items={plates} opacity={0.45} />
       {/* Zero baseline plane (also catches clicks on exact-0 baseline ticks) */}
@@ -833,7 +833,7 @@ export function TakePicture({ W }: { W: Walk }) {
 
   const legend: LegendItem[] = [
     { color: c.spark, label: "Top weighted value (share × V)" },
-    { color: c.calm, label: "Smaller parts / other pieces" },
+    { color: c.calm, label: "Smaller parts / other tokens" },
     { color: c.ink, label: `Total mixture (‖mixed‖ = ${ins.query.mixed_norm.toFixed(2)})` },
   ];
 
@@ -850,7 +850,7 @@ export function TakePicture({ W }: { W: Walk }) {
         };
       }
       return {
-        name: `Other ${s.restCount} piece${s.restCount === 1 ? "" : "s"} (${shortPct(s.weight)})`,
+        name: `Other ${s.restCount} token${s.restCount === 1 ? "" : "s"} (${shortPct(s.weight)})`,
         value: `part ${s.exactNorm.toFixed(2)}`,
         on: selInTop < 0 && W.sel !== W.pos,
         detail: `combined share ${percent(s.weight)} (grouped)`,
@@ -868,15 +868,15 @@ export function TakePicture({ W }: { W: Walk }) {
 
   const noteText = !hasMagnitude
     ? "All weighted value parts are zero here, so the mixture vector has length 0."
-    : `Each arrow is one piece's share × value. Arrows run tip to tail to the total mixture (‖mixed‖ = ${ins.query.mixed_norm.toFixed(2)}). Only distance along the total direction is exact; sideways axes compress remaining dimensions via SVD.` +
+    : `Each arrow is one token's share × value. Arrows run tip to tail to the total mixture (‖mixed‖ = ${ins.query.mixed_norm.toFixed(2)}). Only distance along the total direction is exact; sideways axes compress remaining dimensions via SVD.` +
       (selInTop < 0 && rawSteps.some((s) => s.kind === "rest")
-        ? ` Selected piece ${placeLabel(W, W.sel)} is inside “other ${ins.query.blend.rest_n}”.`
+        ? ` Selected token ${placeLabel(W, W.sel)} is inside “other ${ins.query.blend.rest_n}”.`
         : "") +
       (!ins.checks.mix ? ` Result edit changed the head output from ${ins.query.mixed_norm.toFixed(2)} to ${ins.query.used_norm.toFixed(2)}.` : "");
 
   return (
     <Scene
-      label="Each piece's weighted value as an arrow, tip to tail to the total mixture"
+      label="Each token's weighted value as an arrow, tip to tail to the total mixture"
       from={[1.6, 3.6, 9.4]}
       look={[0, 0.35, 0]}
       listHead={["Weighted contribution", "Full part size"]}
@@ -1015,7 +1015,7 @@ export function Heads3D({
 
   const list: ListRow[] = matrix.rows.map((hr) => {
     const topName = placeLabel(W, hr.top.i);
-    const outFlag = hr.winnerOutsideRows ? " · outside displayed pieces" : "";
+    const outFlag = hr.winnerOutsideRows ? " · outside displayed tokens" : "";
     const followFlag = hr.head === followedHead ? " · following" : "";
     const missingFlag = hr.hasMissing ? " · missing cells" : "";
     const partialText =
@@ -1026,7 +1026,7 @@ export function Heads3D({
       name: `Head ${hr.head}${followFlag}`,
       value: `${topName} ${shortPct(hr.top.w)} (exact winner)`,
       on: hr.head === previewHead,
-      detail: `piece #${hr.top.i + 1}${outFlag}${partialText}${missingFlag}`,
+      detail: `token #${hr.top.i + 1}${outFlag}${partialText}${missingFlag}`,
     };
   });
 
@@ -1041,28 +1041,28 @@ export function Heads3D({
 
   const noteParts: string[] = [];
   if (matrix.quantized) {
-    noteParts.push("Bar heights show rounded share approximations; the summary above and table below keep the exact top piece and percentage.");
+    noteParts.push("Bar heights show rounded share approximations; the summary above and table below keep the exact top token and percentage.");
   }
   if (!matrix.hasDecoded) {
-    noteParts.push("Per-piece shares aren't available for this view, so bars are left blank (marked ×) rather than drawn as 0%.");
+    noteParts.push("Per-token shares aren't available for this view, so bars are left blank (marked ×) rather than drawn as 0%.");
   }
   if (matrix.isPartial) {
-    noteParts.push(`Showing ${rows.length} of ${matrix.totalCols} pieces (shares aren't rescaled to 100%).`);
+    noteParts.push(`Showing ${rows.length} of ${matrix.totalCols} tokens (shares aren't rescaled to 100%).`);
   }
   if (slice.hiddenCount > 0) {
     noteParts.push(`Showing ${visibleRows.length} of ${matrix.rows.length} heads in 3D (all heads remain in the table below).`);
   }
   if (previewRow?.winnerOutsideRows) {
-    noteParts.push(`Head ${previewRow.head}'s top piece, ${placeLabel(W, previewRow.top.i)} (${shortPct(previewRow.top.w)}), isn't among the displayed pieces.`);
+    noteParts.push(`Head ${previewRow.head}'s top token, ${placeLabel(W, previewRow.top.i)} (${shortPct(previewRow.top.w)}), isn't among the displayed tokens.`);
   }
   noteParts.push(`Scale: 0% to ${Math.round(barCap * 100)}%.`);
 
   return (
     <Scene
-      label="Attention shares by head and piece"
+      label="Attention shares by head and token"
       from={[5.4, 4.6, Math.max(8.4, headSpan + 4.8)]}
       look={[0, 0.55, 0]}
-      listHead={["Head", "Exact top piece (full row)"]}
+      listHead={["Head", "Exact top token (full row)"]}
       list={list}
       legend={legend}
       note={noteParts.join(" ")}

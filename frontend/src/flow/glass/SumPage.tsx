@@ -102,7 +102,7 @@ export function SumPage({ onOpen, weights }: AttnPageProps) {
             { t: "Its value, with every number multiplied by 0.6", ok: true, why: "Right. All the shrunken lists are then added together." },
             { t: "The first 60% of its numbers", why: "Every number is taken, but shrunk to 60% of its size." },
           ] }}
-          change={<><p>Switch this head off, or replace what it finds, and see whether the next word changes.</p><div className="fi-links"><ToolLink tab="surgery">Tinker: Surgery</ToolLink></div></>}
+          change={<><p>Switch this head off, or replace what it finds, and see whether the next token changes.</p><div className="fi-links"><ToolLink tab="surgery">Tinker: Surgery</ToolLink></div></>}
         />
       </div>
     </>

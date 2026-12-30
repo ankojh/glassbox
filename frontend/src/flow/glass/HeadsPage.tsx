@@ -122,7 +122,7 @@ export function HeadsPage({ onOpen, weights }: AttnPageProps) {
               })}
             </div>
             <Say>
-              {new Set(d.heads.map((x) => x.top.i)).size > 1 ? "Same words, but not every head lights up the same one" : "Here every head looks hardest at the same token"}; press a head to follow it. “Writes” is how much a head adds to the token’s own numbers.
+              {new Set(d.heads.map((x) => x.top.i)).size > 1 ? "Same tokens, but not every head lights up the same one" : "Here every head looks hardest at the same token"}; press a head to follow it. “Writes” is how much a head adds to the token’s own numbers.
               {parked > 0 && far.includes(0) && <> Heads that find nothing useful often rest on {quotedWord(j.flow.tokens[0].text)}, the {j.flow.tokens[0].special ? "marker" : "token"} at the very start of the text.</>}
             </Say>
           </>
@@ -137,7 +137,7 @@ export function HeadsPage({ onOpen, weights }: AttnPageProps) {
             {loud && loud.out_norm !== null && (
               <p>
                 “Writes” is the strength of the list a head adds to the token’s own numbers. Head {loud.head} writes {fmt(loud.out_norm, 1)}, the quietest one{" "}
-                {fmt(Math.min(...d.heads.map((x) => x.out_norm ?? Infinity)), 1)}. A head can look hard at a word and still write little.
+                {fmt(Math.min(...d.heads.map((x) => x.out_norm ?? Infinity)), 1)}. A head can look hard at a token and still write little.
               </p>
             )}
           </Sec>
@@ -191,7 +191,7 @@ export function HeadsPage({ onOpen, weights }: AttnPageProps) {
           partId="heads" onOpen={onOpen} weights={weights}
           mixup={<p>Nobody gave the heads their jobs. They came out of training, most have none we can name, and a name only describes what a head does on some texts.</p>}
           quiz={{ q: `Why run ${d ? numberWord(d.dims.heads).toLowerCase() : "several"} small searches instead of one big one?`, options: [
-            { t: "Each can look at something different at the same moment", ok: true, why: "Right. One head may follow the previous word while another finds the subject." },
+            { t: "Each can look at something different at the same moment", ok: true, why: "Right. One head may follow the previous token while another finds the subject." },
             { t: "To read the text several times over", why: "All heads read the same text once, at the same time. They differ in what they look for." },
           ] }}
           change={<><p>Switch single heads off in Surgery, or see every head of every layer at once in Explore.</p><div className="fi-links"><ToolLink tab="surgery">Tinker: Surgery</ToolLink><ToolLink tab="attention">Explore: Attention</ToolLink><PartLink to="map" onOpen={onOpen}>Attention map</PartLink></div></>}

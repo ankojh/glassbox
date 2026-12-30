@@ -152,8 +152,8 @@ export function Experiments() {
     <>
       <TabHead
         title="Experiments"
-        sub="Run controlled tests to compare edits, patch activations, and measure which input tokens mattered."
-        analogy="Like A/B testing inside the model’s brain — changing one piece at a time to see what actually caused the output."
+        sub="Change one thing and measure the effect: compare the model with and without your edits, copy inner numbers (activations) from one run into another (patching), or see which input tokens mattered."
+        analogy="Like a fair test in science: change one thing, keep the rest the same."
       />
       <SectionList tab="experiments" title="Experiments" />
       <Section id="attention-graph"><AttentionGraphWorkbench mode="experiments" compact height={400} /></Section>

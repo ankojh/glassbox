@@ -46,7 +46,7 @@ export const PARTS_TREE = [
   {
     id: "transformer",
     name: "Transformer",
-    line: "Everything between your words and the next one.",
+    line: "Everything between your text and the next token.",
     parent: null,
     order: 0,
     steps: [] as const,
@@ -129,7 +129,7 @@ export const PARTS_TREE = [
   {
     id: "tokenizer",
     name: "Tokenizer",
-    line: "Cuts the text into short pieces from the model’s dictionary.",
+    line: "Cuts the text into tokens, the short pieces in the model’s dictionary.",
     parent: "transformer",
     order: 2,
     steps: ["split"] as const,
@@ -147,7 +147,7 @@ export const PARTS_TREE = [
   {
     id: "ids",
     name: "Token IDs",
-    line: "Swaps each piece for its fixed dictionary number.",
+    line: "Swaps each token for its fixed dictionary number.",
     parent: "transformer",
     order: 3,
     steps: ["ids"] as const,
@@ -231,7 +231,7 @@ export const PARTS_TREE = [
   {
     id: "attention",
     name: "Attention",
-    line: "Each word looks back at itself and earlier words and takes what it needs.",
+    line: "Each token looks back at itself and earlier tokens and takes what it needs.",
     parent: "layer",
     order: 2,
     steps: [] as const,
@@ -282,7 +282,7 @@ export const PARTS_TREE = [
   {
     id: "mask",
     name: "Causal mask",
-    line: "Blocks future tokens so no word can peek ahead at the answer.",
+    line: "Blocks future tokens so no token can peek ahead at the answer.",
     parent: "attention",
     order: 4,
     steps: [] as const,
@@ -387,7 +387,7 @@ export const PARTS_TREE = [
   {
     id: "mlp",
     name: "MLP",
-    line: "Works on each word alone through a wider bank of neurons.",
+    line: "Works on each token alone through a wider bank of neurons.",
     parent: "layer",
     order: 5,
     steps: [] as const,
@@ -426,7 +426,7 @@ export const PARTS_TREE = [
   {
     id: "neurons",
     name: "Neurons",
-    line: "Shows which neurons respond strongly and what words they push towards.",
+    line: "Shows which neurons respond strongly and what tokens they push towards.",
     parent: "mlp",
     order: 3,
     steps: ["neurons"] as const,
@@ -465,7 +465,7 @@ export const PARTS_TREE = [
   {
     id: "finalnorm",
     name: "Final norm",
-    line: "One last levelling of the last token before scoring every word.",
+    line: "One last levelling of the last token before scoring every token.",
     parent: "transformer",
     order: 8,
     steps: [] as const,
@@ -496,7 +496,7 @@ export const PARTS_TREE = [
   {
     id: "probabilities",
     name: "Softmax",
-    line: "Turns the dictionary scores into next-word chances that sum to 100%.",
+    line: "Turns the dictionary scores into next-token chances that sum to 100%.",
     parent: "transformer",
     order: 10,
     steps: ["probs"] as const,
@@ -508,7 +508,7 @@ export const PARTS_TREE = [
   {
     id: "sampling",
     name: "Sampling",
-    line: "Shapes the chances with the settings, then picks one next word.",
+    line: "Shapes the chances with the settings, then picks the next token.",
     parent: "transformer",
     order: 11,
     steps: ["filter"] as const,
@@ -520,7 +520,7 @@ export const PARTS_TREE = [
   {
     id: "draw",
     name: "The draw",
-    line: "A random point on the line of chances picks the word.",
+    line: "A random point on the line of chances picks the token.",
     parent: "sampling",
     order: 1,
     steps: ["dice"] as const,
@@ -531,20 +531,20 @@ export const PARTS_TREE = [
   },
   {
     id: "next",
-    name: "Next word",
-    line: "The picked word joins the text and becomes part of what the model reads.",
+    name: "Next token",
+    line: "The picked token joins the text and becomes part of what the model reads.",
     parent: "transformer",
     order: 12,
     steps: ["append"] as const,
     moment: "answer",
     page: "group",
     explore: [{ tab: "cache", group: "Explore", label: "KV cache" }],
-    synonyms: ["autoregressive", "output token", "append", "chosen word"],
+    synonyms: ["autoregressive", "output token", "append", "next word", "chosen word"],
   },
   {
     id: "loop",
     name: "The loop",
-    line: "The whole trip is made again for every single word.",
+    line: "The whole trip is made again for every single token.",
     parent: "next",
     order: 1,
     steps: ["loop"] as const,
@@ -556,7 +556,7 @@ export const PARTS_TREE = [
   {
     id: "cache",
     name: "KV cache",
-    line: "Keeps every earlier token’s keys and values so only the new word runs.",
+    line: "Keeps every earlier token’s keys and values so only the new one runs.",
     parent: "next",
     order: 2,
     steps: ["memory"] as const,
@@ -685,7 +685,7 @@ export const TERMS = [
   {
     id: "term:autoregression",
     name: "Autoregression",
-    line: "Feeding each picked word back in as input to predict the next one, one token at a time.",
+    line: "Feeding each picked token back in as input to predict the next one, one token at a time.",
     partId: "loop",
     section: "What happens",
     aliases: ["autoregressive", "word by word"],
@@ -693,7 +693,7 @@ export const TERMS = [
   {
     id: "term:bpe",
     name: "BPE (byte-pair encoding)",
-    line: "The method that builds the tokenizer’s dictionary by repeatedly merging common pairs of pieces.",
+    line: "The method that builds the tokenizer’s dictionary by repeatedly merging common pairs of tokens.",
     partId: "tokenizer",
     section: "How a word is put together",
     aliases: ["byte-pair encoding", "byte pair encoding", "merge", "merges"],
@@ -757,7 +757,7 @@ export const TERMS = [
   {
     id: "term:eos",
     name: "End marker (EOS)",
-    line: "A special token the model can pick as its next word to signal that its reply is finished.",
+    line: "A special token the model can pick as its next token to signal that its reply is finished.",
     partId: "stopping",
     section: "What happens",
     aliases: ["end of text", "end of turn", "eos", "im_end", "endoftext"],
@@ -790,7 +790,7 @@ export const TERMS = [
   {
     id: "term:greedy",
     name: "Greedy mode",
-    line: "Skips the random draw and always picks the single word with the highest score.",
+    line: "Skips the random draw and always picks the single token with the highest score.",
     partId: "draw",
     section: "What happens",
     aliases: ["greedy", "argmax", "temperature 0", "deterministic"],
@@ -815,7 +815,7 @@ export const TERMS = [
   {
     id: "term:induction-heads",
     name: "Induction heads",
-    line: "Attention heads that spot a repeated word and copy whatever came right after it earlier.",
+    line: "Attention heads that spot a repeated token and copy whatever came right after it earlier.",
     partId: "heads",
     section: "Heads that spot a repeat",
     aliases: ["induction head", "repeat", "copy head"],
@@ -849,7 +849,7 @@ export const TERMS = [
   {
     id: "term:logit-bias",
     name: "Logit bias",
-    line: "A manual boost or ban added to specific words’ scores before sampling.",
+    line: "A manual boost or ban added to specific tokens’ scores before sampling.",
     partId: "sampling",
     section: "Step by step",
     aliases: ["bans and boosts", "ban a word", "boost a word"],
@@ -873,7 +873,7 @@ export const TERMS = [
   {
     id: "term:merge",
     name: "Merge (BPE)",
-    line: "A learned rule in a BPE tokenizer that joins two adjacent pieces into one longer token.",
+    line: "A learned rule in a BPE tokenizer that joins two adjacent tokens into one longer token.",
     partId: "tokenizer",
     section: "How a word is put together",
     aliases: ["bpe merge", "merges", "merge rank"],
@@ -881,7 +881,7 @@ export const TERMS = [
   {
     id: "term:min-p",
     name: "Min-p",
-    line: "Drops any word whose chance is below a chosen fraction of the favourite word’s chance.",
+    line: "Drops any token whose chance is below a chosen fraction of the favourite’s chance.",
     partId: "sampling",
     section: "Step by step",
     aliases: ["min p", "min_p"],
@@ -922,7 +922,7 @@ export const TERMS = [
   {
     id: "term:output-table",
     name: "Output table (LM head)",
-    line: "A separate table of learned word vectors used only at unembedding when embeddings are not tied.",
+    line: "A separate table of learned token vectors used only at unembedding when embeddings are not tied.",
     partId: "unembedding",
     section: "A table of its own",
     aliases: ["lm_head", "lm head", "untied head"],
@@ -955,7 +955,7 @@ export const TERMS = [
   {
     id: "term:probabilities",
     name: "Probabilities",
-    line: "Next-word chances between 0% and 100% that add up to 100%, produced by softmax from the logits.",
+    line: "Next-token chances between 0% and 100% that add up to 100%, produced by softmax from the logits.",
     partId: "probabilities",
     section: "What happens",
     aliases: ["chances", "distribution", "odds"],
@@ -1081,7 +1081,7 @@ export const TERMS = [
   {
     id: "term:temperature",
     name: "Temperature",
-    line: "Divides every score before softmax: below 1 sharpens the lead, above 1 gives lower words more chance.",
+    line: "Divides every score before softmax: below 1 sharpens the lead, above 1 gives lower-scoring tokens more chance.",
     partId: "sampling",
     section: "Step by step",
     aliases: ["temp"],
@@ -1097,7 +1097,7 @@ export const TERMS = [
   {
     id: "term:top-k",
     name: "Top-k",
-    line: "Keeps only the k highest-scoring words and drops every other word before the draw.",
+    line: "Keeps only the k highest-scoring tokens and drops every other token before the draw.",
     partId: "sampling",
     section: "Step by step",
     aliases: ["top k", "top_k"],
@@ -1105,7 +1105,7 @@ export const TERMS = [
   {
     id: "term:top-p",
     name: "Top-p (nucleus sampling)",
-    line: "Keeps the smallest set of top words whose chances add up to p and drops the long tail.",
+    line: "Keeps the smallest set of top tokens whose chances add up to p and drops the long tail.",
     partId: "sampling",
     section: "Step by step",
     aliases: ["top p", "top_p", "nucleus", "nucleus sampling"],

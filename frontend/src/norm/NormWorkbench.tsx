@@ -417,7 +417,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
         if (body.workspace) setWorkspace(body.workspace);
         setLastResult(body);
         setNotice(
-          `${op} committed to v1 branch · workspace rev ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · session rev ${body.session_revision ?? "?"}`,
+          `${op} applied to your live session · workspace revision ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · session rev ${body.session_revision ?? "?"}`,
         );
         if (op === "edit") setPreview(null);
       } else {
@@ -517,7 +517,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
             ? `session rev ${bind.session_revision ?? "?"} · compute rev ${bind.compute_revision ?? "?"} · workspace rev ${workspaceRev}${mode === "control" ? " · isolated" : ""}`
             : mode === "control"
               ? "control-bound"
-              : "v1 branch live"
+              : "your live session"
         }
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -1213,7 +1213,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
             hint={
               mode === "control"
                 ? "isolated virtual workspace · parent control/session/model untouched"
-                : "v1 branch workspace · reversible live edits with undo/reset"
+                : "your live session · you can undo or reset every edit"
             }
             actions={
               <span className="row" style={{ gap: 6 }}>
@@ -1400,7 +1400,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
                 disabled={busy || recordedMode || (mode === "control" && !controlPausedReady)}
                 onClick={() => void applyEdit()}
               >
-                {busy ? "Applying…" : mode === "control" ? "Apply to isolated workspace" : "Apply to v1 branch"}
+                {busy ? "Applying…" : mode === "control" ? "Apply to isolated workspace" : "Apply to my session"}
               </button>
               {preview && (
                 <span className="faint small">
@@ -1537,7 +1537,7 @@ export function NormWorkbench({ mode, compact = false }: { mode: Mode; compact?:
               <span className="faint">
                 {mode === "control"
                   ? "isolated virtual candidate overrides (control, session, model and interventions stay untouched)"
-                  : "v1 branch: live reversible weight/knob/branch edits"}
+                  : "your live session: edits to weights, settings and branches, all of which can be undone"}
               </span>
               {entries.length === 0 && !virtualGains && <div className="faint">No edits applied yet.</div>}
               {entries.length > 0 && (

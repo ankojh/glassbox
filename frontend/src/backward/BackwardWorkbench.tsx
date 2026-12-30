@@ -459,7 +459,7 @@ export function BackwardWorkbench() {
           <div className="pill warn" data-testid="backward-unsupported">
             {env?.available === false
               ? `Backward trace unavailable: ${env?.reason || env?.error?.message || "load a model and batch plan"}`
-              : `Bounded backward boundaries are available for the dense decoder glassbox Model only${env?.supported_reason ? ` (${env.supported_reason})` : ""}. Existing Training loss workbench and v1 behavior are unchanged.`}
+              : `Bounded backward boundaries are available for the dense decoder glassbox Model only${env?.supported_reason ? ` (${env.supported_reason})` : ""}.`}
           </div>
         )}
 

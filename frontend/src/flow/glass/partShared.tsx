@@ -176,7 +176,7 @@ export function shapesForPart(
           { label: "In", shape: `${T.toLocaleString()} token pieces` },
           { label: "Out", shape: `${T.toLocaleString()} integer IDs`, note: `each between 0 and ${(vocab - 1).toLocaleString()}` },
         ],
-        learned: "None: each piece is looked up in a fixed list.",
+        learned: "None: each token is looked up in a fixed list.",
       };
     case "embedding":
       return {
@@ -381,7 +381,7 @@ export function shapesForPart(
         rows: [
           { label: "In", shape: `${dModel.toLocaleString()}`, note: "numbers in the last token’s list" },
           { label: "Table", shape: `${vocab.toLocaleString()} × ${dModel.toLocaleString()}` },
-          { label: "Out", shape: `${vocab.toLocaleString()} scores`, note: "one for every word, also called logits" },
+          { label: "Out", shape: `${vocab.toLocaleString()} scores`, note: "one for every token, also called logits" },
         ],
         learned: weights
           ? tied
@@ -400,7 +400,7 @@ export function shapesForPart(
     case "sampling":
       return {
         rows: [
-          { label: "In", shape: `${vocab.toLocaleString()} scores`, note: "one for every word in the dictionary" },
+          { label: "In", shape: `${vocab.toLocaleString()} scores`, note: "one for every token in the dictionary" },
           { label: "Out", shape: `${vocab.toLocaleString()} chances`, note: `${j.preview.alive.toLocaleString()} of them above zero` },
         ],
         learned: "None: every setting is a fixed rule that you choose.",

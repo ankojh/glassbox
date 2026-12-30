@@ -396,13 +396,12 @@ export function Sampling() {
         <TabHead
           title="Sampling"
           info="sample_mode"
-          sub="Legacy causal sampling is disabled for state-space / hybrid models; use the recurrent-memory workbench for inspect, replay, gradients and manual operation stepping."
-          analogy="A selective state-space block carries a fixed-size recurrent state instead of a growing attention KV cache."
+          sub="The sampling controls here are made for ordinary text models, so they are off for the loaded state-space model (SSM). Use the state-space workbench in Overview."
         />
-        <Card title="Legacy causal sampling unavailable">
+        <Card title="Sampling can’t use this model">
           <div data-testid="sampling-state-disabled" className="empty">
             <Empty data-testid="sampling-state-disabled-note">
-              This {info.arch.state.arch_mode === "hybrid" ? "hybrid attention + state-space" : "pure selective state-space"} model routes stepping, gradients, checkpoint and replay through explicit recurrent memory capabilities (/api/state/*). Legacy sampling filters, Step/Generate and KV-based scoring are disabled; attention tools unavailable: {JSON.stringify(info.arch.state.unavailable_attention_tools)}.
+              This {info.arch.state.arch_mode === "hybrid" ? "hybrid attention + state-space" : "pure selective state-space"} model is stepped, trained and replayed in its own workbench. The filters on this page, Step and Generate are off. Attention tools it does not have: {JSON.stringify(info.arch.state.unavailable_attention_tools)}.
             </Empty>
           </div>
         </Card>
@@ -417,16 +416,15 @@ export function Sampling() {
           title="Sampling"
           info="sample_mode"
           sub={mode === "encoder"
-            ? "Encoder-only models are bidirectional and have no causal next-token distribution; sampling and generation are disabled."
-            : "Encoder-decoder sampling needs source memory; use the manual greedy generation in the cross-attention workbench."}
-          analogy="A bidirectional encoder reads the whole source at once; it does not roll causal next-token dice."
+            ? "An encoder reads the whole text at once and fills in hidden tokens. It does not pick a next token, so there is nothing to sample here."
+            : "An encoder and decoder pair needs a source text before it can write. Generate its tokens in the cross-attention workbench in Overview."}
         />
-        <Card title="Causal sampling unavailable">
+        <Card title="Sampling can’t use this model">
           <div data-testid="sampling-cross-disabled" className="empty">
             <Empty data-testid="sampling-cross-disabled-note">
             {mode === "encoder"
-              ? "This encoder-only model produces masked-token predictions over the source token space. Causal generation, sampling filters, Step/Generate and target scoring are disabled."
-              : "This encoder-decoder generates target tokens conditioned on source memory. Use the Encoders, decoders & cross-attention workbench to inspect and manually generate one greedy token at a time."}
+              ? "This model guesses hidden (masked) tokens inside a text. The filters on this page, Step and Generate are off."
+              : "This model writes a target text based on a source text. The workbench generates it one token at a time, always taking the likeliest (greedy)."}
             </Empty>
           </div>
         </Card>
@@ -438,8 +436,8 @@ export function Sampling() {
       <TabHead
         title="Sampling"
         info="sample_mode"
-        sub="Decide which token is actually written from the model's probabilities using temperature, filters, and penalties."
-        analogy="Like rolling a weighted dice whose faces you can reshape to make the model safer or more surprising."
+        sub="The model gives every token a chance of coming next. The settings here decide which one is written: temperature reshapes the chances, filters drop unlikely tokens, and penalties hold back repeats."
+        analogy="Like rolling a loaded die whose weights you can change. Lower randomness makes the text more predictable. It does not make it true or safe."
       />
       <NextToken />
       <Section id="sampler"><Controls /></Section>

@@ -867,7 +867,7 @@ export function RetrievalWorkbench() {
                   <div className="small faint">stop {generation.without_context?.stop_reason} · generated tokens {generation.without_context?.generated_token_count}</div>
                 </div>
               </div>
-              <div className="small faint">Both sides ran isolated forwards with identical question, mode, seed and effective max new tokens; the live v1 session/cache/RNG were untouched. Prompt token difference: {generation.paired?.context_tokens_difference}.</div>
+              <div className="small faint">Both sides ran isolated forwards with identical question, mode, seed and effective max new tokens; your live session, its cache and its random numbers were not touched. Prompt token difference: {generation.paired?.context_tokens_difference}.</div>
             </div>
           )}
 

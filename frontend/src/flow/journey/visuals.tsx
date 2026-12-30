@@ -108,8 +108,8 @@ export function SplitVisual() {
         ))}
       </div>
       {tok && <Note>
-        The piece at place {tok.i} is {quote(tok.text)}: {tok.bytes.length} {tok.bytes.length === 1 ? "byte" : "bytes"} of text
-        ({tok.bytes.slice(0, 12).join(" ")}{tok.bytes.length > 12 ? " …" : ""}) glued into one token. Click another piece to compare.
+        The token at place {tok.i} is {quote(tok.text)}: {tok.bytes.length} {tok.bytes.length === 1 ? "byte" : "bytes"} of text
+        ({tok.bytes.slice(0, 12).join(" ")}{tok.bytes.length > 12 ? " …" : ""}) glued into one token. Click another token to compare.
       </Note>}
     </div>
   );
@@ -177,7 +177,7 @@ export function StreamVisual() {
             </div>
           ))}
         </div>
-        <Note>Each token keeps its own column of {d.dims.d_model} numbers all the way down through {j.nLayers} layers. Only the last column, {quote(j.last.text)}, is used to pick the next word.</Note>
+        <Note>Each token keeps its own column of {d.dims.d_model} numbers all the way down through {j.nLayers} layers. Only the last column, {quote(j.last.text)}, is used to pick the next token.</Note>
       </div>
     )}</Inside>
   );
@@ -446,7 +446,7 @@ export function NeuronsVisual() {
               </tr>
             ))}</tbody>
           </table></div>
-          <Note>“Nudges toward” is what this neuron would push for if it alone fed the final vote. Most neurons don’t stand for anything we could name, so expect odd words.</Note>
+          <Note>“Nudges toward” is what this neuron would push for if it alone fed the final vote. Most neurons don’t stand for anything we could name, so expect odd tokens.</Note>
           <EditedMlp d={d} />
         </div>
       );
@@ -516,7 +516,7 @@ export function FilterVisual() {
   const stages = visibleSamplerStages(p);
   const [pick, setPick] = useState(0);
   const at = Math.min(pick, stages.length - 1);
-  if (p.greedy) return <Note>Greedy mode is on: nothing is reshaped, the top word always wins.</Note>;
+  if (p.greedy) return <Note>Greedy mode is on: nothing is reshaped, the top token always wins.</Note>;
   const now = stages[at], prev = stages[Math.max(0, at - 1)];
   const ids = Array.from(new Set([...(prev?.top ?? []), ...(now?.top ?? [])].map((r) => r.id))).slice(0, 8);
   return (

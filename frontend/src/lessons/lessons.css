@@ -210,3 +210,5 @@
 @media (prefers-reduced-motion: reduce) {
   .app * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+.learn-starts a.btn { text-decoration: none; }
+.learn-starts a.btn:not(.primary) { color: inherit; }

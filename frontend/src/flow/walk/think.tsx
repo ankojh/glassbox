@@ -46,13 +46,13 @@ function NoMlpNotice({ W }: Props) {
         {experts ? (
           <p>
             Layer {W.layer} is a <b>mixture of experts</b>: {count(experts)} smaller MLPs side by side, and a router picks{" "}
-            {top_k === 1 ? "one of them" : `${top_k} of them`} for each piece. Each piece still works on its own notes,
+            {top_k === 1 ? "one of them" : `${top_k} of them`} for each token. Each token still works on its own notes,
             but there is no single neuron grid to open here.
           </p>
         ) : (
           <p>
             The MLP in layer {W.layer} uses a layout this walkthrough cannot open neuron by neuron. It still works on
-            each piece alone and adds its update to the notes.
+            each token alone and adds its update to the notes.
           </p>
         )}
       </div>
@@ -173,7 +173,7 @@ function Think({ W }: Props) {
   const { ins, best, pos } = W;
   if (!ins) return <Waiting forWhat="the layer’s numbers" />;
   const selfKey = ins.query.keys.find((k) => k.i === pos);
-  if (!selfKey) return <p className="w-note" role="status">Attention paths are unavailable for this piece.</p>;
+  if (!selfKey) return <p className="w-note" role="status">Attention paths are unavailable for this token.</p>;
   // Show a few paths into the same piece, including the strongest in this head.
   const keys = ins.query.keys
     .filter((k) => k.i !== pos && k.w > 0)
@@ -449,7 +449,7 @@ function Bend({ W }: Props) {
           {active.productOk === false &&
             `This run edited the responses: the curve math gives ${short(active.computed ?? 0)}, but the model used ${short(active.act ?? 0)}. `}
           {clippedToZero && "Because the first sum is negative, ReLU clips it to 0."}
-          {!clippedToZero && active.isZeroAct && "This neuron outputs exactly 0 for this piece."}
+          {!clippedToZero && active.isZeroAct && "This neuron outputs exactly 0 for this token."}
         </p>
       )}
       <BeforeAfterField3D
@@ -738,7 +738,7 @@ function FoldExact({ W }: Props) {
 export const views: Views = {
   think: {
     term: () => "MLP",
-    head: () => ["After looking back,", "each piece thinks on its own."],
+    head: () => ["After looking back,", "each token thinks on its own."],
     why: (W) =>
       W.best && W.best.i !== W.pos ? (
         <>
@@ -749,10 +749,10 @@ export const views: Views = {
       ),
     what: (W) => (
       <>
-        The layer {W.ins?.mlp.norm.enabled && "levels each list again and "}checks each piece’s own notes for patterns.
+        The layer {W.ins?.mlp.norm.enabled && "levels each list again and "}checks each token’s own notes for patterns.
         This part is called the <b>MLP</b>.{" "}
         {W.has.neurons
-          ? "It runs the same set of detectors on each piece."
+          ? "It runs the same set of detectors on each token."
           : W.ins?.mlp.kind === "other"
             ? "Here it uses a specialized layout instead of one flat grid of neurons."
             : "Per-neuron details are unavailable for this layer, though its update is still added to the notes."}
@@ -765,7 +765,7 @@ export const views: Views = {
       ins && (
         <>
           <p>
-            One list per piece. Here the MLP works on {count(T)} {T === 1 ? "list" : "lists"} of{" "}
+            One list per token. Here the MLP works on {count(T)} {T === 1 ? "list" : "lists"} of{" "}
             {count(ins.dims.d_model)} numbers each.
           </p>
           <p>
@@ -859,7 +859,7 @@ export const views: Views = {
           Neuron <b>{top0.n}</b> responds most strongly ({short(top0.act)}).{" "}
           {top0.words.length ? `Its update alone would favour ${quotedWord(top0.words[0])}. ` : ""}
           {active.n !== top0.n && <>You’re currently highlighting neuron <b>{active.n}</b>. </>}
-          Many neurons push together, so one alone can’t tell us the next word.
+          Many neurons push together, so one alone can’t tell us the next token.
         </>
       );
     },
@@ -883,7 +883,7 @@ export const views: Views = {
             )}
           </p>
           <p>
-            To see which words a neuron favours, compare its signed direction in the notes with the dictionary’s output
+            To see which tokens a neuron favours, compare its signed direction in the notes with the dictionary’s output
             rows.
           </p>
         </>
@@ -899,7 +899,7 @@ export const views: Views = {
           update per place.
         </>
       ) : (
-        "The piece needs to keep its old notes alongside what it just worked out."
+        "The token needs to keep its old notes alongside what it just worked out."
       ),
     what: (W) => (
       <>
@@ -939,7 +939,7 @@ export const views: Views = {
     term: (W) => W.opened.slot === W.layers - 2 ? `Layer ${W.lastLayer}` : `Layers ${layer(W, W.opened.slot + 1)} to ${W.lastLayer}`,
     head: (W) => [W.opened.slot === W.layers - 2 ? "One layer left." : "Up through the rest.", `Pick up after layer ${W.layer}.`],
     why: (W) => <>Layer {W.layer} left new clues in the notes of {W.me}. The next layer can use them right away.</>,
-    what: (W) => <>Follow {W.me} {W.opened.slot === W.layers - 2 ? "through the last layer" : `from layer ${layer(W, W.opened.slot + 1)} to layer ${W.lastLayer}`}. {W.has.several ? "Watch where it looks and what it would guess next." : "With just one piece it can only look at itself, but its notes can still change."}</>,
+    what: (W) => <>Follow {W.me} {W.opened.slot === W.layers - 2 ? "through the last layer" : `from layer ${layer(W, W.opened.slot + 1)} to layer ${W.lastLayer}`}. {W.has.several ? "Watch where it looks and what it would guess next." : "With just one token it can only look at itself, but its notes can still change."}</>,
     next: () => "What did it collect in all?",
     value: (W) => `${W.layers - W.opened.slot - 1} above`,
     picture: Rest,
@@ -947,15 +947,15 @@ export const views: Views = {
   "whole-way": {
     term: () => "The whole way",
     head: (W) => ["The whole way up.", `What ${W.me} collected.`],
-    why: (W) => W.has.several ? "A single search only shows one part of the story. The notes carry updates from every search and every MLP." : "With one piece there is nowhere else to look. Each layer can still build on the notes it gets.",
+    why: (W) => W.has.several ? "A single search only shows one part of the story. The notes carry updates from every search and every MLP." : "With one token there is nowhere else to look. Each layer can still build on the notes it gets.",
     what: (W) => {
       const hits = marks(W);
-      if (!hits.length) return <>After {W.layers === 1 ? "one layer" : `all ${W.layers} layers`}, {W.me} carries {count(W.dim)} numbers. Now those notes have to give us a word.</>;
+      if (!hits.length) return <>After {W.layers === 1 ? "one layer" : `all ${W.layers} layers`}, {W.me} carries {count(W.dim)} numbers. Now those notes have to give us a token.</>;
       const parts = hits.map((h) => `${W.name(h.i)} in layer ${layer(W, h.slot)}`);
       const list = parts.length < 2 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
       return <>{W.me} found {list}. The clues now travel together in {count(W.dim)} numbers.</>;
     },
-    next: () => "How does a list become a word?",
+    next: () => "How does a list become a token?",
     value: (W) => count(W.dim) + " numbers",
     picture: WholeWay,
     exact: (W) => {
@@ -964,9 +964,9 @@ export const views: Views = {
       return <>
         <p>After Embedding, the notes pass through {W.layers} {W.layers === 1 ? "layer" : "layers"} ({2 * W.layers} residual additions: attention + MLP per layer). Final stop: <b>{stopLabel(W.j.flow.layers, W.layers)}</b>, {winner(W)} = {num(100 * endRow.final_p)}%.</p>
         {hits.length ? <>
-          <p>The highlights pick out words from your text that got at least 35% of one head’s attention.</p>
+          <p>The highlights pick out tokens from your text that got at least 35% of one head’s attention.</p>
           {hits.map((h) => <p key={h.slot}>{stopLabel(W.j.flow.layers, h.slot + 1)}, head {h.head} gave <b>{num(h.w * 100)}%</b> to {W.name(h.i)}.</p>)}
-        </> : <p>No earlier word received at least 35% of a single head’s attention across the stack.</p>}
+        </> : <p>No earlier token received at least 35% of a single head’s attention across the stack.</p>}
       </>;
     },
   },

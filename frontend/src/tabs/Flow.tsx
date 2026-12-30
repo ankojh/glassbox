@@ -4,7 +4,7 @@ import { generate } from "../gen";
 import { FlowChange, useLab } from "../store";
 import { Info } from "../components/Info";
 import { Narrator } from "../components/Narrator";
-import { Check, Empty, ErrorBox, Loading, Skeleton, Slider } from "../components/ui";
+import { Check, NoPrompt, ErrorBox, Loading, Skeleton, Slider } from "../components/ui";
 import { css, fmt, pct, vis as visRaw } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
 import { TokenPicker } from "../panels/ContextPanel";
@@ -1317,7 +1317,7 @@ export function Flow() {
         <div className="flow-head">
           <h1>Recurrent state-space model</h1>
           <p className="flow-lede">
-            The legacy token-flow walkthrough is unavailable for selective state-space / hybrid models. Use the recurrent state-space workbench below for recurrence, state edits, stepping, gradients and replay.
+            The step-by-step guide follows an ordinary text model. This one carries a memory of fixed size from token to token instead. Use the workbench below to watch that memory, change it and step through it.
           </p>
         </div>
         <StateWorkbench />
@@ -1374,9 +1374,7 @@ export function Flow() {
       {!state && <Loading on kind="bars" rows={4} label="connecting to the backend…" />}
 
       {state && flow?.empty && (
-        <Empty>
-          Your context is empty. Open the context panel on the left to enter a prompt and start the flow.
-        </Empty>
+        <NoPrompt />
       )}
 
       {state && journey && tutorial.open && (
@@ -1389,7 +1387,7 @@ export function Flow() {
             actions={(step) => (step.id === "append" || step.id === "loop") && (
               <>
                 <button type="button" className="btn primary" disabled={!flowActs.canAdd} onClick={handleNextToken}>
-                  Add the word
+                  Add the token
                 </button>
                 {step.id === "loop" && (playing
                   ? <button type="button" className="btn" onClick={handleStop}>Stop</button>

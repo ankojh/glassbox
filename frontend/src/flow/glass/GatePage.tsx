@@ -138,7 +138,7 @@ export function GatePage({ onOpen, weights }: AttnPageProps) {
           partId="gate" onOpen={onOpen} weights={weights}
           mixup={gated
             ? <p>“Opened” is not a percentage. It can be far above 1, and then the content is made stronger.{silu && " Nor is a shut gate exactly 0: this curve dips to −0.28 before it settles near zero, so a little always leaks through."}</p>
-            : <p>The curve does not choose which words matter. It acts on each number by itself.</p>}
+            : <p>The curve does not choose which tokens matter. It acts on each number by itself.</p>}
           quiz={gated ? { q: "A neuron has a huge content, but its gate is far below zero. What comes out?", options: [
             { t: "Almost nothing", ok: true, why: "Right. A shut gate multiplies the content by nearly zero." },
             { t: "Something huge", why: "The two are multiplied, and a number far below zero opens the gate to almost 0." },

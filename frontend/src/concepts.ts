@@ -14,7 +14,7 @@ export const CONCEPTS: Concept[] = [
   // --- the big picture
   { id: "llm", group: "Big picture", tab: "overview", title: "What a language model does",
     body: "A language model reads a sequence of tokens and outputs, for every position, a probability for each token in its vocabulary coming next. Generation is just: run the model, pick one token from that distribution, append it, repeat.",
-    try: "Press Step in the left panel and watch one token get chosen." },
+    try: "Press Step in the Context panel and watch one token get chosen." },
   { id: "autoregressive", group: "Big picture", tab: "sampling", title: "Autoregressive generation",
     body: "The model only ever predicts one token at a time. Every new token is appended to the context and fed back in, so early choices shape everything after them. That's why a single different token can send a story somewhere completely different.",
     try: "Fork the context at a token, pick a different next token, and compare branches." },
@@ -26,7 +26,7 @@ export const CONCEPTS: Concept[] = [
 
   // --- input
   { id: "token", group: "Input", tab: "tokens", aliases: ["tokenizer", "tokenization"], title: "Tokens and tokenization",
-    body: "Text is split into tokens: common words are one token, rare words are several pieces. The model never sees letters, only token ids. That's why models are bad at counting letters or reversing words: they don't see them.",
+    body: "The model receives a list of token IDs, not the text itself. A token can be a whole word, part of a word, punctuation or a single character. The tokenizer decides how text is split: a common word may be one token or several, and a space in front can change the split. Letters inside a longer token are not given one by one, which makes counting letters or reversing words harder.",
     try: "Type a long or made-up word in the tokenizer and see how it splits." },
   { id: "bpe", group: "Input", tab: "tokens", title: "Byte-pair encoding (BPE)",
     body: "The tokenizer starts from raw bytes and repeatedly merges the most frequent adjacent pair it learned during tokenizer training (48,900 merge rules in SmolLM2-135M). The order of the rules decides how any text gets split." },
@@ -92,7 +92,7 @@ export const CONCEPTS: Concept[] = [
   { id: "logitbias", group: "Output", tab: "sampling", title: "Logit bias",
     body: "Add a fixed amount to a token's logit, or ban it entirely (−∞). This is the bluntest control, used by APIs to forbid words or force formats." },
   { id: "entropy", group: "Output", tab: "residual", title: "Entropy and surprisal",
-    body: "Surprisal is −log₂ p of the token that actually came: how surprised the model was, in bits. Entropy is the expected surprisal: how unsure the model is before seeing the token. Colour the context by either in the left panel." },
+    body: "Surprisal is −log₂ p of the token that actually came: how surprised the model was, in bits. Entropy is the expected surprisal: how unsure the model is before seeing the token. Colour the context by either in the Context panel." },
 
   // --- interpretability
   { id: "lens", group: "Looking inside", tab: "residual", title: "Logit lens",
@@ -125,9 +125,9 @@ export const CONCEPTS: Concept[] = [
     body: "Backpropagation computes how each weight should move to lower the loss. The optimizer (Adam) takes a small step in that direction. Repeating this on one sentence teaches it to the model, and often damages other knowledge (catastrophic forgetting)." },
 
   // --- finding your way
-  { id: "flow", group: "Finding your way", tab: "flow", title: "Flow: follow one word",
-    body: "Flow follows your text through the model one step at a time, up to the choice of the next word. Every part has its own page with a picture and the real numbers. It is the place to start if the other pages use words you don't know yet.",
-    try: "Open Flow and follow the steps from your text to the next word." },
+  { id: "flow", group: "Finding your way", tab: "flow", title: "Flow: follow one prediction",
+    body: "Flow follows your text through the model one step at a time, up to the choice of the next token. Every part has its own page with a picture and the real numbers. It is the place to start if the other pages use words you don't know yet.",
+    try: "Open Flow and follow the steps from your text to the next token." },
   { id: "debug", group: "Finding your way", tab: "debug", title: "Debug: stop inside the model", aliases: ["debugger", "step operation", "breakpoint"],
     body: "Debug runs the model one real operation at a time and waits after each one. You can read the numbers in between, change some of them, and see what follows. Several 3D views and experiments need a paused Debug run to read from.",
     try: "Press Start control, then Step operation, and read what changed.",

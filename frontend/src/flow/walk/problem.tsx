@@ -30,7 +30,7 @@ function Climb({ W }: { W: Walk }) {
   const whyPicked = W.custom
     ? "Chosen by you"
     : !W.has.several
-      ? "Single piece (middle slot)"
+      ? "Single token (middle slot)"
       : telling
         ? `Clearest look at ${W.name(i)} (${share(w)})`
         : i === W.pos
@@ -46,7 +46,7 @@ function Climb({ W }: { W: Walk }) {
     <div className="wp-climb-wrap">
       <div className="wp-target-bar" aria-live="polite">
         <div className="wp-target-chip">
-          <small>Asking piece</small>
+          <small>Asking token</small>
           <b>#{W.pos + 1} {W.me}</b>
         </div>
         <div className="wp-target-chip accent">
@@ -146,7 +146,7 @@ function Needed({ W }: { W: Walk }) {
     <div className="wp-needed">
       <NeededPicture3D W={W} />
       <div className="wp-needed-picker">
-        <p className="w-note">Which pieces would help {W.me}? (Your picks — not measured attention)</p>
+        <p className="w-note">Which tokens would help {W.me}? (Your picks — not measured attention)</p>
         <div className="wp-words" role="group" aria-label="Choose clues">
           {(more ? words : words.slice(-24)).map(({ i, label }) => (
             <button
@@ -181,7 +181,7 @@ function Needed({ W }: { W: Walk }) {
                 ))}
             </>
           ) : (
-            "Tap a piece above or in the 3D scene to pick it."
+            "Tap a token above or in the 3D scene to pick it."
           )}
         </p>
       </div>
@@ -198,7 +198,7 @@ function planHalves(W: Walk): LayerOp[][] {
           name: "Level 1",
           term: "First norm",
           kind: "norm1" as const,
-          why: "A few very large numbers could drown out the rest when pieces look for a match. Works on this piece’s notes only.",
+          why: "A few very large numbers could drown out the rest when tokens look for a match. Works on this token’s notes only.",
         }]
       : []),
     {
@@ -207,14 +207,14 @@ function planHalves(W: Walk): LayerOp[][] {
       kind: "attn",
       crosses: W.has.several,
       why: W.has.several
-        ? "Without attention each piece would still be on its own. This is the only step inside a layer that reads other pieces’ notes."
-        : "Attention reads notes. With only one piece it can only read its own — no other pieces exist to connect to.",
+        ? "Without attention each token would still be on its own. This is the only step inside a layer that reads other tokens’ notes."
+        : "Attention reads notes. With only one token it can only read its own — no other tokens exist to connect to.",
     },
     {
       name: "Add 1",
       term: "First addition",
       kind: "add1",
-      why: "Attention’s update is added number by number onto the kept notes, so the piece doesn’t lose what it started with.",
+      why: "Attention’s update is added number by number onto the kept notes, so the token doesn’t lose what it started with.",
     },
   ];
   const second: LayerOp[] = [
@@ -230,13 +230,13 @@ function planHalves(W: Walk): LayerOp[][] {
       name: "Think",
       term: "MLP",
       kind: "mlp",
-      why: "Gathering brings the clues together. The MLP spots patterns inside that single piece’s notes — it never reads other pieces.",
+      why: "Gathering brings the clues together. The MLP spots patterns inside that single token’s notes — it never reads other tokens.",
     },
     {
       name: "Add 2",
       term: "Second addition",
       kind: "add2",
-      why: "The next layer needs both the clues and what this piece made of them. Adding number by number onto the same line keeps both.",
+      why: "The next layer needs both the clues and what this token made of them. Adding number by number onto the same line keeps both.",
     },
   ];
   return [first, second];
@@ -348,14 +348,14 @@ function Plan({ W }: { W: Walk }) {
       <div className="wp-ops" role="group" aria-label="Choose a step to see why it matters">
         {halves.map((half, k) => (
           <div className="wp-ops-half" key={k}>
-            <span className="wp-ops-head">{k === 0 ? "1 · Cross-piece half" : "2 · Local-only half"}</span>
+            <span className="wp-ops-head">{k === 0 ? "1 · Cross-token half" : "2 · Local-only half"}</span>
             <div className="wp-ops-row">
               {half.map((s) => (
                 <button
                   key={s.term}
                   type="button"
                   aria-pressed={current === s}
-                  aria-label={`${s.name}, ${s.term}${s.crosses ? " (reads other pieces)" : ""}`}
+                  aria-label={`${s.name}, ${s.term}${s.crosses ? " (reads other tokens)" : ""}`}
                   onClick={() => choose(s.term)}
                 >
                   {s.kind === "add1" || s.kind === "add2" ? (
@@ -477,7 +477,7 @@ function stop(W: Walk) {
           ? "We’ll open it to see how a search works."
           : telling
             ? "That’s the strongest look at one of your key words. That’s why we stop here."
-            : "We’ll open it to see how it found that piece."}
+            : "We’ll open it to see how it found that token."}
     </>
   );
 }
@@ -488,13 +488,13 @@ export const views: Views = {
     head: (W) =>
       W.has.several
         ? ["Alone,", "it knows almost nothing."]
-        : ["One piece.", "What can it tell us?"],
+        : ["One token.", "What can it tell us?"],
     why: (W) => (
       <>
         The notes for <b>{namedWord(W.j.flow.tokens[W.pos].text)}</b> come from the dictionary
         {W.has.learnedPlaces && " and its place in the text"}.
         {!W.has.several
-          ? " There are no earlier words to help it guess."
+          ? " There are no earlier tokens to help it guess."
           : W.has.learnedPlaces
             ? " At the same place, it gets the same notes whatever comes before it."
             : " It gets the same notes in every text. Nothing in them says what came before."}
@@ -531,16 +531,16 @@ export const views: Views = {
   },
   needed: {
     term: () => "What is needed",
-    head: () => ["The clues are in the other words.", "Which would you look at?"],
+    head: () => ["The clues are in the other tokens.", "Which would you look at?"],
     why: (W) => (
       <>
-        {W.me} has to help guess what comes next. But each earlier piece still has its own notes,
+        {W.me} has to help guess what comes next. But each earlier token still has its own notes,
         and {W.me} can’t read them yet.
       </>
     ),
     what: () =>
-      "Pick the pieces you’d want to read first. Your picks appear as dashed blue guesses — later you can compare them with the model’s measured orange attention.",
-    next: () => "How can one piece read another’s notes?",
+      "Pick the tokens you’d want to read first. Your picks appear as dashed blue guesses — later you can compare them with the model’s measured orange attention.",
+    next: () => "How can one token read another’s notes?",
     value: (W) => (W.picks.length ? `${W.picks.length} picked` : null),
     picture: Needed,
   },
@@ -558,13 +558,14 @@ export const views: Views = {
       ),
     what: (W) => (
       <>
-        Looking back is called <b>attention</b>. The part that thinks is called the <b>MLP</b>.{" "}
+        Looking back is called <b>attention</b>. The part that thinks is called the <b>MLP</b>{" "}
+        (multi-layer perceptron), a small network that works on each token by itself.{" "}
         {normNote(W)}Both add to the original list entry by entry.{" "}
         {W.layers === 1 ? (
           "This model has just one layer."
         ) : (
           <>
-            Each piece goes through <b>{W.layers} layers</b> like this, from the bottom up.
+            Each token goes through <b>{W.layers} layers</b> like this, from the bottom up.
           </>
         )}
       </>
@@ -619,7 +620,7 @@ export const views: Views = {
         )}
         <p>
           Each addition works one number at a time. That’s {W.dim.toLocaleString()} additions twice
-          per piece, in each layer. Across this run that’s {W.dim.toLocaleString()} × 2 × {W.T} ×{" "}
+          per token, in each layer. Across this run that’s {W.dim.toLocaleString()} × 2 × {W.T} ×{" "}
           {W.layers} = {(W.dim * 2 * W.T * W.layers).toLocaleString()} additions just to update the
           notes.
         </p>
@@ -635,7 +636,7 @@ export const views: Views = {
           : `Layer ${W.layer}`,
     head: (W) => [
       W.layers > 1 ? "Up through the layers." : "Inside one layer.",
-      W.has.several ? `What does ${W.me} find?` : "One piece can look at itself.",
+      W.has.several ? `What does ${W.me} find?` : "One token can look at itself.",
     ],
     why: (W) =>
       W.layers === 1
@@ -654,7 +655,7 @@ export const views: Views = {
         {(!W.custom || W.ins) && (
           <p>
             In slot {W.opened.slot + 1} of {W.layers} (layer {W.layer}), head {W.opened.head} gives
-            piece {W.opened.i + 1} ({W.name(W.opened.i)}) a share of {W.opened.w.toPrecision(6)}.
+            token {W.opened.i + 1} ({W.name(W.opened.i)}) a share of {W.opened.w.toPrecision(6)}.
             Multiply by 100 to get {Number((W.opened.w * 100).toPrecision(6))}%.
           </p>
         )}

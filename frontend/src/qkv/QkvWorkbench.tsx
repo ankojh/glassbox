@@ -430,7 +430,7 @@ export function QkvWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
         });
         if (body.state) useLab.getState().setState(body.state);
         if (body.workspace) setWorkspace(body.workspace);
-        setNotice(`${op} committed to isolated v1 workspace · rev ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session untouched`);
+        setNotice(`${op} saved in a separate copy · revision ${body.workspace_revision ?? body.workspace?.revision ?? "?"} · live session untouched`);
         if (op === "edit") setPreview(null);
       } else {
         const body = await controlApi.qkvApply({
@@ -481,7 +481,7 @@ export function QkvWorkbench({ mode, compact = false }: { mode: Mode; compact?: 
     <div className="col" style={{ gap: 14 }} data-testid="qkv-workbench" data-qkv-mode={mode}>
       <Card
         title={compact ? "Matrix products & grouped heads" : "Matrix products & grouped heads · reusable inspector"}
-        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "v1 isolated"}
+        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · ws rev ${workspaceRev}` : mode === "control" ? "control-bound isolated" : "separate copy · your session stays as it is"}
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
             <label className="small">

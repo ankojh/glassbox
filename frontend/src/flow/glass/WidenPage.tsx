@@ -43,7 +43,7 @@ function RowSum({ m, row, bias, total, what }: { m: OpenMlp; row: Float32Array; 
       </div>
       <div className="jr-scroll">
         <table className="jr-tbl fi-num-tbl">
-          <thead><tr><th>Number</th><th>in the word’s list</th><th>× in the row</th><th>= product</th></tr></thead>
+          <thead><tr><th>Number</th><th>in the token’s list</th><th>× in the row</th><th>= product</th></tr></thead>
           <tbody>
             {big.map(({ p, i }) => <tr key={i}><td>#{i + 1}</td><td className="num">{signed(x[i], 3)}</td><td className="num">{signed(row[i], 3)}</td><td className="num">{signed(p, 3)}</td></tr>)}
             <tr><td colSpan={3}>the other {(all.length - big.length).toLocaleString()} products</td><td className="num">{signed(rest, 3)}</td></tr>
@@ -73,7 +73,7 @@ export function WidenPage({ onOpen, weights }: AttnPageProps) {
         {m && nr && data ? (
           <>
             <div className="fm-tie">
-              <div className="fm-end" style={{ width: `${share * 100}%` }}><BidiStrip values={m.input.strip} color="var(--fi-ink)" label={`The ${m.d_model} numbers of this word`} /></div>
+              <div className="fm-end" style={{ width: `${share * 100}%` }}><BidiStrip values={m.input.strip} color="var(--fi-ink)" label={`The ${m.d_model} numbers of this token`} /></div>
               <Flare share={share}>{m.d_model.toLocaleString()} numbers opened out to {m.width.toLocaleString()}{gated && ", twice"}</Flare>
               <WideList data={data.into} n={nr.n} color="var(--fi-blue)" name={gated ? "Gate" : "Widened list"} value={nr.gate} />
               {data.content && nr.up !== null && <WideList data={data.content} n={nr.n} color="var(--fi-line)" name="Content" value={nr.up} />}
@@ -90,7 +90,7 @@ export function WidenPage({ onOpen, weights }: AttnPageProps) {
       <div className="fi-sections">
         <Sec t="What happens" open>
           <p>
-            Think of a neuron as a detector for one pattern. Its pattern is a row of learned numbers, as long as the word’s own list. The two are
+            Think of a neuron as a detector for one pattern. Its pattern is a row of learned numbers, as long as the token’s own list. The two are
             compared, and a good fit gives a high number. {m && <>Layer {layerNum} does this with {m.width.toLocaleString()} neurons at once, so the list becomes {Number(times.toFixed(2))} times as long.</>}
           </p>
         </Sec>
@@ -99,7 +99,7 @@ export function WidenPage({ onOpen, weights }: AttnPageProps) {
             <p>{step.now?.(j)}</p>
             <p>
               Neuron {nr.n} gets {signed(nr.gate, 2)} {gated ? "for its gate" : "from its row"}{nr.up !== null && <> and {signed(nr.up, 2)} for its content</>}.
-              Above zero, the word’s list points the same way as the {gated ? "gate’s " : ""}pattern; below zero, it points away. Here {m.open.toLocaleString()} of {m.width.toLocaleString()} are above zero.
+              Above zero, the token’s list points the same way as the {gated ? "gate’s " : ""}pattern; below zero, it points away. Here {m.open.toLocaleString()} of {m.width.toLocaleString()} are above zero.
             </p>
             <p>Each bar in the long strips stands for about {Math.round(m.width / Math.min(96, m.width))} neurons and shows the one furthest from zero.</p>
           </Sec>
@@ -107,7 +107,7 @@ export function WidenPage({ onOpen, weights }: AttnPageProps) {
         {m && nr && row && (
           <Sec t={`How neuron ${nr.n} gets ${signed(nr.gate, 2)}`}>
             <p>
-              Multiply the word’s {m.d_model.toLocaleString()} numbers with the neuron’s {m.d_model.toLocaleString()} learned ones, pair by pair, and add it all up. This is the same{" "}
+              Multiply the token’s {m.d_model.toLocaleString()} numbers with the neuron’s {m.d_model.toLocaleString()} learned ones, pair by pair, and add it all up. This is the same{" "}
               <strong>dot product</strong> attention uses for its scores.
             </p>
             <RowSum m={m} row={row} bias={nr.into_bias} total={nr.gate} what={gated ? "gate" : "result"} />
@@ -117,15 +117,15 @@ export function WidenPage({ onOpen, weights }: AttnPageProps) {
         <Sec t="The exact maths">
           <p>
             {gated === false ? <><code>h = W<sub>up</sub> · x</code></> : <><code>gate = W<sub>gate</sub> · x</code> and <code>content = W<sub>up</sub> · x</code></>}, where <code>x = norm(x<sub>mid</sub>)</code>{" "}
-            is the word’s list after attention, evened out. {m && (nr!.into_bias !== 0 ? "A learned bias is added to each." : "No bias is added.")}
+            is the token’s list after attention, evened out. {m && (nr!.into_bias !== 0 ? "A learned bias is added to each." : "No bias is added.")}
           </p>
           {m && nr && <p>For neuron {nr.n} that is row {nr.n} of {gated ? "each table" : "the table"}: {gated ? <><code>gate = {signed(nr.gate, 2)}</code> and <code>content = {signed(nr.up!, 2)}</code></> : <code>h = {signed(nr.gate, 2)}</code>}.</p>}
         </Sec>
         <StepTail
-          partId="widen" onOpen={onOpen} weights={weights} mixup={<p>A wider list does not mean new information came in. Both the {gated ? "gate and the content are" : "wide list is"} made from the word’s own numbers and nothing else; there is only more room to tell patterns apart.</p>}
+          partId="widen" onOpen={onOpen} weights={weights} mixup={<p>A wider list does not mean new information came in. Both the {gated ? "gate and the content are" : "wide list is"} made from the token’s own numbers and nothing else; there is only more room to tell patterns apart.</p>}
           quiz={{ q: "What does one neuron compare its pattern with?", options: [
-            { t: "The list of the one word being worked on", ok: true, why: "Right. The same neuron then does this for every other word, separately." },
-            { t: "All the words of the text", why: "Looking at other words is attention’s job. Here each word is alone." },
+            { t: "The list of the one token being worked on", ok: true, why: "Right. The same neuron then does this for every other token, separately." },
+            { t: "All the tokens of the text", why: "Looking at other tokens is attention’s job. Here each token is alone." },
           ] }}
           change={<><p>Change the numbers in these tables in Weights, or follow a neuron through every token in Explore.</p><div className="fi-links"><ToolLink tab="weights">Tinker: Weights</ToolLink><ToolLink tab="mlp">Explore: MLP</ToolLink></div></>}
         />

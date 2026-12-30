@@ -122,7 +122,7 @@ export function Weights() {
       <TabHead
         title="Weights"
         info="weights"
-        sub={`Browse, visualize, and edit any of the model's ${some(m.params, "learned numbers")}.`}
+        sub={`Look at and edit the model's ${some(m.params, "learned numbers")}, called weights. They are stored in tables (tensors), one or more for each part.`}
         analogy="Like the model’s long-term memory: tuned dials that stay where they are while it writes."
       />
       <WeightsWorkbench mode="v1" compact />

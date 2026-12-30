@@ -91,7 +91,7 @@ export function AttentionPage({ onOpen, weights, stations }: AttnPageProps & { s
       };
       case "scores": return { line: "Query meets every key", art: d ? <UpBars values={keys.map((k) => (k.allowed ? k.score - lowest : 0))} hotIndex={hot} label="Scores of your words" /> : wait };
       case "mask": return {
-        line: d?.mask.window ? "Only nearby places" : d?.mask.causal ? "No looking ahead" : d?.mask.hidden.length ? "Some words are hidden" : "Looking both ways",
+        line: d?.mask.window ? "Only nearby places" : d?.mask.causal ? "No looking ahead" : d?.mask.hidden.length ? "Some tokens are hidden" : "Looking both ways",
         art: d ? <MiniGrid n={Math.min(8, d.query.keys.length)} on={(r, c) => maskCell(d, r, c)} label="Filled squares show which tokens each row can read" /> : wait,
       };
       case "softmax": return { line: "Scores become shares", art: d ? <UpBars values={keys.map((k) => k.w)} hotIndex={hot} label="Shares of your words" /> : wait };
@@ -118,7 +118,7 @@ export function AttentionPage({ onOpen, weights, stations }: AttnPageProps & { s
             {d.heads.length === 1
               ? <>Attention is a search, called a head, and this layer has one.</>
               : <>Attention runs {numberWord(d.heads.length).toLowerCase()} searches side by side, called heads, and head {d.head} is one of them.</>}{" "}
-            The next word is being chosen, so <Asker j={j} mid /> underlined above, is asking:{" "}
+            The next token is being chosen, so <Asker j={j} mid /> underlined above, is asking:{" "}
             head {d.head} {outside ? <>looks mostly outside your words, at {quotedWord(best.text)}: <b>{percent(best.w)}</b> of its attention.</>
               : <>gives {quotedWord(best.text)} <b>{percent(best.w)}</b> of its attention.</>}
           </Say>
@@ -141,7 +141,7 @@ export function AttentionPage({ onOpen, weights, stations }: AttnPageProps & { s
       <div className="fi-sections">
         <Sec t="What happens" open>
           <p>
-            Attention is the only place where words exchange information. Every token looks back over the text, decides what
+            Attention is the only place where tokens exchange information. Every token looks back over the text, decides what
             fits, and copies some of it into its own list of numbers. Everything else in the model works on each token alone.
           </p>
           <p>
@@ -156,7 +156,7 @@ export function AttentionPage({ onOpen, weights, stations }: AttnPageProps & { s
               {head.out_norm !== null && <> Head {d.head} then writes a list of strength {fmt(head.out_norm, 1)}{most?.head === d.head ? `, the most of all ${d.dims.heads} heads` : most ? `; head ${most.head} writes the most here, ${fmt(most.out_norm ?? 0, 1)}` : ""}. Strength is one number for a whole list: the bigger its numbers, the stronger it is.</>}
             </p>
             <p>
-              Only the last token’s look decides the next word directly. All the others looked back in the same way when they were
+              Only the last token’s look decides the next token directly. All the others looked back in the same way when they were
               read: the <button type="button" className="fi-link-btn" onClick={() => onOpen("map")}>attention map</button> shows every one of them.
             </p>
           </Sec>
@@ -171,7 +171,7 @@ export function AttentionPage({ onOpen, weights, stations }: AttnPageProps & { s
         {shapes && <ShapesSection shapes={shapes} />}
         <Sec t="Common mix-up">
           <p>
-            A high share is not proof that a word mattered. Heads with nothing to do often park their attention on the very first
+            A high share is not proof that a token mattered. Heads with nothing to do often park their attention on the very first
             token, and what a head finds can be cancelled by another one later.
           </p>
         </Sec>

@@ -176,6 +176,12 @@ export async function workspaceFetch(path: string, init: RequestInit = {}): Prom
   return r;
 }
 
+/** The server refuses a change while a Debug run holds the model. Said the way the page's own notice says it. */
+export const refusal = (status: number, msg: string) =>
+  status === 423 && /debug control/i.test(msg)
+    ? "Nothing was changed: a run in Debug is using the model. Open Debug and press Stop, then try again."
+    : msg;
+
 async function handle(r: Response) {
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`;
@@ -185,7 +191,7 @@ async function handle(r: Response) {
       rememberModelRevisionFrom(data);
       msg = data?.detail || data?.error?.message || msg;
     } catch {}
-    throw new ApiError(msg, r.status, data);
+    throw new ApiError(refusal(r.status, msg), r.status, data);
   }
   const data = await r.json();
   rememberModelRevisionFrom(data);

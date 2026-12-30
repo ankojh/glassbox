@@ -64,14 +64,14 @@ export function Cache() {
         <TabHead
           title="KV cache"
           info="kv_cache"
-          sub="Attention KV tools are unavailable for selective state-space architectures; recurrent memory is a separate fixed-size store."
-          analogy="SSM layers keep a fixed-size recurrent state and convolution buffer rather than a token-growing KV cache."
+          sub="A KV cache belongs to attention. The loaded state-space model (SSM) keeps a memory of fixed size instead. Look at it in the state-space workbench in Overview."
+          analogy="Like one page of running notes that is rewritten, instead of a file that grows with every token."
         />
         <Card title="KV cache unavailable">
           <div data-testid="cache-state-unavailable" className="empty">
             <Empty data-testid="cache-state-unavailable-note">
               {s.arch_mode === "hybrid"
-                ? `Hybrid stack: KV cache exists only for attention layers ${JSON.stringify(s.attention_layers)}; SSM layers ${JSON.stringify(s.ssm_layers)} use fixed-size recurrent state + conv buffer. Legacy KV editing endpoints are disabled.`
+                ? `Hybrid stack: KV cache exists only for attention layers ${JSON.stringify(s.attention_layers)}; SSM layers ${JSON.stringify(s.ssm_layers)} use fixed-size recurrent state + conv buffer. KV editing is off for this model.`
                 : "Pure selective state-space stack: there is no attention KV cache (0 B/token). The fixed-size recurrent state and conv buffer are shown in the state-space workbench and are distinct from KV."}
               {" "}Unavailable attention/KV tools: {JSON.stringify(s.unavailable_attention_tools)}.
             </Empty>
@@ -88,8 +88,8 @@ export function Cache() {
       <TabHead
         title="KV cache"
         info="kv_cache"
-        sub="Inspect and directly edit the stored keys and values the model uses as its working memory."
-        analogy="The model’s short-term memory of everything it has read so far, so it never has to re-read earlier words."
+        sub="For every token it has read, the model saves two lists per layer: a key (K) and a value (V). Together they are the KV cache. Look at them, change them, and see what the model still remembers."
+        analogy="Like notes kept while reading, so earlier tokens do not have to be worked out again."
       />
       <CacheWorkbench mode="v1" compact />
       <Card title="Cache state" info="cache_slot">

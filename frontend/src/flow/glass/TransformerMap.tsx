@@ -285,7 +285,7 @@ export function TransformerMap({
 
       {/* On a narrow screen most of the map is far below, so the four things people look for come first. */}
       <nav className="fi-jumps" aria-label="Go straight to">
-        {([["attention", "Attention"], ["mlp", "MLP"], ["sampling", "How a word is picked"], ["stopping", "How it stops"]] as const).map(([id, name]) => (
+        {([["attention", "Attention"], ["mlp", "MLP"], ["sampling", "How a token is picked"], ["stopping", "How it stops"]] as const).map(([id, name]) => (
           <button key={id} type="button" className="fi-pill-link tool" data-jump={id} onClick={() => onOpen(id)}>{name}</button>
         ))}
       </nav>
@@ -301,7 +301,7 @@ export function TransformerMap({
             does="Cuts the text into pieces, called tokens"
             now={`${j.flow.tokens.length.toLocaleString()} ${j.flow.tokens.length === 1 ? "token" : "tokens"}`} />
           <MapTile id="ids" onOpen={onOpen} name="Token IDs"
-            does="Every piece has its own number"
+            does="Every token has its own number"
             now={pickedTok ? `${cleanTok(pickedTok.text)} → ${pickedTok.id.toLocaleString()}` : undefined} />
           <MapTile id="embedding" onOpen={onOpen} name="Embedding"
             does="Each number becomes a list that carries meaning"
@@ -322,7 +322,7 @@ export function TransformerMap({
           </p>
 
           <div className="fi-two">
-            <MapTile id="attention" onOpen={onOpen} name="Attention" does="Words look back at earlier words">
+            <MapTile id="attention" onOpen={onOpen} name="Attention" does="Tokens look back at earlier tokens">
               <SparkBars
                 values={attnSpark.vals}
                 hotIndex={attnSpark.hot}
@@ -330,7 +330,7 @@ export function TransformerMap({
                 label={`Attention weights in layer ${activeLayerNum}`}
               />
             </MapTile>
-            <MapTile id="mlp" onOpen={onOpen} name="MLP" does="Works on each word alone">
+            <MapTile id="mlp" onOpen={onOpen} name="MLP" does="A small network that works on each token alone">
               <SparkBars
                 values={mlpSpark}
                 loading={!insideReady}
@@ -338,7 +338,7 @@ export function TransformerMap({
               />
             </MapTile>
             <MapTile id="norm1" onOpen={onOpen} name="Norm" does="Evens the numbers out before each half" />
-            <MapTile id="stream" onOpen={onOpen} name="Residual stream" does="Each word’s notes. Both halves add to them" />
+            <MapTile id="stream" onOpen={onOpen} name="Residual stream" does="Each token’s notes. Both halves add to them" />
           </div>
 
           <div className="fi-core-bar">
@@ -373,23 +373,23 @@ export function TransformerMap({
           <h2>Out</h2>
           <MapTile id="finalnorm" onOpen={onOpen} name="Final norm"
             does="Evens the numbers out one last time"
-            now="Only the last word goes on" />
+            now="Only the last token goes on" />
           <MapTile id="unembedding" onOpen={onOpen} name="Unembedding"
-            does="Gives every word it knows a score"
+            does="Gives every token it knows a score"
             now={`${j.vocab.toLocaleString()} scores`} />
           <MapTile id="probabilities" onOpen={onOpen} name="Softmax"
             does="Turns the scores into chances"
             now={topWord ? `“${cleanTok(topWord.text)}” ${percent(topWord.p)}` : undefined} />
           <MapTile id="sampling" onOpen={onOpen} name="Sampling"
-            does={greedy ? "The settings always pick the favourite" : "The settings, then a random point, pick the word"}
+            does={greedy ? "The settings always pick the favourite" : "The settings, then a random point, pick the token"}
             now={answer ? `Picks “${cleanTok(answer.text)}”` : undefined} />
         </div>
 
         {/* What comes after: round again, or the end */}
         <div className="fi-wide fi-two">
-          <MapTile id="next" onOpen={onOpen} name="Next word"
+          <MapTile id="next" onOpen={onOpen} name="Next token"
             does="Joins the text, and it all starts again"
-            now="Earlier work is kept, in the KV cache" />
+            now="Earlier keys and values are kept, in the KV cache" />
           <MapTile id="stopping" onOpen={onOpen} name="Stopping"
             does={end ? "The reply ends when the model picks its end marker" : "The reply ends at a limit or a stop phrase"}
             now={end ? "Or at a limit, or a stop phrase" : "This model has no end marker"} />

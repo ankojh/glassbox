@@ -31,7 +31,7 @@ function Ruler({ status, onSelectQuery }: { status: any; onSelectQuery: (i: numb
   const cw = status?.window?.cache_window;
   const vis0 = status?.visibility?.layers?.[0];
   const visible0 = new Set<number>(vis0?.visible_key_indices || []);
-  if (!tokens.length) return <Empty>No context yet. Apply a prompt or use the demo prompt below.</Empty>;
+  if (!tokens.length) return <Empty>There is no text to look at yet. Write a prompt in the Context panel and press <b>Apply prompt</b>, or use the demo prompt below.</Empty>;
   return (
     <div className="col" style={{ gap: 8 }} data-testid="context-ruler">
       <div className="scroll-x" style={{ paddingBottom: 6 }}>
@@ -181,7 +181,7 @@ export function ContextWorkbench({ compact = false }: { compact?: boolean }) {
     return (
       <div data-testid="long-context-workbench">
         <Card title="Long context & rotary variants">
-          <Empty>Load a compatible local model to inspect rotary variants and long-context window policies.</Empty>
+          <Empty>Load a model to look at its positions (RoPE) and at what it does with a long text.</Empty>
         </Card>
       </div>
     );

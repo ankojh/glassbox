@@ -193,8 +193,8 @@ export function Level3D({
   const legend: LegendItem[] = [
     { color: c.calm, label: "Before (back row)" },
     { color: c.blue, label: "After levelling (front row)" },
-    { color: c.spark, label: `Asking piece ${W.me} (before)` },
-    { color: c.ink, label: `Asking piece ${W.me} (after)` },
+    { color: c.spark, label: `Asking token ${W.me} (before)` },
+    { color: c.ink, label: `Asking token ${W.me} (after)` },
   ];
 
   const dupSet = (label: string) => rows.filter((o) => o.label === label).length > 1;
@@ -205,10 +205,10 @@ export function Level3D({
       label={`Note sizes before and after ${W.j.model.norm} on matched axes`}
       from={[3.8, 4.3, 10.6]}
       look={[0, 0.9, 0]}
-      listHead={["Piece", "Size before → after (matched scale)"]}
+      listHead={["Token", "Size before → after (matched scale)"]}
       list={list}
       legend={legend}
-      note={`${hasNonZero ? `Both rows share one vertical scale from 0 to ${maxShownText}.` : "All displayed values are 0 (shared floor baseline)."} ${rows.length < W.T ? `Showing ${rows.length} of ${W.T} pieces. ` : ""}Zero sits on the floor plane for every bar.`}
+      note={`${hasNonZero ? `Both rows share one vertical scale from 0 to ${maxShownText}.` : "All displayed values are 0 (shared floor baseline)."} ${rows.length < W.T ? `Showing ${rows.length} of ${W.T} tokens. ` : ""}Zero sits on the floor plane for every bar.`}
     >
       <Boxes items={plates} opacity={0.5} />
       {/* Matched ceiling reference lines at top scale */}

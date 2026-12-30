@@ -385,7 +385,7 @@ export const Glass = forwardRef<GlassHandle, {
   ];
 
   return (
-    <section className="glass" aria-label="How the next word is chosen" data-moment={kind} data-k={near}>
+    <section className="glass" aria-label="How the next token is chosen" data-moment={kind} data-k={near}>
       <p className="g-kicker">{realName}</p>
       <div className="g-top">
         <h1 className="g-head">{title} <span>{line}</span></h1>
@@ -450,11 +450,11 @@ export const Glass = forwardRef<GlassHandle, {
                 </>
               ) : <span className="g-caret" />}
               <span className="g-tools" data-still>
-                {cutOff > 0 && <span>{cutOff} earlier pieces not drawn</span>}
+                {cutOff > 0 && <span>{cutOff} earlier tokens not drawn</span>}
                 {kind === "answer" && j.full !== null && !answer?.ends && <span role="status" data-testid="glass-full">The text is full: all {j.full.toLocaleString()} places are taken</span>}
                 {(unseen > 0 || all) && kind !== "answer" && (
                   <button type="button" className="g-quiet" aria-pressed={all} onClick={() => { setAll(!all); setTip(null); }}>
-                    {all ? "Hide the extra pieces" : `Show ${unseen} hidden pieces`}
+                    {all ? "Hide the extra tokens" : `Show ${unseen} hidden tokens`}
                   </button>
                 )}
                 {(kind === "words" || kind === "answer") && (
@@ -509,14 +509,14 @@ const bare = (text: string) => { if (isPart(text)) return PART; const s = said(t
 
 function headlineOf(j: Journey, k: number, layers: number, strongest: Piece[], looks: Looks, answer: Answer, all: boolean): [string, string] {
   switch (kindOf(k, layers)) {
-    case "words": return ["Words.", j.written ? "The model reads your text, and its own reply so far, in small pieces." : "The model reads your text in small pieces."];
-    case "numbers": return ["Numbers.", "It can’t read letters, so every piece becomes a number."];
+    case "words": return ["Words.", j.written ? "The model reads your text, and its own reply so far, in small pieces called tokens." : "The model reads your text in small pieces called tokens."];
+    case "numbers": return ["Numbers.", "It works with numbers, so every token gets one."];
     case "meaning": return ["Meaning.", "Each number opens up into a pattern of its own."];
     case "answer":
-      if (!answer) return ["The answer.", "The settings leave no word to pick."];
+      if (!answer) return ["The answer.", "The settings leave no token to pick."];
       if (answer.steered) return ["The answer.", `The settings steer it to ${answer.ends ? "its end marker" : said(answer.text)}, not its own favourite, ${said(j.flow.top[0].text)}.`];
       if (answer.ends) return ["The answer.", "Add the end marker to finish the reply."];
-      return ["The answer.", answer.favourite ? `${said(answer.text)} wins. Then it begins the next word.` : `The draw lands on ${said(answer.text)}, not the favourite, ${said(j.flow.top[0].text)}.`];
+      return ["The answer.", answer.favourite ? `${said(answer.text)} wins. Then it begins the next token.` : `The draw lands on ${said(answer.text)}, not the favourite, ${said(j.flow.top[0].text)}.`];
     default: {
       const p = strongest[k - 3], w = p ? looks.at(k - 3, p.i) : 0, name = `Layer ${j.flow.layers[k - 2]?.layer ?? k - 3}.`;
       if (w < 0.4) return [name, "It only glances at these words."];
@@ -526,8 +526,8 @@ function headlineOf(j: Journey, k: number, layers: number, strongest: Piece[], l
 }
 
 function tipOf(j: Journey, p: Piece, kind: string, slot: number, looks: Looks): React.ReactNode {
-  if (p.hidden) return "Hidden, so the model can’t see this piece";
-  if (p.label === PART && kind !== "layer") return <>Piece {p.i + 1}, number {p.id.toLocaleString()}. This character is rare here, so it takes several pieces</>;
+  if (p.hidden) return "Hidden, so the model can’t see this token";
+  if (p.label === PART && kind !== "layer") return <>Token {p.i + 1}, number {p.id.toLocaleString()}. This character is rare here, so it takes several tokens</>;
   if (kind === "numbers") return <>{said(p.label)} is number {p.id.toLocaleString()} of {j.vocab.toLocaleString()}</>;
   if (kind === "meaning") {
     return j.token?.i === p.i && j.token.neighbors.length
@@ -538,5 +538,5 @@ function tipOf(j: Journey, p: Piece, kind: string, slot: number, looks: Looks): 
     const h = looks.head(slot, p.i);
     return <>{h === null ? "No attention data for this layer" : <>Head {h} gives {said(p.label)} <b>{percent(looks.at(slot, p.i))}</b> of its attention</>}</>;
   }
-  return <>Piece {p.i + 1} of {j.flow.tokens.length}{p.reply ? ", written by the model" : ""}</>;
+  return <>Token {p.i + 1} of {j.flow.tokens.length}{p.reply ? ", written by the model" : ""}</>;
 }

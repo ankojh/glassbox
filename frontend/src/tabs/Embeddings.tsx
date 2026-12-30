@@ -191,7 +191,7 @@ export default function Embeddings() {
       <TabHead
         title="Embeddings"
         info="embedding"
-        sub={`Explore the ${width === null ? "" : `${width.toLocaleString()}-number `}vectors each token starts as, do vector arithmetic, and blend or perturb them.`}
+        sub={`Explore the ${width === null ? "" : `${width.toLocaleString()}-number `}vector (list of numbers) each token starts as. Find its neighbours, add and subtract vectors, and blend or change them.`}
         analogy="Like giving every token a street address on a map of meaning where similar words live in the same neighbourhood."
       />
       <EmbeddingWorkbench mode="v1" />

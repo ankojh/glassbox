@@ -177,11 +177,11 @@ export function OtherMlp() {
       <MlpBar neuron={false} />
       {experts ? (
         <Say>
-          Layer {layerNum} is a <b>mixture of experts</b>: {experts} smaller MLPs side by side, and a router that sends each word to {top === 1 ? "one of them" : `${top} of them`}.
-          Each word is still worked on alone, but there is no single row of neurons to follow here.
+          Layer {layerNum} is a <b>mixture of experts</b>: {experts} smaller MLPs side by side, and a router that sends each token to {top === 1 ? "one of them" : `${top} of them`}.
+          Each token is still worked on alone, but there is no single row of neurons to follow here.
         </Say>
       ) : (
-        <Say>The MLP of layer {layerNum} is built in a way this page cannot open up. It still works on each word alone and adds its answer to the stream.</Say>
+        <Say>The MLP of layer {layerNum} is built in a way this page cannot open up. It still works on each token alone and adds its answer to the stream.</Say>
       )}
     </div>
   );

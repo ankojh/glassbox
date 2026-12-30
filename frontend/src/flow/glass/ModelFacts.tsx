@@ -214,7 +214,7 @@ export function ModelFacts({
             </p>
             {ropeOn && ropeTheta && (
               <p>
-                The place of a word is marked with <strong>RoPE</strong> (rotary position embedding, base θ ={" "}
+                The place of a token is marked with <strong>RoPE</strong> (rotary position embedding, base θ ={" "}
                 {ropeTheta.toLocaleString()}). <strong>{normKind}</strong> comes before attention and before the MLP.
               </p>
             )}

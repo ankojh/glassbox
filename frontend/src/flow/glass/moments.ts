@@ -82,7 +82,7 @@ export function strongestLook(slot: number, total: number, pieces: Piece[], look
 export function hiddenAs(flow: FlowData, turns: Turn[] | null, i: number): string {
   if (flow.tokens[i].special) return "a hidden chat marker";
   const t = turns?.find((x) => i >= x.from && i <= x.to);
-  return turns && (!t || i < contentStart(flow, t)) ? "a hidden piece of the chat markers" : "a hidden word from earlier in the chat";
+  return turns && (!t || i < contentStart(flow, t)) ? "a hidden token of the chat markers" : "a hidden token from earlier in the chat";
 }
 
 /** Where "Next" stops inside the layers: the layers that look hardest, each at a different piece. */

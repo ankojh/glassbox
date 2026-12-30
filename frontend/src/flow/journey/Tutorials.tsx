@@ -82,7 +82,7 @@ function MiniMapVisual() {
       <ol className="jr-flowline">
         <li><b>In</b><span>{j.flow.tokens.length} tokens · {j.dim} numbers each</span></li>
         <li><b>{j.nLayers} layers</b><span>attention + MLP, repeated</span></li>
-        <li><b>Out</b><span>{j.vocab.toLocaleString()} scores → {top ? `${quotedWord(top.text)} ${percent(top.p)}` : "next word"}</span></li>
+        <li><b>Out</b><span>{j.vocab.toLocaleString()} scores → {top ? `${quotedWord(top.text)} ${percent(top.p)}` : "next token"}</span></li>
       </ol>
       <Note>Open the map below to see every part laid out on one sheet and click inside any of them.</Note>
     </div>
@@ -121,17 +121,17 @@ const PART_STOPS: Record<string, Omit<ResolvedStop, "id">> = {
     term: "Transformer",
     info: "layer",
     partId: "transformer",
-    plain: () => "Everything between your words and the next word happens inside one transformer: your text goes in, passes through a stack of layers that each look around and think, and comes out as next-word chances.",
-    now: (j) => <>Your text is {j.flow.tokens.length} tokens, runs through {j.nLayers} layers, and ends with {j.vocab.toLocaleString()} next-word chances.</>,
+    plain: () => "Everything between your text and the next token happens inside one transformer. Your text goes in as tokens (words or parts of words), passes through a stack of layers that each look around and think, and comes out as a chance for every possible next token.",
+    now: (j) => <>Your text is {j.flow.tokens.length} tokens, runs through {j.nLayers} layers, and ends with {j.vocab.toLocaleString()} chances, one for each token that could come next.</>,
     Visual: MiniMapVisual,
   },
   "part:attention": {
     partGroup: PARTS[2].title,
-    title: "Looking back at earlier words",
+    title: "Looking back at earlier tokens",
     term: "Attention",
     info: "attention",
     partId: "attention",
-    plain: () => "Attention is the only place where words can exchange information. Each word looks back at itself and earlier words, scores how useful each one is, and blends what they offer.",
+    plain: () => "Attention is the only place where tokens can exchange information. Each token looks back at itself and earlier tokens, scores how useful each one is, and blends what they offer.",
     now: (j) => {
       const d = j.inside;
       const best = [...(d?.query.keys ?? [])].sort((a, b) => b.w - a.w)[0];
@@ -237,7 +237,7 @@ export function TutorialPlayer({ t, detailed, onTry, onOpenPart, actions }: {
   onTry: (step: Step) => void;
   /** Open the real part inside the transformer while keeping the reader's place in the tour. */
   onOpenPart: (partId: PartId) => void;
-  /** Extra buttons for a step, such as "Add the word". */
+  /** Extra buttons for a step, such as "Add the token". */
   actions?: (step: Step) => React.ReactNode;
 }) {
   const j = useJourney();

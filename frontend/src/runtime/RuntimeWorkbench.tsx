@@ -593,7 +593,7 @@ export function RuntimeWorkbench() {
   const profileReset = () => busyRun("profile-reset", async () => {
     const d = await api.post<AnyRec>("/runtime/profile/reset", {});
     setData(d);
-    setNotice("Profile state cleared; v1 session untouched.");
+    setNotice("Profile cleared. Your live session is unchanged.");
   });
 
   const runAttention = () => busyRun("attention", async () => {
@@ -1112,7 +1112,7 @@ export function RuntimeWorkbench() {
           <b>How to read these numbers:</b> authoritative math runs in Python/PyTorch on this workspace model; timings are measured wall-clock values
           that exclude user pause/idle gaps; logical bytes count elements×bytes, estimated bytes use explicit shape formulas and are not allocator
           measurements. Displayed profile/chart/attention/precision results are bound to model_revision {data?.model_revision ?? "—"} and are
-          released when the workspace model, weights or tokenizer change. v1 generation is untouched while this workbench is inactive.
+          released when the workspace model, weights or tokenizer change. Generating text is not affected while this workbench is idle.
         </div>
       </div>
     </Card>

@@ -189,8 +189,8 @@ export function commandItems(arch: any, special: ModelShape["special"], operatio
       run: () => { setShortcutsOpen(true); },
     },
     {
-      id: "action:baseline", group: "Actions", title: "Restore pre-lesson baseline (Esc)", desc: "Leave the active lesson and restore the saved workspace",
-      find: { names: ["Restore pre-lesson baseline (Esc)"], aliases: ["escape reset baseline restore lesson"] },
+      id: "action:baseline", group: "Actions", title: "Restore my workspace (Esc)", desc: "Leave the lesson and get back the text, edits and settings you had before it",
+      find: { names: ["Restore my workspace (Esc)", "Restore pre-lesson baseline (Esc)"], aliases: ["escape reset baseline restore lesson"] },
       run: () => { void restoreLessonBaseline(); },
     },
     {

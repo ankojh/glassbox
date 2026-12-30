@@ -333,7 +333,7 @@ export function AddStreamPage({
             </div>
 
             <p className="fa-say">
-              A word’s running notes, the <strong>residual stream</strong>, are a list of {j.dim.toLocaleString()} numbers. Strength is one number for a whole list: the bigger its numbers, the stronger it is.
+              A token’s running notes, the <strong>residual stream</strong>, are a list of {j.dim.toLocaleString()} numbers. Strength is one number for a whole list: the bigger its numbers, the stronger it is.
             </p>
 
             {/* Larger, tighter arrow drawing with drawn angle arc and non-overlapping arrowheads */}
@@ -359,8 +359,8 @@ export function AddStreamPage({
           <div className="fi-sec-body">
             <p>
               {isAttn
-                ? "Attention’s result is added to the word’s notes, number by number. Nothing is wiped: the word keeps what it had, and gains what attention brought from earlier words."
-                : "The MLP’s result is added to the word’s notes, number by number. That ends the layer: the list leaves as long as it came in, ready for the next layer."}
+                ? "Attention’s result is added to the token’s notes, number by number. Nothing is wiped: the token keeps what it had, and gains what attention brought from earlier tokens."
+                : "The MLP’s result is added to the token’s notes, number by number. That ends the layer: the list leaves as long as it came in, ready for the next layer."}
             </p>
           </div>
         </details>

@@ -11,6 +11,7 @@ import { ChallengeBox, OpMath } from "../lessons/LessonUi";
 import { LESSONS } from "../tour/lessons";
 import { openLesson, useLessonWait } from "../tour/actions";
 import { useUi } from "../shell/store";
+import { WALK_HASH, savedStep, walkHash } from "../flow/walk/plan";
 
 type Filter = "all" | "operations" | "glossary" | "concepts" | "lessons";
 const FILTERS: { v: Filter; l: string }[] = [
@@ -64,7 +65,7 @@ export function Learn() {
     (show("glossary") ? glossEntries.length : 0) +
     (show("concepts") ? concepts.length : 0) +
     (show("lessons") ? lessonHits.length : 0);
-  const totalSteps = LESSONS.reduce((a, l) => a + l.steps.length, 0);
+  const at = savedStep(), started = at !== null && at !== "job";
 
   const tool = (c: Concept) => c.tab === "learn" ? null : (
     <button type="button" className="btn sm ghost" data-testid={`learn-open-${c.id}`} onClick={() => openPlace(c)}>Open {placeName(c)} →</button>
@@ -74,22 +75,22 @@ export function Learn() {
       <section id="learn-operations" className="learn-section" aria-label="Operations">
         <div className="learn-section-head">
           <h2>Operations ({ops.length})</h2>
-          <span className="small faint">Actual substituted numbers · units · shapes · assumptions · misconceptions · resettable computed challenges</span>
+          <span className="small faint">Worked examples with the formula, the units and common mistakes. Each one says whether its numbers come from the loaded model, a preview or a fixed example.</span>
         </div>
-        {!lessonsData ? <p className="empty">Loading computed operations from Python…</p> : (
+        {!lessonsData ? <p className="empty">Working out the examples…</p> : (
           <div className="learn-ops">
             {ops.map(({ op }) => (
               <Card
                 key={op.id}
                 title={<>{op.title} <Info term={op.id === "prompt_to_next_token" ? "softmax" : op.id === "change_head" ? "attention" : op.id === "find_cache_error" ? "kv_cache" : op.id === "build_tiny_model" ? "parameter" : "adam"} /></>}
-                hint={`${op.tab} · ${op.units || ""}`}
+                hint={[pageTitle(op.tab as TabId), op.units].filter(Boolean).join(" · ")}
                 actions={<button type="button" className="btn sm" onClick={() => setTab(op.tab as TabId)}>Open {pageTitle(op.tab as TabId)} →</button>}
               >
                 <div id={`op-${op.id}`} tabIndex={-1} className="learn-op-body">
                   <OpMath opId={op.id} />
                   {op.challenge && (
                     <div className="learn-challenge-wrap">
-                      <div className="label-row"><span className="label">Resettable challenge</span><Info term="challenge_check" /></div>
+                      <div className="label-row"><span className="label">Exercise you can check</span><Info term="challenge_check" /></div>
                       <ChallengeBox challengeId={op.challenge.id} />
                     </div>
                   )}
@@ -104,11 +105,11 @@ export function Learn() {
       <section id="learn-lessons" className="learn-section" aria-label="Guided lessons">
         <div className="learn-section-head">
           <h2>Guided lessons ({lessonHits.length}/{LESSONS.length})</h2>
-          <span className="small faint">Each lesson captures a restorable baseline; Escape restores it. Unsupported steps can be skipped with a reason.</span>
+          <span className="small faint">A lesson saves a copy of your work first, and Escape brings it back. If a step does not fit the loaded model, it says why and you can skip it.</span>
         </div>
         <div className="grid2">
           {lessonHits.map(({ l, i }) => (
-            <Card key={l.id} title={l.title} hint={`${l.tab} · ${l.steps.length} steps · ~${l.minutes} min`}
+            <Card key={l.id} title={l.title} hint={`${pageTitle(l.tab)} · ${l.steps.length} steps · ~${l.minutes} min`}
               actions={<button type="button" className="btn sm primary" disabled={wait !== null} data-testid={`learn-start-lesson-${l.id}`} onClick={() => void openLesson(i)}>Start lesson</button>}>
               <p className="small muted">{l.goal}</p>
               <p className="small faint">{l.takeaway}</p>
@@ -121,7 +122,7 @@ export function Learn() {
       <section id="learn-glossary" className="learn-section" aria-label="Glossary">
         <div className="learn-section-head">
           <h2>Glossary ({glossEntries.length}/{Object.keys(GLOSSARY).length})</h2>
-          <span className="small faint">Definitions, controls, examples and why it matters — including evaluation NLL, bits per byte, calibration, policy gradient, reward head and evaluation.</span>
+          <span className="small faint">Terms and controls used in the app: what they are and why they matter. For a setting, also what turning it up or down does.</span>
         </div>
         <div className="gloss-grid">
           {glossEntries.map(({ key, entry, about }) => (
@@ -146,7 +147,7 @@ export function Learn() {
       <section id="learn-concepts" className="learn-section" aria-label="Concepts">
         <div className="learn-section-head">
           <h2>Concepts ({concepts.length}/{CONCEPTS.length})</h2>
-          <span className="small faint">Short explanations in the order a token meets them, each linked to a tab where you can try it.</span>
+          <span className="small faint">Short explanations in the order a token meets them, most with a link to a page where you can try them.</span>
         </div>
         <div className="grid2">
           {conceptGroups.map((g) => {
@@ -179,8 +180,7 @@ export function Learn() {
     <>
       <TabHead
         title="Learn"
-        sub={`Search ${lessonsData?.operations?.length ?? 5} computed operations, ${Object.keys(GLOSSARY).length} glossary entries, ${CONCEPTS.length} concepts and ${LESSONS.length} guided lessons (${totalSteps} steps). Operations include units, shapes, definitions, formulas with actual substituted numbers, assumptions, misconceptions and resettable computed challenges.`}
-        analogy="A field guide plus a worked-equations lab notebook: every idea links straight to where you can try it, and you control the pace."
+        sub="Start at the beginning, or look up a term, an idea or a formula. Many entries link to a page where you can try them."
         info="operation_search"
       >
         <span className="row" style={{ gap: 6 }}>
@@ -192,10 +192,13 @@ export function Learn() {
       </TabHead>
 
       <Card title="New to this? Start here">
-        <p style={{ marginTop: 0 }}>See the transformer, attention and the MLP at work on your own words, one picture at a time.</p>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <button type="button" className="btn primary" data-testid="learn-start" onClick={() => { window.location.hash = "#flow/transformer"; }}>See the transformer</button>
+        <p style={{ marginTop: 0 }}>A language model does one job: it guesses the next token, a small piece of text such as a word, part of a word or punctuation. Follow one guess from your own text to the answer, one picture at a time.</p>
+        <div className="row learn-starts" style={{ gap: 8, flexWrap: "wrap" }}>
+          <a className="btn primary" data-testid="learn-walk" href={walkHash("job")}>Start from the beginning</a>
+          {started && <a className="btn" data-testid="learn-resume" href={WALK_HASH}>Continue where you left off</a>}
+          <button type="button" className="btn" data-testid="learn-start" onClick={() => { window.location.hash = "#flow/transformer"; }}>See the transformer map</button>
           <button type="button" className="btn" onClick={() => { window.location.hash = "#flow/attention"; }}>What is attention?</button>
+          <button type="button" className="btn" data-testid="learn-tour" onClick={() => setTab("tour")}>Hands-on lessons</button>
         </div>
       </Card>
 
@@ -205,7 +208,7 @@ export function Learn() {
           id="learn-search"
           ref={searchRef}
           className="input learn-search"
-          placeholder="Search operations, units, shapes, formulas, assumptions, misconceptions, glossary, concepts, lessons…"
+          placeholder="Search for a term, idea, formula or lesson…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           aria-label="Search operations, glossary, concepts and lessons"
@@ -226,8 +229,7 @@ export function Learn() {
         </div>
         <div className="row small faint" role="status" aria-live="polite" data-testid="learn-result-count">
           <span>{resultCount} match{resultCount === 1 ? "" : "es"}{q.trim() ? ` for “${q.trim()}”` : ""}</span>
-          <span>· operations are computed in Python and bound to model revision {lessonsData?.model_revision ?? "—"}</span>
-          <span>· formulas stay visible as text (2D equivalent of every 3D view)</span>
+          <span>· the loaded model is at revision {lessonsData?.model_revision ?? "—"}</span>
         </div>
       </div>
 

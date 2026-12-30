@@ -156,7 +156,7 @@ export function ScoreVsChance3D({ W }: { W: Walk }) {
   if (!shown.length) return null;
 
   const isOther = safeIdx >= shown.length;
-  const activeName = isOther ? `Other ${others.toLocaleString()} pieces` : nameOf(shown[safeIdx].text);
+  const activeName = isOther ? `Other ${others.toLocaleString()} tokens` : nameOf(shown[safeIdx].text);
   const activeProb = isOther ? oddsFmt(rest) : oddsFmt(shown[safeIdx].p);
 
   const legend: LegendItem[] = [
@@ -176,7 +176,7 @@ export function ScoreVsChance3D({ W }: { W: Walk }) {
     ...(hasOther
       ? [
           {
-            name: `Other ${others.toLocaleString()} pieces`,
+            name: `Other ${others.toLocaleString()} tokens`,
             value: `no single score · chance ${oddsFmt(rest)}`,
             on: safeIdx === shown.length,
             detail: "Combined remaining probability; no single score",
@@ -201,7 +201,7 @@ export function ScoreVsChance3D({ W }: { W: Walk }) {
         legend={legend}
         onSelectRow={(idx) => setInspectIdx(idx)}
         hint="Click a bar or drag to turn"
-        note={`Two separate scales on purpose. Back lane: raw scores (logits) can be negative or huge, shown on −${fmtSigned(scoreScale, 2)} to +${fmtSigned(scoreScale, 2)} around 0. Front lane: probabilities live on a fixed 0%–100% scale and add up to 100% across all ${W.vocab.toLocaleString()} pieces. Zero sits flat. Small values make short bars.`}
+        note={`Two separate scales on purpose. Back lane: raw scores (logits) can be negative or huge, shown on −${fmtSigned(scoreScale, 2)} to +${fmtSigned(scoreScale, 2)} around 0. Front lane: probabilities live on a fixed 0%–100% scale and add up to 100% across all ${W.vocab.toLocaleString()} tokens. Zero sits flat. Small values make short bars.`}
       >
         <Boxes items={plates} opacity={0.5} />
         <mesh

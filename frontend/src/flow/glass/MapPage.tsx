@@ -248,8 +248,8 @@ export function MapPage({ onOpen, weights }: AttnPageProps) {
         </div>
         {every && starts.length > 1 && (
           <div className="fa-pager">
-            <Stretch name="Rows" label="Words that look" starts={starts} len={len} at={rowAt} onPick={(n) => { setSel(null); setStretch({ row: n, col: colAt }); }} />
-            <Stretch name="Columns" label="Words looked at" starts={starts} len={len} at={colAt} onPick={(n) => { setSel(null); setStretch({ row: rowAt, col: n }); }} />
+            <Stretch name="Rows" label="Tokens that look" starts={starts} len={len} at={rowAt} onPick={(n) => { setSel(null); setStretch({ row: n, col: colAt }); }} />
+            <Stretch name="Columns" label="Tokens looked at" starts={starts} len={len} at={colAt} onPick={(n) => { setSel(null); setStretch({ row: rowAt, col: n }); }} />
           </div>
         )}
         <div ref={box} className={`fa-map${every ? "" : " beside"}`}>
@@ -301,9 +301,9 @@ export function MapPage({ onOpen, weights }: AttnPageProps) {
         </Sec>
         <StepTail
           partId="map" onOpen={onOpen} weights={weights}
-          mixup={<p>A bright square does not prove that a word mattered. Heads often park spare attention on the very first token, a habit called an <strong>attention sink</strong>, and what is copied from there can be close to nothing.</p>}
+          mixup={<p>A bright square does not prove that a token mattered. Heads often park spare attention on the very first token, a habit called an <strong>attention sink</strong>, and what is copied from there can be close to nothing.</p>}
           quiz={open ? { q: "The mask is off, and tokens look ahead. Why is that a problem for this model?", options: [
-            { t: "It learned to work without seeing later words", ok: true, why: "Right. In training those words were always blocked, so it never learned what to do with them." },
+            { t: "It learned to work without seeing later tokens", ok: true, why: "Right. In training those tokens were always blocked, so it never learned what to do with them." },
             { t: "It takes much longer", why: "It takes about as long. The trouble is that the model meets something it never met in training." },
           ] } : { q: "Why is the upper right corner empty?", options: [
             { t: "Those tokens come later, and nobody may look ahead", ok: true, why: "Right. That is the causal mask at work." },

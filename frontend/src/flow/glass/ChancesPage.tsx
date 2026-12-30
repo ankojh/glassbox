@@ -27,7 +27,7 @@ export function ChancesPage({ onOpen, weights, stations }: OutPageProps) {
         {data?.fresh && !j.flow.fresh && <div className="fi-layer-notice" role="status"><p>The last step was missing, so these numbers come from a fresh run.</p></div>}
         <WhichSoftmax here="probabilities" onOpen={onOpen} />
         <CandidateBar c={c} />
-        <div className="fa-two fo-two" role="table" aria-label="Score and chance of the most likely words">
+        <div className="fa-two fo-two" role="table" aria-label="Score and chance of the most likely tokens">
           <div role="row" className="head"><span role="columnheader" /><span role="columnheader">Score</span><span role="columnheader">Chance</span></div>
           {rows.map((r) => (
             <div role="row" key={r.id} className={r.id === c.id ? "hot" : ""}>
@@ -44,7 +44,7 @@ export function ChancesPage({ onOpen, weights, stations }: OutPageProps) {
         </div>
         <Say>
           Each extra point of score makes a chance about 2.7 times as big, and then all chances are scaled to add up to 100%.
-          So the model’s answer is never just one word: it is a chance for each of the {j.vocab.toLocaleString()} it knows.
+          So the model’s answer is never just one token: it is a chance for each of the {j.vocab.toLocaleString()} it knows.
         </Say>
       </div>
 
@@ -55,9 +55,9 @@ export function ChancesPage({ onOpen, weights, stations }: OutPageProps) {
         </Sec>
         <Sec t="In your text">
           <p>{step.now?.(j)}</p>
-          <p>{spoken(c.text)}, the word you follow, has {chance(c.p)} and is number {c.rank.toLocaleString()} on the list.</p>
-          <p>The {others.toLocaleString()} words not listed by name share {odds(rest)}.</p>
-          <p>These are the model’s own chances. Your sampling settings change them in the next step, so you will meet other numbers for the same words there.</p>
+          <p>{spoken(c.text)}, the token you follow, has {chance(c.p)} and is number {c.rank.toLocaleString()} on the list.</p>
+          <p>The {others.toLocaleString()} tokens not listed by name share {odds(rest)}.</p>
+          <p>These are the model’s own chances. Your sampling settings change them in the next step, so you will meet other numbers for the same tokens there.</p>
         </Sec>
         <Sec t="Which softmax is this?"><TwoSoftmaxes here="probabilities" onOpen={onOpen} /></Sec>
         <Sec t="Likely is not the same as true">
@@ -65,10 +65,10 @@ export function ChancesPage({ onOpen, weights, stations }: OutPageProps) {
           <p>Nothing in this step checks a fact, which is one reason why a model can say something wrong and sound sure of it.</p>
         </Sec>
         <Sec t="The exact maths">
-          <p><code>chance = e<sup>score</sup> ÷ sum of e<sup>score</sup> over all words</code>. The number e is about 2.718. Raising it to a score always gives a positive number, however low the score.</p>
+          <p><code>chance = e<sup>score</sup> ÷ sum of e<sup>score</sup> over all tokens</code>. The number e is about 2.718. Raising it to a score always gives a positive number, however low the score.</p>
           <div className="jr-scroll">
             <table className="jr-tbl fi-num-tbl">
-              <thead><tr><th>Word</th><th>score</th><th>e<sup>score</sup></th><th>chance</th></tr></thead>
+              <thead><tr><th>Token</th><th>score</th><th>e<sup>score</sup></th><th>chance</th></tr></thead>
               <tbody>
                 {rows.map((r) => <tr key={r.id}><td>{nameOf(r.text)}</td><td className="num">{signed(r.logit, 2)}</td><td className="num"><ExpNumber score={r.logit} /></td><td className="num">{chance(r.p)}</td></tr>)}
                 <tr><td colSpan={2}><b>all {j.vocab.toLocaleString()} added up</b></td><td className="num"><b><ExpNumber score={total} /></b></td><td className="num"><b>100%</b></td></tr>
@@ -80,13 +80,13 @@ export function ChancesPage({ onOpen, weights, stations }: OutPageProps) {
         </Sec>
         <StepTail
           partId="probabilities" onOpen={onOpen} weights={weights}
-          mixup={<p>The model does not know that it is unsure. It can only spread its chances: one word far ahead, or many words close together. You see the difference here, but a chat app shows you just the word.</p>}
+          mixup={<p>The model does not know that it is unsure. It can only spread its chances: one token far ahead, or many tokens close together. You see the difference here, but a chat app shows you just the token.</p>}
           quiz={{ q: `The model gives ${quotedWord(best.text)} a chance of ${odds(best.p)}. What does that tell you?`, options: [
             { t: "Texts like this one often go on that way", ok: true, why: "Right. The chance is about what usually comes next, not about what is true." },
             { t: "It is right with that certainty", why: "No fact has been checked. The number is about how such a text usually goes on." },
           ] }}
           change={<>
-            <p>Press a word below to ban it, boost it (add 5 to its score) or pick it yourself.</p>
+            <p>Press a token below to ban it, boost it (add 5 to its score) or pick it yourself.</p>
             <div className="fi-change">{stations.probs?.()}</div>
             <div className="fi-links"><PartLink to="sampling" onOpen={onOpen}>See what the settings do next</PartLink></div>
           </>}

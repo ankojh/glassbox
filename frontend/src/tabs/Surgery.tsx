@@ -56,7 +56,7 @@ export function Surgery() {
       <>
         <TabHead
           title="Surgery"
-          sub="Load a compatible local model below before rewiring RoPE, norms, attention, activation, and layer order."
+          sub="Load a model below first. Then you can switch its parts off or reorder them: positions (RoPE), norms, attention, activation and layers."
           analogy="Like choosing an engine before changing its configuration."
         />
         <ModelPicker />
@@ -69,8 +69,8 @@ export function Surgery() {
       <>
         <TabHead
           title="Surgery"
-          sub="State-space / hybrid models use explicit recurrent-memory capabilities. Edit decay or state cells in the workbench below; legacy layer-order and attention surgery controls are disabled."
-          analogy="Like tuning the learned decay and state memory of a recurrent block instead of rewiring attention heads."
+          sub="Change how the loaded state-space model (SSM) remembers: edit its decay or its memory cells in the workbench below. The switches for attention and layer order are off for this model."
+          analogy="Like changing how quickly someone’s notes fade."
         />
         <ModelPicker />
         {info?.model?.untrained && (
@@ -84,7 +84,7 @@ export function Surgery() {
           <span>
             SSM layers {JSON.stringify(s.ssm_layers)} · attention layers {JSON.stringify(s.attention_layers)} · state dim N={s.state_dim}, inner size {s.inner_size}, conv kernel {s.conv_kernel}.
             {" "}Recurrent state + conv buffer is fixed-size and distinct from attention KV. Unavailable attention tools: {JSON.stringify(s.unavailable_attention_tools)}.
-            {" "}Legacy attention/KV/cross-attention surgery controls and causal layer-order surgery are unsupported for this architecture.
+            {" "}Switches for attention, KV cache, cross-attention and layer order do not work on this kind of model.
           </span>
         </div>
         <div style={{ height: 16 }} />
@@ -100,8 +100,8 @@ export function Surgery() {
       <>
         <TabHead
           title="Surgery"
-          sub="Encoder / encoder-decoder models use fixed distinct masks and separate caches. Use the cross-attention workbench below for source span masking, cross-attention scaling/head ablation, stepping and cache interventions."
-          analogy="Like rewiring only the cross-attention bridge while the bidirectional encoder and causal decoder keep their own fixed masks."
+          sub="In the workbench below, hide part of the source text, scale how strongly the model looks at it (cross-attention), switch off heads, or change the caches. The masks of this kind of model are fixed."
+          analogy="Like changing the bridge between two rooms while the rooms stay as they are."
         />
         <ModelPicker />
         {info?.model?.untrained && (
@@ -136,8 +136,8 @@ export function Surgery() {
     <>
       <TabHead
         title="Surgery"
-        sub="Alter how the forward pass runs—position encoding, norms, attention, activation, and layer order—without changing weights. Changes stay scoped to this private workspace."
-        analogy="Like rewiring the engine while it runs — skipping cylinders, changing gears, or turning off safeguards."
+        sub="Switch parts of the model off, change them or reorder them, and see what breaks: positions (rotary position embedding, or RoPE), norms, attention, activation and layers. The learned weights stay the same, and only your own workspace changes."
+        analogy="Like rewiring the engine while it runs — skipping a cylinder or changing the gears."
       >
         <button className="btn" onClick={() => act("/knobs/reset")}>Reset all knobs</button>
       </TabHead>

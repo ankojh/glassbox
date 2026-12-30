@@ -53,7 +53,7 @@ export function MaskPage({ onOpen, weights }: AttnPageProps) {
         {d ? (
           <>
             {off && (
-              <div className="fi-layer-notice" role="status"><p>The causal mask is switched off in layer {layerNum}. Words can look ahead.{rule.hidden.length > 0 && " Hidden words stay hidden from the others."}</p></div>
+              <div className="fi-layer-notice" role="status"><p>The causal mask is switched off in layer {layerNum}. Tokens can look ahead.{rule.hidden.length > 0 && " Hidden tokens stay hidden from the others."}</p></div>
             )}
             <LitWords places={words} share={() => 0} asking={row} blocked={(i) => why(row, i) !== null} onPick={setPick} label="Your words. Pick one to see what it may look at." />
             <div className="fa-tri" style={{ ["--n" as string]: words.length }} role="table" aria-label="Who may look at whom: rows look, columns are looked at">
@@ -72,12 +72,12 @@ export function MaskPage({ onOpen, weights }: AttnPageProps) {
               ))}
             </div>
             <Say>
-              {words.every((c) => why(row, c) === null) ? <>{quotedWord(text(row))} may look at every word shown here.</>
-                : [...words].some((c) => ["hidden", "window", "ahead"].includes(why(row, c) ?? "")) ? <>{quotedWord(text(row))} may not look at the faded words.</>
-                : <>{quotedWord(text(row))} may read itself and what came before it, not the faded words after it.</>}
-              {reasons.size > 1 && " −∞ (minus infinity) is the score a blocked word gets, so its share becomes 0%"}
+              {words.every((c) => why(row, c) === null) ? <>{quotedWord(text(row))} may look at every token shown here.</>
+                : [...words].some((c) => ["hidden", "window", "ahead"].includes(why(row, c) ?? "")) ? <>{quotedWord(text(row))} may not look at the faded tokens.</>
+                : <>{quotedWord(text(row))} may read itself and what came before it, not the faded tokens after it.</>}
+              {reasons.size > 1 && " −∞ (minus infinity) is the score a blocked token gets, so its share becomes 0%"}
               {reasons.has("hidden") || reasons.has("window") || reasons.has("ahead")
-                ? `; striped squares are blocked because ${[reasons.has("hidden") && "you hid that word", reasons.has("window") && "it is too far back", reasons.has("ahead") && "its place number is ahead"].filter(Boolean).join(" or ")}.`
+                ? `; striped squares are blocked because ${[reasons.has("hidden") && "you hid that token", reasons.has("window") && "it is too far back", reasons.has("ahead") && "its place number is ahead"].filter(Boolean).join(" or ")}.`
                 : reasons.size > 1 && "."}
             </Say>
           </>
@@ -88,12 +88,12 @@ export function MaskPage({ onOpen, weights }: AttnPageProps) {
         <Sec t="What happens" open>
           {off ? (
             <p>
-              The model learned by guessing each next word, with every later word blocked, so that it could not simply read the answer. That
-              block is called the <strong>causal mask</strong>. You switched it off here.{rule.hidden.length > 0 && " The words you hid are still blocked for other words."}
+              The model learned by guessing each next token, with every later token blocked, so that it could not simply read the answer. That
+              block is called the <strong>causal mask</strong>. You switched it off here.{rule.hidden.length > 0 && " The tokens you hid are still blocked for other tokens."}
             </p>
           ) : (
             <p>
-              The model learns by guessing each next word. If a word could look ahead, it would simply read the answer. So every score
+              The model learns by guessing each next token. If a token could look ahead, it would simply read the answer. So every score
               for a later token is replaced before shares are worked out. This is the <strong>causal mask</strong>.
             </p>
           )}
@@ -102,7 +102,7 @@ export function MaskPage({ onOpen, weights }: AttnPageProps) {
           <Sec t="In your text">
             <p>
               The last token, {quotedWord(j.last.text)}, has nothing after it, so it may look at {seen === T ? <>all <strong>{T}</strong> tokens</> : <><strong>{seen}</strong> of the <strong>{T}</strong> tokens</>}.
-              {off ? "Earlier tokens may also see later words you have left visible." : "Every earlier token was held back in the same way when it was read."}
+              {off ? "Earlier tokens may also see later tokens you have left visible." : "Every earlier token was held back in the same way when it was read."}
             </p>
             {rule.hidden.length > 0
               ? <p><strong>Hidden by you:</strong> {rule.hidden.slice(0, 6).map((i) => quotedWord(text(i))).join(", ")}{rule.hidden.length > 6 ? ` and ${rule.hidden.length - 6} more` : ""}. The same trick is used: every other token gets −∞ as {rule.hidden.length > 1 ? "their" : "its"} score.</p>
@@ -117,7 +117,7 @@ export function MaskPage({ onOpen, weights }: AttnPageProps) {
         <Sec t="The exact maths">
           <p>
             {rule.causal && <>Row <code>i</code> cannot see column <code>j</code> when <code>j &gt; i</code>. </>}
-            {rule.hidden.length > 0 && "Other tokens cannot see hidden words. "}
+            {rule.hidden.length > 0 && "Other tokens cannot see hidden tokens. "}
             A blocked score becomes <code>−∞</code>. Softmax gives it <code>e<sup>−∞</sup> = 0</code> before any edits to the shares.
           </p>
         </Sec>
@@ -129,10 +129,10 @@ export function MaskPage({ onOpen, weights }: AttnPageProps) {
         )}
         <StepTail
           partId="mask" onOpen={onOpen} weights={weights}
-          mixup={<p>The mask does not delete later words. The whole text is read in one go, and the triangle makes each token behave as if the later ones were not written yet.</p>}
-          quiz={{ q: "Why can’t a word look at later words?", options: [
+          mixup={<p>The mask does not delete later tokens. The whole text is read in one go, and the triangle makes each token behave as if the later ones were not written yet.</p>}
+          quiz={{ q: "Why can’t a token look at later tokens?", options: [
             { t: "It is learning to predict them, so looking ahead would give away the answer", ok: true, why: "Right. Blocking what comes later forces the model to predict from the past alone." },
-            { t: "Later words have larger ID numbers", why: "IDs have nothing to do with it. Only the order in the text counts." },
+            { t: "Later tokens have larger ID numbers", why: "IDs have nothing to do with it. Only the order in the text counts." },
           ] }}
           change={<>
             <p>Switch the mask off in Surgery (“causal mask”), or hide a token on the Tokenizer page, then come back here.</p>

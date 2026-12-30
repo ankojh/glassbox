@@ -27,7 +27,7 @@ import { cacheWarning } from "../journey/steps";
 import { chance, computeSamplerPreview, pickSlices } from "../samplerPreview";
 import type { Views, Walk } from "./data";
 import { Slider, Waiting } from "./kit";
-import { CHAPTERS, GLASS_HASH, walkHash, type StepId } from "./plan";
+import { GLASS_HASH, chaptersOf, walkHash, type StepId } from "./plan";
 import "./choose.css";
 import {
   AppendBoundary3D,
@@ -63,7 +63,7 @@ const fullLimitOf = (W: Walk): number | null => {
 };
 const done = (W: Walk) => endState(W.j) === "closed" || fullLimitOf(W) !== null;
 const pickLabel = (W: Walk) =>
-  W.answer?.ends ? "the end marker" : ready(W) ? namedWord(ready(W)!.text) : "the next piece";
+  W.answer?.ends ? "the end marker" : ready(W) ? namedWord(ready(W)!.text) : "the next token";
 const tail = (text: string, n: number) => (Array.from(text).length > n ? "…" + Array.from(text).slice(-n).join("") : text);
 
 /** The model's own leader compared with what the first page showed (rounded percent). */
@@ -134,7 +134,7 @@ function LastList({ W }: Props) {
       )}
       {count && (
         <p className="w-note">
-          {count < W.T ? `Last ${count} of ${many(W.T, "piece")}` : many(W.T, "piece")} · {W.dim.toLocaleString()} numbers each
+          {count < W.T ? `Last ${count} of ${many(W.T, "token")}` : many(W.T, "token")} · {W.dim.toLocaleString()} numbers each
         </p>
       )}
       {W.out ? (
@@ -273,15 +273,15 @@ function Compare({ W }: Props) {
           )}
         </div>
       ) : error ? (
-        <p role="alert" className="w-note">Couldn’t load that row. Choose another piece.</p>
+        <p role="alert" className="w-note">Couldn’t load that row. Choose another token.</p>
       ) : (
         <div className="wc-dot-wait">
           <Waiting forWhat={`the row for ${quotedWord(word.text)}`} />
         </div>
       )}
-      <div className="wc-ranks" role="group" aria-label="Highest-scoring next pieces">
+      <div className="wc-ranks" role="group" aria-label="Highest-scoring next tokens">
         <div className="wc-label w-note">
-          <span>Choose a piece</span>
+          <span>Choose a token</span>
           <span>Score (logit)</span>
         </div>
         {rows.map((r) => (
@@ -388,7 +388,7 @@ function Chances({ W, temperature }: Props & { temperature?: number }) {
       ) : (
         <div className="wc-odds">
           <div className="w-note">
-            <span>Piece</span>
+            <span>Token</span>
             <span>Estimated chance</span>
           </div>
           {shown.map((r, i) => (
@@ -432,7 +432,7 @@ function chanceSum(W: Walk) {
         )}
       </p>
       <p>
-        Across all {W.vocab.toLocaleString()} pieces, the weights add up to about {num(total, 7)}. So{" "}
+        Across all {W.vocab.toLocaleString()} tokens, the weights add up to about {num(total, 7)}. So{" "}
         {quotedWord(a.text)} gets 1 ÷ {num(total, 7)} ≈ <b>{num(a.p * 100, 6)}%</b>.
       </p>
       {b && gap !== null && b.p > 0 && (
@@ -501,7 +501,7 @@ function Settings({ W }: Props) {
               "No draw · highest score wins"
             ) : (
               <>
-                <b>{many(preview.alive, "piece")} left</b>
+                <b>{many(preview.alive, "token")} left</b>
                 {preview.rows[0] && (
                   <>
                     {" "}
@@ -543,12 +543,12 @@ function settingsSum(W: Walk) {
   return (
     <>
       <p>
-        Temperature divides every score before softmax. Top-k keeps the highest scores. Top-p keeps the leading pieces
-        until their chances add up to its cutoff. Min-p drops pieces far behind the leader.
+        Temperature divides every score before softmax. Top-k keeps the highest scores. Top-p keeps the leading tokens
+        until their chances add up to its cutoff. Min-p drops tokens far behind the leader.
       </p>
       {steps.map((s) => (
         <p key={s.stage}>
-          <b>{s.label}</b> · {many(s.alive, "piece")}
+          <b>{s.label}</b> · {many(s.alive, "token")}
           {s.top[0] && <>, led by {quotedWord(s.top[0].text)} at {chance(s.top[0].p)}</>}.
           {s.stage === "temperature" && steps[1] === s && top && cfg.temperature > 0 && (
             <>
@@ -623,7 +623,7 @@ function Draw({ W }: Props) {
         {cut && u !== null && would && (
           <p className="w-note">
             Without your settings, point <b>{num(u)}</b> would land on{" "}
-            {would.id === undefined ? "one of the other words not listed by name" : <><b>{quotedWord(would.text)}</b> ({chance(would.p)})</>}.
+            {would.id === undefined ? "one of the other tokens not listed by name" : <><b>{quotedWord(would.text)}</b> ({chance(would.p)})</>}.
           </p>
         )}
         <DrawInterval3D
@@ -649,7 +649,7 @@ function Draw({ W }: Props) {
         </div>
         {zoom && (
           <>
-            <ChanceLine tall slices={slices} hot={chosen.id} from={zoom[0]} to={zoom[1]} point={u} label="Enlarged around the chosen piece" />
+            <ChanceLine tall slices={slices} hot={chosen.id} from={zoom[0]} to={zoom[1]} point={u} label="Enlarged around the chosen token" />
             <p className="w-note">Close up around the point</p>
           </>
         )}
@@ -674,7 +674,7 @@ function DrawSum({ W }: Props) {
   const s = pickSlices(flow, preview).find((x) => x.chosen);
   return (
     <>
-      <p>Lay the remaining chances end to end, largest first. Pick the first piece whose running total reaches the random point <i>u</i>.</p>
+      <p>Lay the remaining chances end to end, largest first. Pick the first token whose running total reaches the random point <i>u</i>.</p>
       {s && preview.u !== null && (
         <p>
           {quotedWord(c.text)} runs from {num(s.start, 10)} to {num(s.start + s.p, 10)}. The random point is{" "}
@@ -709,7 +709,7 @@ function Append({ W }: Props) {
       <div className="wc-append-head">
         <div className="wc-label w-note">
           <span>{asked === null ? "Text so far" : "Reply"}</span>
-          <span>{many(W.T, "piece")} committed</span>
+          <span>{many(W.T, "token")} committed</span>
         </div>
         <div className="wc-status-row" aria-label="Append status">
           <span className="wc-pill">Committed: <b>{W.T.toLocaleString()}</b></span>
@@ -757,17 +757,17 @@ function Append({ W }: Props) {
               ? <>All {fullAt!.toLocaleString()} places are full, so nothing more can be added.</>
               : c
                 ? <>Preview only · next to add: <b>{pickLabel(W)}</b> (becomes position #{(W.T + 1).toLocaleString()})</>
-                : "Waiting for the next piece…"}
+                : "Waiting for the next token…"}
         </p>
       </div>
       <AppendBoundary3D W={W} pending={c} closed={closed} full={fullAt} />
       {!done(W) && (
         <div className="wc-loop-pill" aria-hidden="true">
-          <span>{many(W.T, "piece")}</span>
+          <span>{many(W.T, "token")}</span>
           <span>→</span>
-          <b>+ {c ? (about ? `end marker ${c.text}` : nameOf(c.text)) : "1 piece"}</b>
+          <b>+ {c ? (about ? `end marker ${c.text}` : nameOf(c.text)) : "1 token"}</b>
           <span>→</span>
-          <span>{many(W.T + 1, "piece")}</span>
+          <span>{many(W.T + 1, "token")}</span>
           <span>↺</span>
         </div>
       )}
@@ -844,11 +844,11 @@ function Memory({ W }: Props) {
         <div className="wc-empty-cache" role="status">
           <div className="wc-status-row">
             <span className="wc-pill">0 saved slots</span>
-            <span className="wc-pill warn">{many(W.T, "piece")} missing</span>
+            <span className="wc-pill warn">{many(W.T, "token")} missing</span>
             {pendingPiece && <span className="wc-pill">Pending: {nameOf(pendingPiece.text)}</span>}
           </div>
           <p className="w-note">
-            No lists are saved yet. All {many(W.T, "piece")} are missing from the cache and will be worked out on the next pass.
+            No lists are saved yet. All {many(W.T, "token")} are missing from the cache and will be worked out on the next pass.
           </p>
         </div>
         {warning && <p className="wc-warn" role="status">{warning}</p>}
@@ -1035,7 +1035,7 @@ function Memory({ W }: Props) {
       {/* Selected slot readout */}
       <div className="wc-trace-readout" aria-live="polite">
         <b>Slot {selectedMeta.slot}</b> · {nameOf(selectedMeta.text)}
-        {selectedMeta.ctx !== null ? ` (text piece #${selectedMeta.ctx + 1}` : " (not in text"}
+        {selectedMeta.ctx !== null ? ` (text token #${selectedMeta.ctx + 1}` : " (not in text"}
         {selectedMeta.pos !== undefined && selectedMeta.pos !== selectedMeta.slot
           ? `, position ${selectedMeta.pos})`
           : ")"} ·{" "}
@@ -1057,7 +1057,7 @@ function Memory({ W }: Props) {
             <thead>
               <tr>
                 <th>Slot</th>
-                <th>Piece</th>
+                <th>Token</th>
                 <th>Status</th>
                 <th>Key</th>
                 <th>Value</th>
@@ -1100,7 +1100,7 @@ function Memory({ W }: Props) {
               })}
               {missingShown.map((m) => (
                 <tr key={`missing-${m.i}`} className="wc-row-missing">
-                  <td className="wc-slot-col">Piece #{m.i + 1}</td>
+                  <td className="wc-slot-col">Token #{m.i + 1}</td>
                   <th>{nameOf(m.text)}</th>
                   <td>
                     <span className="wc-pill warn">Missing</span>
@@ -1112,7 +1112,7 @@ function Memory({ W }: Props) {
               {!showAllRows && missing.length > missingShown.length && (
                 <tr className="wc-row-missing">
                   <td colSpan={5} className="w-note">
-                    + {missing.length - missingShown.length} more missing pieces not in cache
+                    + {missing.length - missingShown.length} more missing tokens not in cache
                   </td>
                 </tr>
               )}
@@ -1146,12 +1146,12 @@ function Memory({ W }: Props) {
         <div className="wc-pair">
           <div>
             <small>With no memory</small>
-            {many(W.T + 1, "piece")}
+            {many(W.T + 1, "token")}
           </div>
           <span aria-hidden="true">→</span>
           <div>
             <small>To work out now</small>
-            <em className="wc-blue">1 piece</em>
+            <em className="wc-blue">1 token</em>
           </div>
         </div>
       )}
@@ -1167,7 +1167,7 @@ function MemorySum({ W }: Props) {
   return (
     <>
       <p>
-        For each piece, every KV set in each layer stores two lists: one key and one value.
+        For each token, every KV set in each layer stores two lists: one key and one value.
         {heads > sets && sets > 0 && (
           <> This model groups {many(heads, "query head")} across {many(sets, "KV set")} ({Number((heads / sets).toFixed(2))} Q per KV).</>
         )}
@@ -1175,18 +1175,18 @@ function MemorySum({ W }: Props) {
       {width && (
         <p>
           2 × {many(sets, "set")} × {many(width, "number")} × {many(W.layers, "layer")} ={" "}
-          <b>{(2 * sets * width * W.layers).toLocaleString()} numbers</b> per piece.
+          <b>{(2 * sets * width * W.layers).toLocaleString()} numbers</b> per token.
         </p>
       )}
       <p>
         {cacheWarning(W.j) ??
           (fullLimitOf(W) !== null
-            ? `With all ${many(W.T, "piece")} saved and all ${fullLimitOf(W)!.toLocaleString()} places full, no new piece can be added here.`
-            : `With all ${many(W.T, "piece")} saved, adding a piece takes the work for ${W.T + 1} − ${W.T} = 1 new piece.`)}
+            ? `With all ${many(W.T, "token")} saved and all ${fullLimitOf(W)!.toLocaleString()} places full, no new token can be added here.`
+            : `With all ${many(W.T, "token")} saved, adding a token takes the work for ${W.T + 1} − ${W.T} = 1 new token.`)}
       </p>
       {fullLimitOf(W) === null && (
         <p>
-          Over the next {ten} words, the cache processes {ten} pieces instead of re-reading {without.toLocaleString()}.
+          Over the next {ten} tokens, the cache processes {ten} instead of re-reading {without.toLocaleString()}.
         </p>
       )}
     </>
@@ -1302,7 +1302,7 @@ function Stop({ W }: Props) {
           <strong>{stopChanceLabel}</strong>
           <p>
             {end === "closed"
-              ? <>The last piece was end marker <code className="wc-marker-inline">{j.last.text}</code> (ID {j.last.id.toLocaleString()}).</>
+              ? <>The last token was end marker <code className="wc-marker-inline">{j.last.text}</code> (ID {j.last.id.toLocaleString()}).</>
               : !stops.length
                 ? "This model has no end marker."
                 : j.ignoreEnd
@@ -1333,7 +1333,7 @@ function Stop({ W }: Props) {
               <i style={{ width: `${Math.max(1, pctUsed)}%` }} />
             </div>
           )}
-          <p>“Keep going” pauses after {many(PLAY_LIMIT, "piece")}.</p>
+          <p>“Keep going” pauses after {many(PLAY_LIMIT, "token")}.</p>
         </div>
         <div className={reason.kind === "stop_phrase" ? "hot" : ""}>
           <p className="w-note">You can end it</p>
@@ -1352,7 +1352,7 @@ function stopSum(W: Walk) {
   const { j } = W, stops = stopTokens(j.flow), oddsVal = stopOdds(j);
   const fullAt = fullLimitOf(W);
   if (endState(j) === "closed") {
-    return <p>Piece {W.T} is {j.last.text}, end marker number {j.last.id}. This reply has stopped.</p>;
+    return <p>Token {W.T} is {j.last.text}, end marker number {j.last.id}. This reply has stopped.</p>;
   }
   if (fullAt !== null) {
     return <p>All {fullAt.toLocaleString()} places in this model’s context are in use. This reply has stopped.</p>;
@@ -1380,8 +1380,8 @@ function stopSum(W: Walk) {
         </>
       )}
       <p>
-        “Keep going” adds at most {PLAY_LIMIT} pieces per press. The text would then have {W.T} + {PLAY_LIMIT} ={" "}
-        {W.T + PLAY_LIMIT} pieces if there is room.
+        “Keep going” adds at most {PLAY_LIMIT} tokens per press. The text would then have {W.T} + {PLAY_LIMIT} ={" "}
+        {W.T + PLAY_LIMIT} tokens if there is room.
       </p>
     </>
   );
@@ -1393,19 +1393,19 @@ function story(W: Walk): Record<Exclude<StepId, "recap">, string> {
   const { j } = W, top = topRow(W);
   const topLine = top
     ? `To see how likely ${quotedWord(top.text)} is, turn scores into shares again. It gets ${odds(top.p)}.`
-    : "To see how likely each piece is, turn scores into shares again.";
+    : "To see how likely each token is, turn scores into shares again.";
   return {
-    job: "To write a reply, guess one piece at a time.",
+    job: "To write a reply, guess one token at a time.",
     speakers: "To tell who’s talking, mark each turn with a name.",
     pieces: "To handle unfamiliar words, split the text into tokens.",
     ids: "To find a token again, give it a number in the dictionary.",
     "only-a-place": "Nearby numbers can mean very different things → measure likeness instead.",
     row: `To describe each token, look up its ${W.dim.toLocaleString()} numbers.`,
-    space: "To see which words are used alike, look for neighbours on the map.",
+    space: "To see which tokens are used alike, look for neighbours on the map.",
     places: "To keep track of order, add the numbers for each place.",
-    notes: "To carry what a piece learns, keep adding to its notes.",
+    notes: "To carry what a token learns, keep adding to its notes.",
     alone: "To see what’s missing, try guessing with the starting notes alone.",
-    needed: "To find clues, look back at the other pieces.",
+    needed: "To find clues, look back at the other tokens.",
     plan: "To use those clues, each layer looks back and then thinks.",
     "up-to-here": `To see a search up close, follow the notes to layer ${W.layer}.`,
     level: "To compare fairly, bring the notes to an even level.",
@@ -1415,7 +1415,7 @@ function story(W: Walk): Record<Exclude<StepId, "recap">, string> {
     key: "To be found, wear a label. That’s the key.",
     value: "To give something useful, make an offer. That’s the value.",
     tables: "To make three lists from the same notes, use three learned tables.",
-    position: "To show how far apart two pieces are, turn the question and the label.",
+    position: "To show how far apart two tokens are, turn the question and the label.",
     score: "To measure a match, multiply in pairs and add.",
     reach: "To see the match, measure how far the label points along the question.",
     scores: "To soften big gaps, divide the scores by the square root of the head size.",
@@ -1425,7 +1425,7 @@ function story(W: Walk): Record<Exclude<StepId, "recap">, string> {
     heads: "To search for different clues at once, use several heads.",
     join: "To combine their findings, pass them through a table.",
     add: "To keep the old notes too, add the new findings to them.",
-    think: "To work out what the clues mean, each piece uses the MLP.",
+    think: "To work out what the clues mean, each token uses the MLP.",
     widen: "To test for many patterns, spread the notes across detectors.",
     bend: j.model.gated
       ? "To control what gets through, give each detector a gate."
@@ -1436,15 +1436,15 @@ function story(W: Walk): Record<Exclude<StepId, "recap">, string> {
     "the-rest": "To finish the notes, repeat the same moves with new tables.",
     "whole-way": "To trace what was gathered, follow the looks through the layers.",
     "one-list": `To guess what follows ${W.me}, take only its finished notes.`,
-    compare: `To find what fits, score all ${many(W.vocab, "piece")} — the same move as query × key.`,
+    compare: `To find what fits, score all ${many(W.vocab, "token")} — the same move as query × key.`,
     chances: topLine,
     settings: "To control how daring the reply is, reshape or trim the chances.",
     draw: j.preview.greedy
       ? "To take the leader every time, skip the random draw."
       : j.preview.alive === 1 && !j.preview.approximate
-        ? "Only one piece is left after settings, so the draw is certain."
-        : "To pick one piece, land a random point on the line of chances.",
-    append: "To guess again, add the chosen piece to the text.",
+        ? "Only one token is left after settings, so the draw is certain."
+        : "To pick one token, land a random point on the line of chances.",
+    append: "To guess again, add the chosen token to the text.",
     memory: "To save work, keep the earlier keys and values.",
     stop: "To end the loop, write an end marker, reach a limit, or press Stop.",
   };
@@ -1461,18 +1461,16 @@ function Recap({ W }: Props) {
         ? "Stopped · Full"
         : reason.kind === "stop_phrase"
           ? reason.label
-          : `${many(W.T, "piece")} · Open`;
+          : `${many(W.T, "token")} · Open`;
   const [draft, setDraft] = useState<string | null>(null);
   const [allOpen, setAllOpen] = useState(false);
   return (
     <div className="wc-recap-wrap">
       <nav className="wc-recap-path" aria-label="Path overview">
-        {CHAPTERS.map(({ id, name }, i) => {
-          const steps = W.steps.filter((s) => s.ch === id && s.id !== "recap");
-          if (!steps.length) return null;
+        {chaptersOf(W.steps).map(({ id, name, n, steps }) => {
           return (
             <a key={id} className="wc-path-node" href={walkHash(steps[0].id)}>
-              <span className="wc-path-num">{i + 1}</span>
+              <span className="wc-path-num">{n}</span>
               <b>{name}</b>
               <small>{steps.length} {steps.length === 1 ? "step" : "steps"}</small>
             </a>
@@ -1483,19 +1481,17 @@ function Recap({ W }: Props) {
         </span>
       </nav>
       <div className="wc-label">
-        <span className="w-note">{W.steps.filter((s) => s.id !== "recap").length} steps for this model and text</span>
+        <span className="w-note">{W.steps.length} steps for this model and text, counting this one</span>
         <button className="w-quiet" onClick={() => setAllOpen(!allOpen)}>
           {allOpen ? "Collapse chapters" : "Expand all"}
         </button>
       </div>
       <div className="wc-recap">
-        {CHAPTERS.map(({ id, name }, i) => {
-          const steps = W.steps.filter((s) => s.ch === id && s.id !== "recap");
-          if (!steps.length) return null;
+        {chaptersOf(W.steps).map(({ id, name, n, steps }) => {
           return (
             <details key={`${id}-${allOpen}`} open={allOpen || id === "job"}>
               <summary>
-                <span>{i + 1}</span>
+                <span>{n}</span>
                 {name}
                 <small>{steps.length}</small>
               </summary>
@@ -1564,11 +1560,11 @@ export const views: Views = {
         : W.out
           ? `Final ${W.out.norm.kind === "layernorm" ? "LayerNorm" : "RMSNorm"}`
           : `Final ${W.j.model.norm}`,
-    head: () => ["Only one list goes on.", "The newest piece’s."],
+    head: () => ["Only one list goes on.", "The newest token’s."],
     why: (W) =>
       W.has.several
-        ? <>The other lists have done their work: they were there to be looked at. The next word follows {W.me}, so its notes decide.</>
-        : <>There is only one piece here, so its finished notes decide what comes next.</>,
+        ? <>The other lists have done their work: they were there to be looked at. The next token follows {W.me}, so its notes decide.</>
+        : <>There is only one token here, so its finished notes decide what comes next.</>,
     what: (W) => {
       const { before, after } = W.j.flow.final;
       const off = W.out?.norm.enabled === false;
@@ -1581,20 +1577,20 @@ export const views: Views = {
         </>
       );
     },
-    next: () => "How does a list turn into a word?",
+    next: () => "How does a list turn into a token?",
     value: (W) => num(W.j.flow.final.after, 3),
     picture: LastList,
     exact: normSum,
   },
   compare: {
     term: () => "Unembedding",
-    head: () => ["Hold it against every word.", "The same move as question and label."],
-    why: (W) => <>We have {W.dim.toLocaleString()} numbers and need a word. The dictionary gives every word a list of its own — so compare.</>,
+    head: () => ["Hold it against every token.", "The same move as question and label."],
+    why: (W) => <>We have {W.dim.toLocaleString()} numbers and need a token. The dictionary gives every token a list of its own, so compare.</>,
     what: (W) => {
       const top = topRow(W);
       return (
         <>
-          Multiply pair by pair and add up, once for each of the <b>{many(W.vocab, "piece")}</b>. It’s the same dot
+          Multiply pair by pair and add up, once for each of the <b>{many(W.vocab, "token")}</b>. It’s the same dot
           product as query against key, using {(W.out?.tied ?? W.j.model.tied) ? "the same table as at the start" : "an output table"}.
           {top && <> <b>{spoken(top.text)}</b> scores highest with <b>{scoreFmt(top.logit)}</b>.</>}
         </>
@@ -1608,7 +1604,7 @@ export const views: Views = {
   chances: {
     term: () => "Softmax, again",
     head: () => ["From scores to chances.", "The same move as the shares."],
-    why: (W) => <>Scores can be negative and have no fixed total. We need chances above zero that add up to 100% across all {W.vocab.toLocaleString()} pieces.</>,
+    why: (W) => <>Scores can be negative and have no fixed total. We need chances above zero that add up to 100% across all {W.vocab.toLocaleString()} tokens.</>,
     what: (W) => {
       const top = topRow(W);
       if (!top) return <>This is the same softmax used inside attention, applied once to every dictionary score.</>;
@@ -1629,7 +1625,7 @@ export const views: Views = {
   settings: {
     term: () => "Sampling settings",
     head: () => ["How daring may it be?", "Your settings decide."],
-    why: () => "Always taking the favourite makes text stiff and repetitive. Taking anything makes it nonsense. Settings choose something in between.",
+    why: () => "Always taking the favourite can make text stiff and repetitive. Taking anything can make it nonsense. Settings choose something in between. They change how a token is picked, not what the model knows.",
     what: (W) => {
       const p = W.j.preview, top = topRow(W);
       return (
@@ -1640,8 +1636,8 @@ export const views: Views = {
             : p.greedy
               ? <> With greedy mode on, the favourite{top ? ` ${quotedWord(top.text)}` : ""} always wins.</>
               : p.alive === 1
-                ? <> Before them, {top ? <>{quotedWord(top.text)} had <b>{odds(top.p)}</b></> : "there were many options"}. With yours, <b>only 1 piece is left</b>.</>
-                : <> With yours, <b>{many(p.alive, "piece")}</b> remain in play.</>}
+                ? <> Before them, {top ? <>{quotedWord(top.text)} had <b>{odds(top.p)}</b></> : "there were many options"}. With yours, <b>only 1 token is left</b>.</>
+                : <> With yours, <b>{many(p.alive, "token")}</b> remain in play.</>}
         </>
       );
     },
@@ -1661,9 +1657,9 @@ export const views: Views = {
       W.j.preview.greedy
         ? ["Skip the draw.", "Take the highest score."]
         : W.j.preview.alive === 1 && !W.j.preview.approximate
-          ? ["Only one word is left.", "Chance has nothing to decide."]
+          ? ["Only one token is left.", "Chance has nothing to decide."]
           : ["Then it picks one.", "Where the random point lands."],
-    why: () => "Even after the settings run, the model needs one piece to add next — not a list of chances.",
+    why: () => "Even after the settings run, the model needs one token to add next — not a list of chances.",
     what: (W) => {
       const p = W.j.preview, c = ready(W), top = topRow(W);
       if (p.greedy) {
@@ -1676,16 +1672,16 @@ export const views: Views = {
         return cut ? (
           <>
             The model gave <b>{spoken(top.text)}</b> <b>{pay.exact}</b>
-            {pay.differs ? ` (${pay.round})` : ""}, leaving room for other words. Your settings left only{" "}
+            {pay.differs ? ` (${pay.round})` : ""}, leaving room for other tokens. Your settings left only{" "}
             <b>{spoken(c.text)}</b>, so it fills the whole line and wins wherever the point lands.
           </>
         ) : (
-          <>Every word gets a stretch as wide as its chance. Here {spoken(c.text)} already fills the line, so chance has nothing to decide.</>
+          <>Every token gets a stretch as wide as its chance. Here {spoken(c.text)} already fills the line, so chance has nothing to decide.</>
         );
       }
       return (
         <>
-          Every remaining word gets a stretch as wide as its chance, and a random point picks where it lands.
+          Every remaining token gets a stretch as wide as its chance, and a random point picks where it lands.
           {c && <> Here it lands on <b>{spoken(c.text)}</b>.</>}
         </>
       );
@@ -1698,47 +1694,47 @@ export const views: Views = {
   append: {
     term: () => "Append",
     head: () => ["Add it,", "and begin again."],
-    why: () => "One piece is rarely a full reply. To write the next one, the model needs the piece it just chose at the end of the text.",
+    why: () => "One token is rarely a full reply. To write the next one, the model needs the token it just chose at the end of the text.",
     what: (W) => {
       const end = endState(W.j), c = ready(W);
       if (end === "closed") return <>The model wrote an end marker, so this reply is finished. Press Start again or write a new prompt.</>;
       const fullAt = fullLimitOf(W);
-      if (fullAt !== null) return <>All {fullAt.toLocaleString()} places are taken, so no more pieces can be added.</>;
+      if (fullAt !== null) return <>All {fullAt.toLocaleString()} places are taken, so no more tokens can be added.</>;
       return (
         <>
-          Adding {c ? <b>{pickLabel(W)}</b> : "the new piece"} makes a text of <b>{many(W.T + 1, "piece")}</b>. Every
+          Adding {c ? <b>{pickLabel(W)}</b> : "the new token"} makes a text of <b>{many(W.T + 1, "token")}</b>. Every
           step on this path updates live for the longer text.
           {end === "about" && " Because this pick is an end marker, adding it closes the reply."}
         </>
       );
     },
     next: () => "Does it start all over again?",
-    value: (W) => many(W.T, "piece"),
+    value: (W) => many(W.T, "token"),
     picture: Append,
     exact: (W) => (
       <>
         <p>
-          Current length: {many(W.T, "piece")}.
+          Current length: {many(W.T, "token")}.
           {fullLimitOf(W) !== null
             ? <> All {fullLimitOf(W)!.toLocaleString()} places are full.</>
-            : !done(W) && <> After adding the next pick: {W.T} + 1 = {many(W.T + 1, "piece")}.</>}
+            : !done(W) && <> After adding the next pick: {W.T} + 1 = {many(W.T + 1, "token")}.</>}
         </p>
-        {W.j.written > 0 && <p>The model has written {many(W.j.written, "piece")} in this reply so far.</p>}
+        {W.j.written > 0 && <p>The model has written {many(W.j.written, "token")} in this reply so far.</p>}
       </>
     ),
   },
   memory: {
     term: () => "KV cache",
     head: () => ["It does not start from nothing.", "Earlier keys and values stay."],
-    why: (W) => <>Re-reading all {many(W.T, "piece")} from scratch for every new word would repeat the same work again and again.</>,
+    why: (W) => <>Re-reading all {many(W.T, "token")} from scratch for every new token would repeat the same work again and again.</>,
     what: (W) =>
       W.has.causal ? (
         <>
-          Because earlier pieces cannot look ahead, the new piece changes nothing about them. So each layer keeps their
-          labels and offers in the <b>KV cache</b>, and only the newest piece goes through.
+          Because earlier tokens cannot look ahead, the new token changes nothing about them. So each layer keeps their
+          keys (K) and values (V) in the <b>KV cache</b>, and only the newest token goes through.
         </>
       ) : (
-        <>This model is not set to block looks ahead, so earlier keys and values may change when a piece is added.</>
+        <>This model is not set to block looks ahead, so earlier keys and values may change when a token is added.</>
       ),
     next: () => "When is it finished?",
     value: (W) => (W.j.model.heads > W.j.model.kvHeads ? `${W.j.model.heads}Q/${W.j.model.kvHeads}KV` : `${W.j.model.kvHeads} KV sets`),
@@ -1748,7 +1744,7 @@ export const views: Views = {
   stop: {
     term: () => "Stopping",
     head: () => ["When is it finished?", "End marker, limit, or you."],
-    why: () => "Left alone, the loop would keep adding one piece forever. Something has to decide when the reply is done.",
+    why: () => "Left alone, the loop would keep adding one token forever. Something has to decide when the reply is done.",
     what: (W) => {
       const end = endState(W.j), oddsVal = stopOdds(W.j), after = afterSettings(W.j);
       const fullAt = fullLimitOf(W);
@@ -1786,8 +1782,8 @@ export const views: Views = {
   recap: {
     term: () => "The whole path",
     head: () => ["Now you can say it back.", "Every step, in one sentence."],
-    why: () => "Zooming into dozens of pieces can hide the whole picture. Putting them side by side turns the details into a story.",
-    what: (W) => <>Here are the {W.steps.filter((s) => s.id !== "recap").length} steps for this model and text, grouped by chapter. Tap any line to jump straight back to it.</>,
+    why: () => "Zooming into dozens of steps can hide the whole picture. Putting them side by side turns the details into a story.",
+    what: (W) => <>Here are the {W.steps.length} steps for this model and text, counting this one, grouped by chapter. Tap any line to jump straight back to it.</>,
     next: () => "Start again from the first step",
     picture: Recap,
   },

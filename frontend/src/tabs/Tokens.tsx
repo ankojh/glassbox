@@ -42,8 +42,8 @@ function Playground() {
         </div>
       </div>
       <Explain title="Why tokens matter">
-        <p>The model never sees letters. It sees a list of integers like the ones above. Common words are one token, rare ones are split into pieces, and the leading space is part of the token (shown as <code>Ġ</code> in the raw piece). " cat" and "cat" are different tokens.</p>
-        <p>This explains classic failures: counting letters in a word, spelling backwards and arithmetic on long numbers all require information the model only sees in chunks.</p>
+        <p>The model receives a list of token IDs like the ones above, not the text itself. A common word may be one token or several, depending on the tokenizer. Spaces can affect the split: a leading space is often part of the token (shown as <code>Ġ</code> in the raw piece), so " cat" and "cat" can become different tokens.</p>
+        <p>This explains classic failures: counting letters in a word, spelling backwards and arithmetic on long numbers all need details inside a token, which the model is not given one by one. A tokenizer that uses single bytes does not have this problem, but needs many more tokens.</p>
       </Explain>
     </Card>
   );
@@ -222,8 +222,8 @@ export function Tokens() {
       <TabHead
         title="Tokens"
         info="token"
-        sub="See how text splits into token ids, edit the chat format, and adjust token positions or visibility."
-        analogy="Like cutting a sentence into Lego bricks — the model only ever reads and writes those pieces."
+        sub="See your text cut into tokens. A token can be a word, part of a word, punctuation or a space, and each has an ID number. The tokenizer decides where to cut, often with byte-pair encoding (BPE). You can also edit the chat format, and move or hide tokens."
+        analogy="Like cutting a sentence into building bricks. The model only ever reads and writes those bricks."
       />
       <div className="grid2">
         <Playground />

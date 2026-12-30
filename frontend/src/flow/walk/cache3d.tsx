@@ -369,7 +369,7 @@ export function AppendBoundary3D({
   const listRows = useMemo<ListRow[]>(() => {
     const rows: ListRow[] = [];
     if (omitted > 0) {
-      rows.push({ name: `Earlier ${omitted} pieces`, value: "committed", detail: `positions 1–${omitted}` });
+      rows.push({ name: `Earlier ${omitted} tokens`, value: "committed", detail: `positions 1–${omitted}` });
     }
     for (const t of tailTokens) {
       const isAsking = t.i === W.pos;
@@ -403,22 +403,22 @@ export function AppendBoundary3D({
   return (
     <div className="wc-3d-wrap">
       <Scene
-        label={`Append boundary: ${many(T, "piece")} committed${showPending && pending ? `, ${nameOf(pending.text)} pending at position ${T + 1}` : closed ? ", reply closed at end marker" : showWall ? ", context limit reached" : ""}`}
+        label={`Append boundary: ${many(T, "token")} committed${showPending && pending ? `, ${nameOf(pending.text)} pending at position ${T + 1}` : closed ? ", reply closed at end marker" : showWall ? ", context limit reached" : ""}`}
         list={listRows}
-        listHead={["Position / piece", "State"]}
+        listHead={["Position / token", "State"]}
         from={[0, 2.85, Math.max(7.6, spanX * 1.18)]}
         look={[0, 0.65, 0]}
         legend={legend}
         note={
           <>
-            {omitted > 0 && <>Showing last {tailTokens.length} of {many(T, "piece")}. </>}
+            {omitted > 0 && <>Showing last {tailTokens.length} of {many(T, "token")}. </>}
             {showPending
-              ? "Solid blocks sit on the baseline and are already written in the text; the dashed frame is only a preview until you press Add the word."
+              ? "Solid blocks sit on the baseline and are already written in the text; the dashed frame is only a preview until you press Add the token."
               : closed
                 ? "The end marker closed the reply. Nothing new is pending."
                 : showWall
                   ? "Every place in this model's context is filled."
-                  : "Waiting for a confirmed preview piece."}
+                  : "Waiting for a confirmed preview token."}
           </>
         }
       >
@@ -710,12 +710,12 @@ export function CacheSlice3D({
         name: `Slot ${s.slot} · ${nameOf(s.text)}`,
         value: valStr,
         on: s.slot === selectedSlot,
-        detail: `${cls.label}${s.ctx !== null ? ` · text piece ${s.ctx + 1}` : " · not in text"}${posDetail}`,
+        detail: `${cls.label}${s.ctx !== null ? ` · text token ${s.ctx + 1}` : " · not in text"}${posDetail}`,
       };
     });
     if (showMissingOutline) {
       rows.push({
-        name: `${many(missing.length, "missing piece")}`,
+        name: `${many(missing.length, "missing token")}`,
         value: "—",
         detail: "In current text, not stored in cache",
       });
@@ -759,7 +759,7 @@ export function CacheSlice3D({
       <Scene
         label={`KV cache strengths for ${layerLabel}, ${kvSetLabel}, showing ${metric === "both" ? "key and value" : metric === "k" ? "key" : "value"} L2 norms across saved slots`}
         list={listRows}
-        listHead={["Slot / piece", metric === "k" ? "Key norm" : metric === "v" ? "Value norm" : "Key / Value norm"]}
+        listHead={["Slot / token", metric === "k" ? "Key norm" : metric === "v" ? "Value norm" : "Key / Value norm"]}
         onSelectRow={(idx) => {
           if (idx < shownSlots.length) onSelectSlot(shownSlots[idx].slot);
         }}
@@ -947,7 +947,7 @@ export function StopPath3D({
   const gateColor = halted ? c.sparkDeep : endAbout ? c.spark : c.blue;
   const continueColor = halted ? c.pale : c.blue;
   const stopColor = halted ? c.sparkDeep : endAbout ? c.spark : c.pale;
-  const latestLegendLabel = latestIsGenerated ? "Generated piece" : "Latest prompt piece";
+  const latestLegendLabel = latestIsGenerated ? "Generated token" : "Latest prompt token";
 
   // All nodes sit flush on the floor plane (at.y = 0)
   const nodes = useMemo<Box[]>(() => [
@@ -986,8 +986,8 @@ export function StopPath3D({
 
   const listRows = useMemo<ListRow[]>(() => [
     {
-      name: latestIsGenerated ? "1 · Latest added" : "1 · Latest prompt piece",
-      value: many(W.T, "piece"),
+      name: latestIsGenerated ? "1 · Latest added" : "1 · Latest prompt token",
+      value: many(W.T, "token"),
       detail: `${latestIsGenerated ? "Generated" : "From prompt"}: ${nameOf(W.j.last.text)}`,
     },
     { name: "2 · Check stop", value: stopChanceLabel, detail: reason.detail },
@@ -1027,7 +1027,7 @@ export function StopPath3D({
   return (
     <div className="wc-3d-wrap">
       <Scene
-        label={`Decision path after ${latestIsGenerated ? "appending a generated piece" : "the latest prompt piece"}: ${reason.label}. ${reason.detail}`}
+        label={`Decision path after ${latestIsGenerated ? "appending a generated token" : "the latest prompt token"}: ${reason.label}. ${reason.detail}`}
         list={listRows}
         listHead={["Stage", "State"]}
         from={[0, 4.1, 8.9]}

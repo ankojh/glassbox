@@ -43,11 +43,11 @@ export function NextPage({ onOpen, weights, stations, acts }: OutPageProps) {
         <Joining />
         <WriteButtons acts={acts} j={j} />
         <Say>
-          {end === "closed" ? <>Everything here is now part of the text. The model never goes back to change a word.</>
+          {end === "closed" ? <>Everything here is now part of the text. The model never goes back to change a token.</>
             : end === "about" ? <>The marker goes to the end of the text like any other token, but a chat app does not show it. It only tells the app to stop asking.</>
             : j.full !== null ? <>{c && <>It would be {spoken(c.text)}. </>}To go on, the text has to be shorter first.</>
-            : c ? <>{spoken(c.text)} goes to the end of the text, and from then on the model reads it like any other word. It cannot take it back.</>
-            : <>The picked word goes to the end of the text.</>}
+            : c ? <>{spoken(c.text)} goes to the end of the text, and from then on the model reads it like any other token. It cannot take it back.</>
+            : <>The picked token goes to the end of the text.</>}
         </Say>
       </div>
 
@@ -72,9 +72,9 @@ export function NextPage({ onOpen, weights, stations, acts }: OutPageProps) {
           mixup={<p>The model does not read a sentence over and improve it before you see it. What appears word by word on your screen is being written right then.</p>}
           quiz={{ q: "The model has just written a wrong word. Can it take it back?", options: [
             { t: "No, it can only go on from there", ok: true, why: "Right. It can write “sorry, I meant …”, but the wrong word stays in the text it reads." },
-            { t: "Yes, it checks every word again at the end", why: "There is no such step. Each word is final as soon as it is picked." },
+            { t: "Yes, it checks every token again at the end", why: "There is no such step. Each token is final as soon as it is picked." },
           ] }}
-          change={<><p>Add words one at a time, or let it run.</p><div className="fi-change">{stations.append?.()}</div></>}
+          change={<><p>Add tokens one at a time, or let it run.</p><div className="fi-change">{stations.append?.()}</div></>}
         />
       </div>
     </>

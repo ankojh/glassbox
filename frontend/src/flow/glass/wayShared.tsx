@@ -48,14 +48,14 @@ export function WordBar() {
   const why = j.locked ? "Rerun your change first, so these numbers match the rest of the page" : undefined;
   return (
     <div className="fi-layer-bar fa-bar" role="group" aria-label="Choose the piece of text to follow">
-      <button type="button" className="fi-step-btn" disabled={j.locked || j.tokIdx <= 0} onClick={() => j.setTokIdx(j.tokIdx - 1)} aria-label="Previous piece">‹</button>
+      <button type="button" className="fi-step-btn" disabled={j.locked || j.tokIdx <= 0} onClick={() => j.setTokIdx(j.tokIdx - 1)} aria-label="Previous token">‹</button>
       <div className={`fi-layer-picker-pill${j.locked ? " is-disabled" : ""}`}>
         <span className="fi-layer-picker-face" aria-hidden="true"><span className="fw-face">{quotedWord(t.text)}</span><span className="fi-caret">▾</span></span>
-        <select className="fi-layer-select" aria-label="Piece to follow" data-testid="way-token" value={j.tokIdx} disabled={j.locked} title={why} onChange={(e) => j.setTokIdx(Number(e.target.value))}>
+        <select className="fi-layer-select" aria-label="Token to follow" data-testid="way-token" value={j.tokIdx} disabled={j.locked} title={why} onChange={(e) => j.setTokIdx(Number(e.target.value))}>
           {j.flow.tokens.map((x, i) => <option key={i} value={i}>{isPart(x.text) ? "part of a character" : tokenCaption(x.text).replace(/^·(?=\S)/, "")} (place {i})</option>)}
         </select>
       </div>
-      <button type="button" className="fi-step-btn" disabled={j.locked || j.tokIdx >= n - 1} onClick={() => j.setTokIdx(j.tokIdx + 1)} aria-label="Next piece">›</button>
+      <button type="button" className="fi-step-btn" disabled={j.locked || j.tokIdx >= n - 1} onClick={() => j.setTokIdx(j.tokIdx + 1)} aria-label="Next token">›</button>
     </div>
   );
 }
@@ -149,8 +149,8 @@ export function Chips({ places, extra, all, ids, mates }: {
   const shown = Array.from({ length: b - a }, (_, k) => (base ? base[a + k] : a + k));
   return (
     <>
-      <div className={`fw-chips${ids ? " ids" : ""}`} role="group" aria-label="The pieces of the text, in order. Press one to follow it.">
-        {a > 0 && <span className="fw-gap">{many(a, "piece")} before</span>}
+      <div className={`fw-chips${ids ? " ids" : ""}`} role="group" aria-label="The tokens of the text, in order. Press one to follow it.">
+        {a > 0 && <span className="fw-gap">{many(a, "token")} before</span>}
         {shown.map((i) => {
           const t = flow.tokens[i], mate = mates && i >= mates[0] && i <= mates[1] && i !== tokIdx;
           return (
@@ -159,13 +159,13 @@ export function Chips({ places, extra, all, ids, mates }: {
             </button>
           );
         })}
-        {b < length && <span className="fw-gap">{many(length - b, "piece")} after</span>}
+        {b < length && <span className="fw-gap">{many(length - b, "token")} after</span>}
       </div>
       {(shown.length < n || whole) && n > 1 && (
         <div className="fi-links">
           {(!whole || n > 48 || places.length < n) && (
             <button type="button" className="fi-pill-link" aria-expanded={whole} onClick={() => setWhole(!whole)}>
-              {whole ? "Show less" : `Show all ${many(n, "piece")}${extra}`}
+              {whole ? "Show less" : `Show all ${many(n, "token")}${extra}`}
             </button>
           )}
           {whole && b - a < n && <button type="button" className="fi-pill-link" onClick={() => setRoom(room + 1000)}>Show 1,000 more</button>}
@@ -178,7 +178,7 @@ export function Chips({ places, extra, all, ids, mates }: {
 /** Which odd signs are on the chips, so only those are explained. */
 export function Signs({ texts }: { texts: string[] }) {
   const dot = texts.some((t) => /^ /.test(t)), line = texts.some((t) => t.includes("\n")), part = texts.some(isPart);
-  const list = [dot && "· is a space, and belongs to the piece after it", line && "↵ is a line break", part && <><Ring /> is only part of a character</>].filter(Boolean);
+  const list = [dot && "· is a space, and belongs to the token after it", line && "↵ is a line break", part && <><Ring /> is only part of a character</>].filter(Boolean);
   return list.length ? <p className="fw-signs">{list.map((x, i) => <span key={i}>{x}</span>)}</p> : null;
 }
 
@@ -230,8 +230,8 @@ export function Replay({ steps }: { steps: MergeStep[] }) {
   const rows = steps.map((s, i) => ({ s, i })).filter(({ i }) => all || steps.length <= 14 || i < 5 || i > last - 5);
   return (
     <>
-      <div className="fw-replay" role="table" aria-label="The pieces after every step">
-        <div role="row" className="head"><span role="columnheader">Pieces so far</span><span role="columnheader">Rule used</span></div>
+      <div className="fw-replay" role="table" aria-label="The tokens after every step">
+        <div role="row" className="head"><span role="columnheader">Tokens so far</span><span role="columnheader">Rule used</span></div>
         {rows.map(({ s, i }, k) => {
           const made = madeIn(s);
           return (
@@ -256,9 +256,9 @@ const nameOf = (piece: string) => {
   return text === null ? "part of a character" : quotedWord(text);
 };
 function PieceSentence({ parts, n }: { parts: string[]; n: number }) {
-  if (parts.length === 1) return <p>{n === 0 ? "It is a single byte, so there was nothing to join." : `After ${many(n, "step")} everything is joined, so it is one piece.`}</p>;
-  if (parts.length === 2) return <p>No rule joins {nameOf(parts[0])} and {nameOf(parts[1])}, so it stops here with two pieces.</p>;
-  return <p>No rule joins any of these neighbours, so it stops here with {parts.length} pieces.</p>;
+  if (parts.length === 1) return <p>{n === 0 ? "It is a single byte, so there was nothing to join." : `After ${many(n, "step")} everything is joined, so it is one token.`}</p>;
+  if (parts.length === 2) return <p>No rule joins {nameOf(parts[0])} and {nameOf(parts[1])}, so it stops here with two tokens.</p>;
+  return <p>No rule joins any of these neighbours, so it stops here with {parts.length} tokens.</p>;
 }
 
 /** Open one of the sections further down the page and go there. */

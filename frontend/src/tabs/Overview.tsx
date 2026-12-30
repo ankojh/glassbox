@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import { decode } from "../api";
 import { Section } from "../shell/SectionNavigation";
 import { useApi, useLab, TabId } from "../store";
-import { Card, Empty, Explain, Seg, Skeleton, Stat, TabHead, Loading } from "../components/ui";
+import { Card, Empty, NoPrompt, Explain, Seg, Skeleton, Stat, TabHead, Loading } from "../components/ui";
 import { Info } from "../components/Info";
 import { Narrator } from "../components/Narrator";
 import { big, bytes, fmt } from "../lib/color";
@@ -505,8 +505,8 @@ export function Overview() {
     <>
       <TabHead
         title="Overview"
-        sub="Click any block in the architecture diagram to inspect and edit that part of the active local model."
-        analogy="Like a cutaway blueprint of an engine: every part you can inspect or tweak is wired together on one conveyor belt."
+        sub="The loaded model on one map. Press a block to look inside that part or change it."
+        analogy="Like a cutaway drawing of an engine."
       >
         <button type="button" className="btn primary" disabled={wait !== null} onClick={() => void openLesson(0)}>Start the guided tour</button>
       </TabHead>
@@ -519,7 +519,7 @@ export function Overview() {
       )}
       {modelUnloaded ? (
         <div style={{ marginTop: 16 }}>
-          <Empty>No model is loaded in this workspace. Choose a compatible local checkpoint above; durable records and files stay in the same private workspace.</Empty>
+          <Empty>No model is loaded. Pick one above to see its parts. Your saved records and files are still here.</Empty>
         </div>
       ) : (
       <>
@@ -535,7 +535,7 @@ export function Overview() {
                 <li>Edit decay scale or a recurrent state cell, apply or compare against baseline, and reset edits.</li>
                 <li>Compare fixed recurrent memory with attention KV growth; attention tools are marked unavailable for pure SSM.</li>
                 <li>Check sequential ↔ chunked parity with gradients, reset independence, branch isolation and hand fixture.</li>
-                <li>Route stepping, gradients, replay and checkpoint snapshots through explicit recurrent memory capabilities.</li>
+                <li>Step, replay, compute gradients and save snapshots, all from the same workbench.</li>
               </ol>
             ) : info?.arch?.cross?.enabled ? (
               <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
@@ -550,7 +550,7 @@ export function Overview() {
               </ol>
             ) : (
               <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-                <li>Press <b>Step</b> on the left a few times, then open <b>Sampling</b> to see how each token was chosen.</li>
+                <li>Press <b>Step</b> in the Context panel a few times, then open <b>Sampling</b> to see how each token was chosen.</li>
                 <li>Click a token, open <b>Residual → logit lens</b>, and watch the prediction form layer by layer.</li>
                 <li>Open <b>Attention</b>, find a head that looks at the previous token, and ablate it.</li>
                 <li>Build a steering vector in <b>Residual</b> and generate again.</li>
@@ -569,7 +569,7 @@ export function Overview() {
       ) : (
         <>
           <ContextWorkbench compact />
-          {state?.tokens.length ? <Skyline /> : <Empty>Apply a prompt to see the 3D view.</Empty>}
+          {state?.tokens.length ? <Skyline /> : <NoPrompt />}
         </>
       )}
       <div style={{ height: 16 }} />

@@ -16,7 +16,7 @@ function LearnedShare({ weights, layerNum }: Pick<AttnPageProps, "weights"> & { 
   const lw = weightsForLayer(weights, layerNum);
   const rows = [
     { name: "All MLPs", n: weights.allMlp }, { name: "All attention", n: weights.allAttention },
-    { name: weights.output ? "Word tables, in and out" : "Word table", n: weights.embedding + weights.output },
+    { name: weights.output ? "Token tables, in and out" : "Token table", n: weights.embedding + weights.output },
     { name: "Table of places", n: weights.positions },
     { name: "Everything else", n: weights.total - weights.allMlp - weights.allAttention - weights.embedding - weights.positions - weights.output },
   ].filter((r) => r.n > 0);
@@ -116,18 +116,18 @@ export function MlpPage({ onOpen, weights, stations }: AttnPageProps & { station
       <div className="fi-sections">
         <Sec t="What happens" open>
           <p>
-            Attention has just brought in what other words had to offer. Now each word works with what it has, on its own. Its list of numbers is
-            opened out wide, {m?.kind === "plain" ? "a curve" : "a gate"} lets some of it through, and what is left is folded back and added to the word’s own list.
+            Attention has just brought in what other tokens had to offer. Now each token works with what it has, on its own. Its list of numbers is
+            opened out wide, {m?.kind === "plain" ? "a curve" : "a gate"} lets some of it through, and what is left is folded back and added to the token’s own list.
           </p>
-          <p>Every word goes through the same shape, and none sees another. Many papers call the MLP a <strong>feed-forward network</strong>, or FFN.</p>
+          <p>Every token goes through the same shape, and none sees another. Many papers call the MLP a <strong>feed-forward network</strong>, or FFN.</p>
         </Sec>
         {m && d && (
           <Sec t="In your text">
             {busy.length > 1 && (
               <p>
-                The same {m.width.toLocaleString()} neurons check every word, and each word wakes its own set: {m.tokens.busy[busy[0]].toLocaleString()} for{" "}
+                The same {m.width.toLocaleString()} neurons check every token, and each token wakes its own set: {m.tokens.busy[busy[0]].toLocaleString()} for{" "}
                 {quotedWord(j.flow.tokens[busy[0]].text)}, {m.tokens.busy[busy[busy.length - 1]].toLocaleString()} for {quotedWord(j.flow.tokens[busy[busy.length - 1]].text)}{" "}
-                and {m.busy.toLocaleString()} for the last token. A neuron counts when it reaches at least 5% of the strongest one for that word.
+                and {m.busy.toLocaleString()} for the last token. A neuron counts when it reaches at least 5% of the strongest one for that token.
               </p>
             )}
             <p>
@@ -138,27 +138,27 @@ export function MlpPage({ onOpen, weights, stations }: AttnPageProps & { station
         )}
         <Sec t="What is it for?">
           <p>
-            Attention moves information between words; the MLP does something with it. Much of what the model knows, such as which city belongs to
+            Attention moves information between tokens; the MLP does something with it. Much of what the model knows, such as which city belongs to
             which country, seems to sit in the MLP tables: in experiments, changing a few of them changed a single fact.
           </p>
           <p>That is a finding, not a rule. Facts are spread over many neurons and layers, attention takes part too, and nobody can point at the one place where a fact is kept.</p>
         </Sec>
         <Sec t="The exact maths">
           {m?.kind === "plain"
-            ? <p><code>MLP(x) = W<sub>down</sub> · {curve!.name}(W<sub>up</sub> · x)</code>, where <code>x</code> is the word’s evened-out list. This model has no gate.</p>
+            ? <p><code>MLP(x) = W<sub>down</sub> · {curve!.name}(W<sub>up</sub> · x)</code>, where <code>x</code> is the token’s evened-out list. This model has no gate.</p>
             : <p>
-                <code>MLP(x) = W<sub>down</sub> · ({curve?.name ?? "SiLU"}(W<sub>gate</sub> · x) ⊙ (W<sub>up</sub> · x))</code>, where <code>x</code> is the word’s evened-out
+                <code>MLP(x) = W<sub>down</sub> · ({curve?.name ?? "SiLU"}(W<sub>gate</sub> · x) ⊙ (W<sub>up</sub> · x))</code>, where <code>x</code> is the token’s evened-out
                 list and ⊙ means: multiply number by number.
               </p>}
           <p>The four tiles are this one line, a piece at a time. {typeof step.maths === "function" && step.maths(j)}</p>
         </Sec>
         <Sec t="Its share of the learned numbers"><LearnedShare weights={weights} layerNum={layerNum} /></Sec>
         {shapes && <ShapesSection shapes={shapes} />}
-        <Sec t="Common mix-up"><p>{step.mixup} Whatever a word knows about the others here, attention brought in before.</p></Sec>
+        <Sec t="Common mix-up"><p>{step.mixup} Whatever a token knows about the others here, attention brought in before.</p></Sec>
         <Sec t="Quick check">
-          <QuizBox quiz={{ q: `Which words can the MLP look at while it works on ${quotedWord(j.flow.tokens[busy[0] ?? last].text)}?`, options: [
-            { t: "Only that word", ok: true, why: "Right. It works with that word’s own list, which already holds what attention brought in." },
-            { t: "That word and everything before it", why: "That is attention. The MLP gets one word’s list and never sees another." },
+          <QuizBox quiz={{ q: `Which tokens can the MLP look at while it works on ${quotedWord(j.flow.tokens[busy[0] ?? last].text)}?`, options: [
+            { t: "Only that token", ok: true, why: "Right. It works with that token’s own list, which already holds what attention brought in." },
+            { t: "That token and everything before it", why: "That is attention. The MLP gets one token’s list and never sees another." },
           ] }} />
         </Sec>
         <Sec t="Change it">

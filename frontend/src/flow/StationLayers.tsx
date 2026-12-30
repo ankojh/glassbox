@@ -296,7 +296,7 @@ export function StationLayers({
           <Skeleton kind="bars" rows={4} />
         ) : (
           <>
-            <p className="faint" style={{ margin: "0 0 8px" }}>One box per layer: L0 is layer 0{flow.layers[0]?.name === "embed" && ", emb is the start before it"}. Under its name stands the word the model would choose if it stopped there. The dot · is a space.</p>
+            <p className="faint" style={{ margin: "0 0 8px" }}>One box per layer: L0 is layer 0{flow.layers[0]?.name === "embed" && ", emb is the start before it"}. Under its name stands the token the model would choose if it stopped there. The dot · is a space.</p>
             <div className="flow-layers">
               {flow.layers.map((l, idx) => {
                 const st = heatStyle("seq", 0.6 * Math.sqrt(l.guess.p));

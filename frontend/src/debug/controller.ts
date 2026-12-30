@@ -289,7 +289,7 @@ function describeRun(snap: ControlSnapshot, autoChain: boolean): string {
   if (snap.state === "complete") return `Run complete · ${snap.stop_reason ?? "done"} · ${steps} steps`;
   if (snap.state === "cancelled") return `Run stopped · ${snap.stop_reason ?? "cancelled"}`;
   if (snap.state === "failed") return `Run failed · ${snap.stop_reason ?? "failed"}`;
-  if (snap.state === "expired") return "Run expired · lease ran out";
+  if (snap.state === "expired") return "Run ended · no contact for too long (lease expired)";
   if (snap.stop_reason === "pause_requested") return `Paused at ${op} · ${steps} steps`;
   if (snap.stop_reason === "breakpoint") {
     const hit = snap.history?.last_break_hit;
@@ -314,8 +314,8 @@ function recoveryHint(err: CallError & { kind: "control" }): string {
     const state = r?.state ? ` (state ${r.state})` : "";
     return `That action is not valid right now${state}. Check valid actions and the stop reason.`;
   }
-  if (err.code === "expired") return "The control lease expired and staged work was discarded. Restart or use v1.";
-  if (err.code === "busy") return "Another live control or v1 generation owns the session. Wait, stop it, or let its lease expire.";
+  if (err.code === "expired") return "The run ended because it had no contact for too long (its lease expired). Changes you had not applied were dropped. Start a new run to carry on.";
+  if (err.code === "busy") return "The model is busy with another Debug run or with generating text. Wait for it to finish or stop it. A run left alone ends by itself.";
   if (err.code === "command_conflict") return "That command id was already used for a different request. Use a new action.";
   if (err.code === "failed") return "The pass failed and staged work was discarded. Restart to try again.";
   if (err.code === "unauthorized" || err.code === "not_found") return "This tab no longer owns the control.";
@@ -344,7 +344,7 @@ function syncV1State(reason: string, controlKey: string) {
       if (key !== controlKey) return;
       if (s && typeof s.revision === "number") {
         useLab.getState().setState(s);
-        logLine("info", `v1 state synced after ${reason} (session revision ${s.revision}).`);
+        logLine("info", `Live session read again after ${reason} (session revision ${s.revision}).`);
       }
     })
     .catch(() => {})
@@ -355,7 +355,7 @@ function syncV1State(reason: string, controlKey: string) {
 
 // ---------------------------------------------------------- ownership/errors
 function setOwnershipLost(message: string, code: string, status: number) {
-  const hint = "This tab no longer owns the live control. It may have been closed, expired, or replaced. Forget the local control to start again once the session is free.";
+  const hint = "This tab no longer controls the run. It may have ended, or another run took its place. Forget it here to start a new one.";
   setD({
     ownershipLost: true,
     ownershipMessage: `${code ? `${code}: ` : ""}${message}`,
@@ -955,7 +955,7 @@ async function sendStartRequest(cfg: DebugStartConfig, expectedRevision: number,
   }
   if (err.code === "stale" && attempt < 1) {
     pendingRemove(id);
-    logLine("warn", `Start revision ${expectedRevision} was stale; refreshing v1 state and retrying start.`);
+    logLine("warn", `Start revision ${expectedRevision} was stale; reading the live session again and retrying start.`);
     const sres = await callApi(() => api.get<LabState>("/state"));
     if (!sres.ok) {
       if (sres.err.kind === "transport") {
@@ -4350,7 +4350,7 @@ export function forgetLocalControl() {
     branchName: "",
     bookmarkLabel: "",
     slice: freshSliceState(undefined, false),
-    notice: "Forgot the local control. Any server-side control is left to its lease and staged work is discarded when it expires.",
+    notice: "This page forgot the run. If the server still has it, it ends by itself and changes you had not applied are dropped.",
   });
   lastHistoryKey = "";
   if (historyTimer != null && typeof window !== "undefined") {

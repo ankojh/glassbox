@@ -148,7 +148,7 @@ export function NormPage({
               {n.enabled && <>This model evens it out with <strong>{normName}</strong>: {isLayerNorm
                 ? "every number is measured from the average and divided by how far they spread."
                 : "every number is divided by the typical size of them all."}{" "}</>}
-              Only this copy goes to {targetName}; the word’s notes stay at {fmt(n.before, 1)}.
+              Only this copy goes to {targetName}; the token’s notes stay at {fmt(n.before, 1)}.
             </p>
           </>
         ) : (
@@ -164,7 +164,7 @@ export function NormPage({
           <summary>What happens</summary>
           <div className="fi-sec-body">
             <p>
-              Every layer adds to a word’s running notes (the <strong>residual stream</strong>), so the numbers grow and get uneven.
+              Every layer adds to a token’s running notes (the <strong>residual stream</strong>), so the numbers grow and get uneven.
               Before {targetName} reads them, a copy is brought to a steady level, like evening out the volume of a recording. The notes
               themselves stay as they are, and the next <strong>+</strong> adds to them.
             </p>
@@ -384,7 +384,7 @@ export function NormPage({
           <summary>Common mix-up</summary>
           <div className="fi-sec-body">
             <p>
-              The norm does <strong>not</strong> shrink the word’s notes. Only the copy that goes into {targetName} is evened out. In the
+              The norm does <strong>not</strong> shrink the token’s notes. Only the copy that goes into {targetName} is evened out. In the
               drawing of the layer you can see it: the notes go past the norm and meet the result of {targetName} at the{" "}
               <strong>+</strong>.
             </p>

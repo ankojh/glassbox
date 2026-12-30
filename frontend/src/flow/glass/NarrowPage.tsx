@@ -54,7 +54,7 @@ export function NarrowPage({ onOpen, weights }: AttnPageProps) {
       <div className="fi-sections">
         <Sec t="What happens" open>
           <p>
-            The wide list has done its job. One last learned table folds it back to the width of the word’s own list, so the result can be added
+            The wide list has done its job. One last learned table folds it back to the width of the token’s own list, so the result can be added
             to it. With that, one layer is complete.
           </p>
           <div className="fi-links"><PartLink to="add2" onOpen={onOpen}>Next: added to the stream</PartLink></div>
@@ -86,7 +86,7 @@ export function NarrowPage({ onOpen, weights }: AttnPageProps) {
                 : <>The neurons listed above and the other {m.others.n.toLocaleString()} pull against each other here, so part of what the strongest ones write is cancelled.</>}
             </p>
             {upset && <p>The result alone does not decide it either. Neuron {upset.a.n} has the larger result, {val(upset.a.act)} against {val(upset.b.act)}, yet neuron {upset.b.n} writes more, because its own list holds larger numbers.</p>}
-            {d && <p>The answer, of strength {fmt(m.answer.norm, 1)}, is then added to the word’s own list, which already has strength {fmt(d.stream.mid.norm, 1)}.</p>}
+            {d && <p>The answer, of strength {fmt(m.answer.norm, 1)}, is then added to the token’s own list, which already has strength {fmt(d.stream.mid.norm, 1)}.</p>}
           </Sec>
         )}
         <Sec t="The exact maths">

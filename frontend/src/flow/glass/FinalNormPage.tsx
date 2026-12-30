@@ -38,21 +38,21 @@ export function FinalNormPage({ onOpen, weights }: OutPageProps) {
           <span className="fi-eq-res"><u>→</u><span>{fmt(fin.after, 1)}<small>{off ? "the same: switched off" : "strength after the final norm"}</small></span></span>
         </div>
         <Say>
-          The next word is worked out from one list only: that of <Asker j={j} />.{" "}
+          The next token is worked out from one list only: that of <Asker j={j} />.{" "}
           {off ? <>The final norm is switched off, so its numbers go on as they are.</> : fin.before > fin.after ? <>Its numbers have grown layer by layer, and the final norm brings them back to an even strength.</> : <>The final norm brings its numbers to an even strength.</>}
         </Say>
       </div>
 
       <div className="fi-sections">
         <Sec t="What happens" open>
-          <p>After the last layer, every token has its finished list of {j.dim.toLocaleString()} numbers. The last token’s list is taken, levelled one more time and passed on to be compared with every word the model knows.</p>
+          <p>After the last layer, every token has its finished list of {j.dim.toLocaleString()} numbers. The last token’s list is taken, levelled one more time and passed on to be compared with every token the model knows.</p>
         </Sec>
         <Sec t="In your text">
           <p>
             Leaving layer {last}, the list of {quotedWord(j.last.text)} (place {j.flow.pos}) has a strength of {fmt(fin.before, 2)}. Strength is one number for a whole list: square all its numbers, add them up, take the root. In maths it is called the norm of the list.
             After the final norm it is {fmt(fin.after, 2)}.
           </p>
-          <p>From this list the model’s favourite for the next word is {quotedWord(j.flow.top[0].text)}.</p>
+          <p>From this list the model’s favourite for the next token is {quotedWord(j.flow.top[0].text)}.</p>
         </Sec>
         <Sec t="Why only the last list?">
           <p>
@@ -100,7 +100,7 @@ export function FinalNormPage({ onOpen, weights }: OutPageProps) {
         <StepTail
           partId="finalnorm" onOpen={onOpen} weights={weights}
           mixup={<p>In the layers, only a copy is levelled and the stream itself runs on untouched. Here the stream has reached its end, so the levelled list is the one that is used.</p>}
-          quiz={{ q: "Your text has many tokens. How many finished lists are used to choose the next word?", options: [
+          quiz={{ q: "Your text has many tokens. How many finished lists are used to choose the next token?", options: [
             { t: "One, the last token’s", ok: true, why: "Right. It has already collected what it needs from the others, through attention." },
             { t: "All of them, averaged", why: "Nothing is averaged. The others did their part earlier, when the last token looked back at them." },
           ] }}

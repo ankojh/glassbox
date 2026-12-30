@@ -6,7 +6,7 @@ import { quizFor } from "./quizzes";
 import { QuizBox } from "../journey/Tutorials";
 import { layerName } from "../layerOrder";
 import { useSketch, useWalk, type Walk, type Views, type Controls } from "./data";
-import { CHAPTERS, GLASS_HASH, clearestLook, isStepId, walkHash, type StepId } from "./plan";
+import { GLASS_HASH, chaptersOf, clearestLook, progressOf, savedStep, saveStep, walkHash, type StepId } from "./plan";
 import { Waiting } from "./kit";
 import "./walk.css";
 
@@ -17,15 +17,6 @@ import { views as thinkViews } from "./think";
 import { views as chooseViews } from "./choose";
 
 const ALL_VIEWS: Views = { ...numbersViews, ...problemViews, ...lookViews, ...thinkViews, ...chooseViews };
-
-const bookmark = "glassbox.flow.step";
-function resume(): StepId {
-  try {
-    const id = localStorage.getItem(bookmark);
-    if (id && isStepId(id)) return id;
-  } catch { /* Storage may be unavailable. */ }
-  return "job";
-}
 
 // Keep the reader's choices while a full page or the glass is open. A new sampler
 // result can have a new revision and still be about exactly the same text.
@@ -45,12 +36,19 @@ export function useReader(flow: FlowData | null) {
   };
 }
 
-export function FlowModes({ glass, openMap }: { glass?: boolean; openMap: () => void }) {
-  return <nav className="w-modes" aria-label="Flow views">
+/** The three ways to see Flow. The explanation starts open where a reader begins. */
+export function FlowModes({ glass, first, openMap }: { glass?: boolean; first?: boolean; openMap: () => void }) {
+  return <div className="w-views"><nav className="w-modes" aria-label="Flow views">
     <a href="#flow" aria-current={!glass ? "page" : undefined}>Step by step</a>
     <a href={GLASS_HASH} aria-current={glass ? "page" : undefined}>Glass</a>
     <button type="button" onClick={openMap}>Map</button>
-  </nav>;
+  </nav>
+  <details key={String(first)} open={first}>
+    <summary>What are these views?</summary>
+    <p>All three show the same model and your own text. <b>Step by step</b> explains one prediction, one idea at a time.{" "}
+      <b>Glass</b> is one long scene you slide through, from your text to the next token.{" "}
+      <b>Map</b> shows every part of the transformer on one page. Press a part to read about it.</p>
+  </details></div>;
 }
 
 type Props = Pick<Controls, "acts" | "prompt" | "write" | "openPart"> & {
@@ -74,13 +72,13 @@ export function WalkPage({ requested, reader, retry, ...controls }: Props) {
     if (j.head !== opened.head) j.setHead(opened.head);
   }, [j, opened]);
 
-  const W = useWalk(j, opened, requested ?? resume(), sketch, { ...controls, ...reader, custom: !!choice });
+  const W = useWalk(j, opened, requested ?? savedStep() ?? "job", sketch, { ...controls, ...reader, custom: !!choice });
   const { id, ch } = W.step;
   const [attempt, retryStep] = useState(0);
 
   useLayoutEffect(() => {
     if (location.hash !== walkHash(id)) history.replaceState(null, "", walkHash(id));
-    try { localStorage.setItem(bookmark, id); } catch { /* The address still works. */ }
+    saveStep(id);
   }, [id, requested]);
 
   const loading = !j.locked && !W.error && (
@@ -106,18 +104,16 @@ export function WalkPage({ requested, reader, retry, ...controls }: Props) {
 
   return <div className="w-root" data-walk={id}>
     <div className="w-top">
-      <FlowModes openMap={() => controls.openPart("transformer")} />
+      <FlowModes first={id === "job"} openMap={() => controls.openPart("transformer")} />
       {n > 0 && <a href={walkHash("job")}>Start again</a>}
     </div>
     <nav className="w-chapters" aria-label="Chapters">
-      {CHAPTERS.map(({ id, name }, i) => {
-        const first = W.steps.find((s) => s.ch === id);
-        if (!first) return null;
+      {chaptersOf(W.steps).map(({ id, name, n: i, steps: [first] }) => {
         const active = id === ch;
         return <a key={id} href={walkHash(first.id)} aria-current={active ? "step" : undefined}
-          aria-label={`Chapter ${i + 1}. ${name}`} title={name}
+          aria-label={`Chapter ${i}. ${name}`} title={name}
           className={W.steps.indexOf(first) < n && !active ? "passed" : ""}>
-          <span>{i + 1}</span><b>{name}</b>
+          <span>{i}</span><b>{name}</b>
         </a>;
       })}
     </nav>
@@ -143,8 +139,8 @@ function Step({ W, views }: { W: Walk; views: Views }) {
   const { step, steps } = W;
   const { ch, id, part } = step;
   const view = views[id];
-  const chapter = CHAPTERS.find((c) => c.id === ch)!;
-  const local = steps.filter((s) => s.ch === ch), at = local.indexOf(step);
+  const chapter = chaptersOf(steps).find((c) => c.id === ch)!;
+  const local = chapter.steps, at = local.indexOf(step);
   const n = steps.indexOf(step), back = steps[n - 1], next = steps[n + 1];
   const quiz = step.quiz && quizFor(step.quiz);
   const [lead, rest] = view?.head(W) ?? [id, ""];
@@ -161,7 +157,7 @@ function Step({ W, views }: { W: Walk; views: Views }) {
     : part ? partLabel(part, W.layer) : "";
   return <article className="w-step">
     <div className="w-title">
-      <p>{chapter.name} · Step {at + 1} of {local.length}</p>
+      <p data-testid="walk-progress">{progressOf(steps, step)}</p>
       <h1 ref={headline} tabIndex={-1}>{lead} <span>{rest}</span></h1>
     </div>
     <div className="w-visual">

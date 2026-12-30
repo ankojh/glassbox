@@ -55,11 +55,11 @@ const floorStopLabel = (W: Walk, slot: number) => {
 };
 const label = (W: Walk, i: number) => {
   const word = cleanWord(W.j.flow.tokens[i]?.text ?? "");
-  return word.length > 14 ? `Piece ${i + 1}` : word;
+  return word.length > 14 ? `Token ${i + 1}` : word;
 };
 const quotedLabel = (W: Walk, i: number) => {
   const word = cleanWord(W.j.flow.tokens[i]?.text ?? "");
-  return word.length > 14 ? `Piece ${i + 1}` : `“${word}”`;
+  return word.length > 14 ? `Token ${i + 1}` : `“${word}”`;
 };
 
 function towerCols(W: Walk, must: number[], N: number) {
@@ -300,13 +300,13 @@ export function TowerPicture({ W, from, to, at, all = false, onPick }: TowerProp
 
   const legend: LegendItem[] = [
     { color: c.blue, label: `Asking spine (${label(W, W.pos)}) & active layer`, shape: "line" },
-    { color: c.spark, label: single ? "Self-attention (1 piece)" : "Selected look target", shape: "dot" },
-    ...(!single ? [{ color: c.calm, label: "Earlier pieces (max head share, 0 = flat)", shape: "bar" as const }] : []),
+    { color: c.spark, label: single ? "Self-attention (1 token)" : "Selected look target", shape: "dot" },
+    ...(!single ? [{ color: c.calm, label: "Earlier tokens (max head share, 0 = flat)", shape: "bar" as const }] : []),
     ...(showEmbed ? [{ color: c.zero, label: "Embedding (before Layer 0)", shape: "line" as const }] : []),
     ...(!all && safeAt < N - 1 ? [{ color: c.pale, label: "Above current slot (not visited)", shape: "bar" as const }] : []),
   ];
 
-  const sceneLabel = `The notes of ${W.me} climb ${N} ${N === 1 ? "layer" : "layers"}${customOrder ? " in custom execution order" : ""}${trimmed ? ` (showing ${cols.length} of ${totalEarlier} earlier pieces)` : ""}`;
+  const sceneLabel = `The notes of ${W.me} climb ${N} ${N === 1 ? "layer" : "layers"}${customOrder ? " in custom execution order" : ""}${trimmed ? ` (showing ${cols.length} of ${totalEarlier} earlier tokens)` : ""}`;
   const camFrom: V3 = single
     ? [5.2, N === 1 ? 3.8 : 5.4, N < 6 ? 9.8 : 13.4]
     : [8.4, N === 1 ? 4.4 : 6.6, N < 6 ? 11.8 : 15.6];
@@ -344,11 +344,11 @@ export function TowerPicture({ W, from, to, at, all = false, onPick }: TowerProp
         note={
           <>
             {single
-              ? "Single piece only: no earlier pieces or cross-piece links. "
-              : "Across (X): earlier pieces in text order. "}
+              ? "Single token only: no earlier tokens or cross-token links. "
+              : "Across (X): earlier tokens in text order. "}
             Up (Y): Embedding, then {customOrder ? "execution slots (custom layer order)" : "layer order"} from slot 1 to {N}.{" "}
             {!single && "Forward (Z): strongest attention share from any head (0% = no bar). "}
-            {trimmed && `Showing ${cols.length} of ${totalEarlier} earlier pieces (marked + highest peak).`}
+            {trimmed && `Showing ${cols.length} of ${totalEarlier} earlier tokens (marked + highest peak).`}
           </>
         }
       >

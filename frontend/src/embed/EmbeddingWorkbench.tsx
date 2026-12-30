@@ -641,7 +641,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
     <div className="col" style={{ gap: 16 }}>
       <Card
         title={<>Trace a token into its embedding row <Info term="embedding" /></>}
-        hint={inspectData ? `session rev ${bind.session_revision ?? "?"} · compute rev ${bind.compute_revision ?? "?"} · workspace rev ${workspaceRev}${mode === "control" ? " · isolated" : ""}` : mode === "control" ? "control-bound" : "live v1 branch"}
+        hint={inspectData ? `session rev ${bind.session_revision ?? "?"} · compute rev ${bind.compute_revision ?? "?"} · workspace rev ${workspaceRev}${mode === "control" ? " · isolated" : ""}` : mode === "control" ? "control-bound" : "your live session"}
         actions={
           <span className="row" style={{ gap: 6 }}>
             <input className="input" style={{ width: 96 }} value={tokenInput} onChange={(e) => setTokenInput(e.target.value)}
@@ -911,7 +911,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
 
       <Card
         title={<>Edit one occurrence or all uses of a row <Info term="vector_arithmetic" /></>}
-        hint={mode === "control" ? "isolated virtual workspace · parent control & weights stay untouched" : "v1 branch workspace · explicit Apply mutates reversibly (interventions / shared row)"}
+        hint={mode === "control" ? "isolated virtual workspace · parent control & weights stay untouched" : "nothing changes until you press Apply · you can undo it"}
         actions={
           <span className="row" style={{ gap: 6 }}>
             <span className="pill">workspace rev {workspaceRev}</span>
@@ -997,7 +997,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
             {previewLoading ? "Previewing…" : "Preview (read-only)"}
           </button>
           <button type="button" className="btn" disabled={busy || !lookupId || (mode === "control" && !controlPausedReady)} onClick={() => void applyEdit()}>
-            {busy ? "Applying…" : mode === "control" ? "Apply to isolated workspace" : "Apply to v1 branch"}
+            {busy ? "Applying…" : mode === "control" ? "Apply to isolated workspace" : "Apply to my session"}
           </button>
           {preview && (
             <span className="faint small">
@@ -1125,7 +1125,7 @@ export function EmbeddingWorkbench({ mode, compact = false }: { mode: Mode; comp
           <span className="faint">
             {mode === "control"
               ? "isolated virtual overrides (live control, session weights and interventions never change)"
-              : "v1 branch: occurrence interventions by UID and reversible shared-row weight edits"}
+              : "your live session: edits to one use of a token, or to the row all uses share · both can be undone"}
           </span>
           {entries.length === 0 ? <div className="faint">No edits applied yet.</div> : (
             <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>

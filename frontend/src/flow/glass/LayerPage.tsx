@@ -329,8 +329,8 @@ export function LayerPage({
               {attnOffInRun
                 ? "Switched off. Adds nothing to the stream."
                 : d && attnInfo.best
-                  ? `Looks back at itself and earlier words. ${attnInfo.isStrongest ? `Strongest head (head ${d.head})` : `Head ${d.head}`} looks hardest at ${namedWord(attnInfo.best.text)}.`
-                  : "Looks back at itself and earlier words."}
+                  ? `Looks back at itself and earlier tokens. ${attnInfo.isStrongest ? `Strongest head (head ${d.head})` : `Head ${d.head}`} looks hardest at ${namedWord(attnInfo.best.text)}.`
+                  : "Looks back at itself and earlier tokens."}
             </small>
             {attnOffInRun ? (
               <span className="fi-m fi-m-off" aria-hidden="true">
@@ -491,7 +491,7 @@ export function LayerPage({
           >
             Residual stream ›
           </button>
-          <span className="fi-rail-what">each word’s running notes, which both halves add to</span>
+          <span className="fi-rail-what">each token’s running notes, which both halves add to</span>
         </div>
 
         {/* 5 sums matching flow-inside design: no boxes, large page-typeface numbers, orange strips scaled to themselves */}
@@ -584,7 +584,7 @@ export function LayerPage({
         <div className="fi-layer-subblock" data-testid="layer-early-guesses">
           <div className="fi-subhead">
             <h2>If it stopped here and guessed</h2>
-            <small>An early reading, not its answer: which word do the notes lean to at this point? This is called the logit lens.</small>
+            <small>An early reading, not its answer: which token do the notes lean to at this point? This is called the logit lens.</small>
           </div>
           <div className="fi-guess-row">
             <EarlyGuessCard label="Before attention" top={d.stream.pre.top} />

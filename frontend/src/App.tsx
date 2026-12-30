@@ -28,6 +28,8 @@ import { useLayout } from "./layout/store";
 import { panelFolded, useNarrow, usePhone } from "./layout/narrow";
 import { useLessonsSync } from "./lessons/LessonUi";
 import { SectionJump } from "./shell/SectionNavigation";
+import { DebugBanner } from "./shell/DebugBanner";
+import { DESTINATIONS } from "./shell/sections";
 import { useUi } from "./shell/store";
 import { NavMenu, type NavItem } from "./shell/NavMenu";
 import { Resizer } from "./shell/Resizer";
@@ -41,24 +43,11 @@ const Embeddings = lazy(() => import("./tabs/Embeddings"));
 
 type MenuItem = NavItem<TabId>;
 
-const EXPLORE_ITEMS: MenuItem[] = [
-  { id: "overview", label: "Overview", desc: "Architecture map, model stats, and 3D skyline" },
-  { id: "tokens", label: "Tokens", desc: "How text splits into token pieces and IDs" },
-  { id: "embeddings", label: "Embeddings", desc: "The meaning vectors tokens start as" },
-  { id: "attention", label: "Attention", desc: "Which earlier words each word looks at" },
-  { id: "mlp", label: "MLP", desc: "Per-token neurons that store and transform facts" },
-  { id: "residual", label: "Residual", desc: "Watch each token’s guess evolve layer by layer" },
-  { id: "cache", label: "KV cache", desc: "Short-term memory of keys and values read so far" },
-  { id: "sampling", label: "Sampling", desc: "Temperature, top-k, top-p, and how words are picked" },
-];
-
-const TINKER_ITEMS: MenuItem[] = [
-  { id: "weights", label: "Weights", desc: "Inspect and edit the model’s learned matrices" },
-  { id: "surgery", label: "Surgery", desc: "Toggle norms, positions, causal mask, or layer order" },
-  { id: "builder", label: "Model builder", desc: "Create, initialize, save and reload a tiny model from scratch" },
-  { id: "training", label: "Training", desc: "Run live gradient steps and watch loss drop" },
-  { id: "experiments", label: "Experiments", desc: "Compare edits, patch activations, and attribute tokens" },
-];
+/** One description of each page, shared by the menus and command search. */
+const menuItems = (ids: TabId[]): MenuItem[] =>
+  DESTINATIONS.filter((d) => ids.includes(d.id)).map((d) => ({ id: d.id, label: d.title, desc: d.desc }));
+const EXPLORE_ITEMS = menuItems(["overview", "tokens", "embeddings", "attention", "mlp", "residual", "cache", "sampling"]);
+const TINKER_ITEMS = menuItems(["weights", "surgery", "builder", "training", "experiments"]);
 
 /** Tabs that read the session as soon as they open. Until it arrives they wait. */
 const READS_SESSION = new Set<TabId>(["tokens", "cache", "sampling", "surgery", "experiments"]);
@@ -317,7 +306,7 @@ export default function App() {
         type="button"
         className={`nav-btn nav-debug-btn${tab === "debug" ? " on" : ""}`}
         onClick={() => setTab("debug")}
-        title="Manual live debugger: step real server operations beside the Flow guide"
+        title={DESTINATIONS.find((d) => d.id === "debug")!.desc}
       >
         Debug
         {debugActive && <span className="dbg-nav-dot" aria-hidden="true" />}
@@ -392,9 +381,8 @@ export default function App() {
             {modelUnloaded ? (
               <div className="side-body" style={{ padding: 12 }}>
                 <p className="muted small">
-                  No model is loaded in this private tab workspace. Live model/session/cache memory is released; saved
-                  notebook records and files remain durable here. Choose a compatible local checkpoint in the model
-                  picker to resume.
+                  No model is loaded, so there is nothing to write to yet. Pick one in the list on the page to carry on.
+                  Your saved records and files are still here.
                 </p>
               </div>
             ) : (
@@ -457,21 +445,7 @@ export default function App() {
                   <button type="button" className="btn sm ghost" onClick={() => set({ error: null })}>dismiss</button>
                 </div>
               )}
-              {tab !== "debug" && debugActive && debug.snapshot && (
-                <div className="dbg-elsewhere-banner" role="status">
-                  <span className={`pill ${debug.snapshot.state === "paused" ? "accent" : "warn"}`}>
-                    Debug control {debug.snapshot.state.replaceAll("_", " ")}
-                  </span>
-                  <span>
-                    A manual Debug control owns the live session at revision {debug.snapshot.revision} · cursor{" "}
-                    <span className="mono">{debug.snapshot.cursor}</span>. v1 edits and generation stay blocked until you
-                    stop it, close it, or its lease expires; read-only views keep working.
-                  </span>
-                  <button type="button" className="btn sm" onClick={() => setTab("debug")}>
-                    Open Debug
-                  </button>
-                </div>
-              )}
+              {tab !== "debug" && debugActive && debug.snapshot && <DebugBanner snapshot={debug.snapshot} open={() => setTab("debug")} />}
               {!online && <div className="error">The backend isn't reachable. Start it with <code>./run.sh</code>.</div>}
               {modelUnloaded && tab !== "builder" ? (
                 <div className="tab-stage">
@@ -481,7 +455,7 @@ export default function App() {
                       <span className="spacer" />
                       <button type="button" className="btn primary" data-testid="open-builder-from-empty" onClick={() => setTab("builder")}>Build a model from scratch</button>
                     </div>
-                    <p className="sub">This workspace is running no live model. Pick a compatible local checkpoint below to load one at the next model revision, or open the model builder to create and save a new tiny CPU model from scratch. Durable owner records and files are preserved.</p>
+                    <p className="sub">Every page needs a model to look inside. Pick one below to load it, or make a tiny one of your own in the model builder. Your saved records and files are still here.</p>
                   </div>
                   <ModelPicker />
                 </div>

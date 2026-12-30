@@ -25,7 +25,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     title: "Top-k",
     what: "Keep only the k most likely tokens and throw every other token away before picking. 0 means off.",
     up: "A larger k keeps more options, so there's more variety and more risk of a bad pick.",
-    down: "A smaller k keeps only the safest options; k = 1 is the same as always taking the top token.",
+    down: "A smaller k keeps only the likeliest options; k = 1 is the same as always taking the top token.",
     learn: "topk",
   },
   top_p: {
@@ -47,7 +47,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   typical_p: {
     title: "Typical-p",
     what: "Keep tokens whose surprise is closest to the model's average surprise until their chances add up to p. 1 means off.",
-    up: "Closer to 1 keeps almost all tokens, including very safe and very surprising ones.",
+    up: "Closer to 1 keeps almost all tokens, from very likely to very surprising ones.",
     down: "Lower trims both overly predictable clichés and bizarre outliers.",
     learn: "topk",
   },
@@ -110,7 +110,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     title: "Mirostat τ (target surprise)",
     what: "The target surprise per token, in bits, that Mirostat aims to maintain.",
     up: "Higher allows more surprising, creative token choices.",
-    down: "Lower keeps the text safer and more predictable.",
+    down: "Lower keeps the text more predictable. That does not make it true or safe.",
     learn: "mirostat",
   },
   mirostat_eta: {
@@ -179,9 +179,9 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   // ---- Generation and context ----
   token: {
     title: "Token",
-    what: "A chunk of text — a whole common word, a piece of a rare word, punctuation, or a leading space — that the model reads as one unit.",
-    why: "The model never sees individual letters directly, only tokens, which is why spelling and counting letters can trip it up.",
-    example: "“The capital of France is” is 5 tokens; “unbelievably” splits into 4 tokens: un, belie, v, ably.",
+    what: "A small piece of text that the model reads as one unit: a whole word, part of a word, punctuation, a space or some other piece.",
+    why: "The model receives token IDs, not the text itself. Letters inside a longer token are not given one by one, so spelling and counting letters can trip it up. A common word may be one token or several, depending on the tokenizer, and spaces can affect the split.",
+    example: "In SmolLM2-135M, “The capital of France is” is 5 tokens; “unbelievably” splits into 4 tokens: un, belie, v, ably.",
     learn: "token",
   },
   token_id: {
@@ -262,7 +262,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   rank: {
     title: "Rank",
     what: "Where the actual token placed in the model's sorted guesses (0 means it was the #1 guess).",
-    why: "A quick check of whether the model would have picked that word itself.",
+    why: "A quick check of whether the model would have picked that token itself.",
     learn: "entropy",
   },
   step: {
@@ -306,7 +306,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   bpe: {
     title: "Byte-pair encoding (BPE)",
     what: "A method that starts from single bytes and repeatedly merges the most common adjacent pairs into larger tokens.",
-    why: "Common words merge into a single token while rare words stay split into smaller reusable pieces.",
+    why: "Text that was common when the tokenizer was trained often ends up in longer tokens, and rarer text stays in smaller ones. With no merges at all, every byte is its own token.",
     learn: "bpe",
   },
   merge_rule: {
@@ -421,7 +421,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   causal_mask: {
     title: "Causal mask",
     what: "A rule that hides all future tokens so each token can only attend to itself and earlier tokens.",
-    why: "Prevents the model from cheating by peeking ahead when predicting the next word.",
+    why: "Prevents the model from cheating by peeking ahead when predicting the next token.",
     learn: "causal",
   },
   attention_sink: {
@@ -484,7 +484,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
 
   // ---- MLP ----
   mlp: {
-    title: "MLP (feed-forward layer)",
+    title: "MLP (multi-layer perceptron, feed-forward layer)",
     what: "The second half of every layer: it expands each token's vector to a larger set of neurons, switches them on or off, and compresses the result back to the original size.",
     why: "Unlike attention, the MLP works on one token at a time and stores much of the model's factual associations.",
     example: "In SmolLM2-135M, turning off layer 29's MLP on “The capital of France is” cuts “ Paris” from 46.9% to 16.0%.",
@@ -1228,9 +1228,9 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     learn: "lessons",
   },
   challenge_check: {
-    title: "Computed lesson challenge",
-    what: "A resettable exercise whose success is evaluated by Python from live computed state (for example generated tokens, intervention list, cache policy/ghost counts, preview parameter counts or optimizer arithmetic) rather than a tick box. Wrong edits return a retryable status with the computed reason; reset restores the baseline or clears the attempt.",
-    why: "It keeps teaching interactive and honest: the learner can make mistakes safely, sees why an edit did not pass, and every displayed result stays bound to its model revision.",
+    title: "Lesson exercise (computed check)",
+    what: "An exercise that the app checks by looking at what really happened, such as the token that was generated, the edit that is on or the total that was worked out. If something is off, it says what. Reset brings back the starting point or clears your attempt.",
+    why: "You can make mistakes, see why a try did not pass and go again.",
     learn: "lessons",
   },
   operation_search: {

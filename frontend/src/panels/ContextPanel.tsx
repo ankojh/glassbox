@@ -192,7 +192,7 @@ function TokenStrip() {
             </React.Fragment>
           );
         })}
-        {state.tokens.length === 0 && <span className="faint">Empty context. Apply a prompt.</span>}
+        {state.tokens.length === 0 && <span className="faint">No text yet. Write a prompt above and press Apply prompt.</span>}
       </div>
     </div>
   );
@@ -226,7 +226,7 @@ function GenerateControls() {
           <span className="pill warn">{stateMode === "hybrid" ? "hybrid state-space: use workbench" : "pure SSM: use workbench"}</span>
         </div>
         <p className="faint small" style={{ marginTop: 6 }}>
-          Legacy causal generation is disabled for selective state-space models. Use the recurrent state-space workbench (Builder, Overview, Surgery or Debug) to inspect recurrence, edit decay/state, step operations, compute gradients and replay deterministically.
+          These buttons are made for ordinary text models. Run this one in the state-space workbench, which you find in Model builder, Overview, Surgery and Debug.
         </p>
       </div>
     );
@@ -241,8 +241,8 @@ function GenerateControls() {
         </div>
         <p className="faint small" style={{ marginTop: 6 }}>
           {crossMode === "encoder"
-            ? "This model is a bidirectional encoder with a masked-token head. Causal decoding, sampling and legacy generation are unsupported."
-            : "This encoder-decoder requires a source sequence; step/generate manually in the Encoders & cross-attention workbench (Builder, Overview, Surgery or Debug)."}
+            ? "This model is an encoder. It reads the whole text at once and fills in hidden (masked) tokens, so it cannot write a next token."
+            : "This model needs a source text before it can write. Run it in the encoder and cross-attention workbench, which you find in Model builder, Overview, Surgery and Debug."}
         </p>
       </div>
     );

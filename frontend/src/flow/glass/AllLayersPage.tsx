@@ -112,7 +112,7 @@ export function AllLayersPage({
       <div className="fi-picture">
         {/* Clear note that these are early readings (logit lens), not real guesses */}
         <div className="fi-early-note" role="note" data-testid="early-reading-note">
-          <strong>Early readings, not answers.</strong> The model answers only after its last layer. Each box asks early: which word
+          <strong>Early readings, not answers.</strong> The model answers only after its last layer. Each box asks early: which token
           would it be if it stopped here? This way of looking is called the <em>logit lens</em>.
         </div>
 
@@ -337,9 +337,9 @@ export function AllLayersPage({
           <summary>Common mix-up</summary>
           <div className="fi-sec-body">
             <p>
-              Odd signs or unrelated words in the early layers do <strong>not</strong> mean that the model was confused. Its notes are
+              Odd signs or unrelated tokens in the early layers do <strong>not</strong> mean that the model was confused. Its notes are
               half done there, and they are not written for the dictionary yet. In training, only the notes after the last layer had to
-              turn into a word.
+              turn into a token.
             </p>
           </div>
         </details>

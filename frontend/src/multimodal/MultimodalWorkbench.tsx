@@ -875,7 +875,7 @@ export function MultimodalWorkbench() {
                   </div>
                 )}
                 <div className="small faint" style={{ marginTop: 6 }}>
-                  text-only baseline is computed through the scratch decoder's ordinary embedding forward on the same prompt+target text with no visual tokens; v1 text generation routes are untouched.
+                  text-only baseline is computed through the scratch decoder's ordinary embedding forward on the same prompt+target text with no visual tokens; ordinary text generation is not affected.
                 </div>
               </div>
             </div>

@@ -27,8 +27,8 @@ export function OpenTurnPage({ onOpen, weights, stations }: AttnPageProps & { st
                 <span><code>&lt;|im_start|&gt;</code> <b>{last.role}</b></span>
               </div>
               <div className={said ? "done" : "todo"}>
-                <small>{open ? "The model writes this" : last.role === "assistant" ? "The model wrote this" : "The words of this turn"}</small>
-                <span>{said ? <>{said.length > 200 ? `… ${said.slice(-200)}` : said}{open && <i className="fw-caret" />}</> : <><i className="fw-caret" /> the reply, piece by piece</>}</span>
+                <small>{open ? "The model writes this" : last.role === "assistant" ? "The model wrote this" : "The tokens of this turn"}</small>
+                <span>{said ? <>{said.length > 200 ? `… ${said.slice(-200)}` : said}{open && <i className="fw-caret" />}</> : <><i className="fw-caret" /> the reply, token by token</>}</span>
               </div>
               <div className={open ? "todo" : "done"}>
                 <small>{open ? "and ends with this" : "and ended it with this"}</small>
@@ -60,10 +60,10 @@ export function OpenTurnPage({ onOpen, weights, stations }: AttnPageProps & { st
           {end && <p>As the next piece of text, <code>{end.text}</code> is number {end.rank.toLocaleString()} on the model’s list of {j.vocab.toLocaleString()} candidates, with a chance of {chance(end.p)}{after && <> before the settings</>}.{others.length > 0 && <> The chance above also counts {others.map((e, i) => <React.Fragment key={e.id}>{i > 0 && ", "}<code>{e.text}</code></React.Fragment>)}, which ends a reply too.</>}</p>}
         </Sec>
         {last && (
-          <Sec t="From the first word to the last">
+          <Sec t="From the first token to the last">
             <ol className="fw-steps">
               <li className={open && !j.written ? "on" : ""}>We open the turn: <code>&lt;|im_start|&gt;assistant↵</code> (↵ is a line break).</li>
-              <li className={open && j.written ? "on" : ""}>The model fills it, one piece at a time.</li>
+              <li className={open && j.written ? "on" : ""}>The model fills it, one token at a time.</li>
               <li className={open ? "" : "on"}>The model closes it with <code>&lt;|im_end|&gt;</code>.</li>
               <li>We stop asking, and it is your turn again.</li>
             </ol>
@@ -73,9 +73,9 @@ export function OpenTurnPage({ onOpen, weights, stations }: AttnPageProps & { st
         <StepTail
           partId="openturn" onOpen={onOpen} weights={weights} mixup={<p>{step.mixup}</p>} quiz={step.quiz}
           change={<>
-            <p>Switch the chat template off, and there is no turn left to close. To make the end marker more or less likely, raise or ban it among the next words.</p>
+            <p>Switch the chat template off, and there is no turn left to close. To make the end marker more or less likely, raise or ban it among the next tokens.</p>
             <div className="fi-change">{stations.wrap?.()}</div>
-            <div className="fi-links"><PartLink to="probabilities" onOpen={onOpen}>Chances of the next word</PartLink></div>
+            <div className="fi-links"><PartLink to="probabilities" onOpen={onOpen}>Chances of the next token</PartLink></div>
           </>}
         />
       </div>

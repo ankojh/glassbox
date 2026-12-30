@@ -79,7 +79,7 @@ export function PositionPage({ onOpen, weights }: AttnPageProps) {
         <AttnBar />
         {d && n > 0 ? (
           <>
-            <div className="fa-turns" style={{ ["--n" as string]: words.length }} role="table" aria-label="How far each word is turned, on a fast, a medium and a slow dial">
+            <div className="fa-turns" style={{ ["--n" as string]: words.length }} role="table" aria-label="How far each token is turned, on a fast, a medium and a slow dial">
               <div role="row">
                 <span role="columnheader" className="fa-turn-name" />
                 {words.map((k) => <span key={k.i} role="columnheader" className="fa-turn-word">{cleanWord(k.text)}<small className="num">{k.position}</small></span>)}
@@ -92,7 +92,7 @@ export function PositionPage({ onOpen, weights }: AttnPageProps) {
               ))}
             </div>
             <Say>
-              The number is the word’s place in the text, and each place turns the hands one step further. Fast hands tell neighbours
+              The number is the token’s place in the text, and each place turns the hands one step further. Fast hands tell neighbours
               apart, slow hands tell far places apart.
             </Say>
           </>
@@ -116,7 +116,7 @@ export function PositionPage({ onOpen, weights }: AttnPageProps) {
                 </>
               )}
             </Sec>
-            <Sec t="Move a word along the text">
+            <Sec t="Move a token along the text">
               <p>Six of the {n} dials, from the fastest to the slowest. Slide, and watch them turn. At place 0 nothing is turned.</p>
               <div className="fa-clocks">
                 {pick.map((i) => (

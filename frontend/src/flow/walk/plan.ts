@@ -11,7 +11,7 @@ export const CHAPTERS = [
   { id: "look", name: "Look back" },
   { id: "think", name: "Think" },
   { id: "layers", name: "Every layer" },
-  { id: "choose", name: "Choose a word" },
+  { id: "choose", name: "Choose a token" },
   { id: "again", name: "Go round" },
 ] as const;
 export type ChapterId = (typeof CHAPTERS)[number]["id"];
@@ -99,6 +99,30 @@ export function placeIn(steps: WalkStep[], id: StepId): number {
   const after = STEPS.slice(STEPS.findIndex((s) => s.id === id));
   const near = after.map((s) => steps.findIndex((x) => x.id === s.id)).find((n) => n >= 0);
   return near ?? Math.max(0, steps.length - 1);
+}
+
+// ---------------------------------------------------------------- how far along
+/** The chapters this model has, numbered without gaps, each with its own steps. */
+export const chaptersOf = (steps: WalkStep[]) =>
+  CHAPTERS.map((c) => ({ ...c, steps: steps.filter((s) => s.ch === c.id) })).filter((c) => c.steps.length).map((c, i) => ({ ...c, n: i + 1 }));
+
+/** Where a step stands in the whole walk, and in its chapter. Both count only the steps this model has. */
+export function progressOf(steps: WalkStep[], step: WalkStep): string {
+  const chapters = chaptersOf(steps), ch = chapters.find((c) => c.id === step.ch)!;
+  const part = ch.steps.length > 1 ? ` (${ch.steps.indexOf(step) + 1} of ${ch.steps.length})` : "";
+  return `Step ${steps.indexOf(step) + 1} of ${steps.length} · Chapter ${ch.n} of ${chapters.length}: ${ch.name}${part}`;
+}
+
+const BOOKMARK = "glassbox.flow.step";
+/** The step the reader was last on, or null when they have not started. */
+export function savedStep(): StepId | null {
+  try {
+    const id = localStorage.getItem(BOOKMARK);
+    return id && isStepId(id) ? id : null;
+  } catch { return null; }
+}
+export function saveStep(id: StepId) {
+  try { localStorage.setItem(BOOKMARK, id); } catch { /* The address still works. */ }
 }
 
 // ---------------------------------------------------------------- addresses

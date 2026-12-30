@@ -492,7 +492,7 @@ export function CacheWorkbench({ mode, compact = false }: { mode: Mode; compact?
         setPreviewData(null);
         setPreviewBase(null);
         setMidPreview(null);
-        setNotice(`Applied ${built.opName} to live v1 cache · bytes delta ${fmtCell(body?.cost?.bytes_delta)} · command ${body?.command?.id ?? "?"} (replayed ${String(!!body?.command?.replayed)}) · history event ${body?.events?.[body.events.length - 1]?.seq ?? "—"}.`);
+        setNotice(`Applied ${built.opName} to your live cache · bytes delta ${fmtCell(body?.cost?.bytes_delta)} · command ${body?.command?.id ?? "?"} (replayed ${String(!!body?.command?.replayed)}) · history event ${body?.events?.[body.events.length - 1]?.seq ?? "—"}.`);
         setRefreshNonce((n) => n + 1);
       } else {
         const body = await controlApi.cacheApply({
@@ -619,11 +619,11 @@ export function CacheWorkbench({ mode, compact = false }: { mode: Mode; compact?
       <Card
         title={compact ? "KV cache · timeline, staged vs committed, attention storage links & rebuilds" : "KV cache audit · read/write timeline, stored cells, attention links, stale warnings & rebuilds"}
         info="kv_cache"
-        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · seq ${bind.cache_seq ?? "?"}` : mode === "control" ? "control-bound live cache" : "v1 live cache"}
+        hint={inspectData ? `bind rev ${bind.session_revision ?? "?"} · cache v${bind.cache_version ?? "?"} · seq ${bind.cache_seq ?? "?"}` : mode === "control" ? "control-bound live cache" : "your live cache"}
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <button type="button" className="btn sm" data-testid="cache-refresh-btn" onClick={() => setRefreshNonce((n) => n + 1)}>Refresh</button>
-            <span className="pill" data-testid="cache-mode-pill">mode {mode === "control" ? "control" : "v1"}</span>
+            <span className="pill" data-testid="cache-mode-pill">{mode === "control" ? "Debug run" : "live session"}</span>
             <span className="pill">model math in Python</span>
           </span>
         }
@@ -1057,7 +1057,7 @@ export function CacheWorkbench({ mode, compact = false }: { mode: Mode; compact?
       <Card
         title="Controllable cache edits & rebuilds"
         info="cache_policy"
-        hint="Preview runs on isolated clones; Apply is an explicit live mutation (v1 mutation guard / control owner+cursor+revision+idempotent command)"
+        hint="Preview works on a separate copy. Apply changes the real cache."
         actions={
           <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
             <span className="pill">selected slots [{Array.from(checked).sort((a, b) => a - b).join(", ")}]</span>
@@ -1176,7 +1176,7 @@ export function CacheWorkbench({ mode, compact = false }: { mode: Mode; compact?
                 : op === "window"
                   ? "Keeps only the latest N absolute-position slots; evicts older slots (recomputed on next pass)."
                   : op === "append"
-                    ? "Preview only for appends: use Step/Run in the control or v1 Process pending tokens to commit real writes."
+                    ? "Preview only for appends: to really add tokens, use Step or Run in Debug, or Process pending tokens on this page."
                     : "Selected slots come from the timeline checkboxes above."}
           </span>
         </div>
@@ -1239,7 +1239,7 @@ export function CacheWorkbench({ mode, compact = false }: { mode: Mode; compact?
               <span className="pill">slots {String(lastApply.cost?.slots_before)} → {String(lastApply.cost?.slots_after)}</span>
             </div>
             <div className="small faint">
-              {lastApply.replay?.note ? String(lastApply.replay.note) : "Applied through the v1 mutation guard with an idempotent command id."}
+              {lastApply.replay?.note ? String(lastApply.replay.note) : "Applied once to the live cache. Sending the same command again changes nothing."}
             </div>
           </div>
         )}

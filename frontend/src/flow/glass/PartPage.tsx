@@ -185,20 +185,20 @@ function headlineFor(
       "A guess takes shape, layer by layer.",
     ];
   }
-  if (partId === "attention") return ["Attention.", "Each word looks back at itself and earlier words and takes what it needs."];
-  if (partId === "qkv") return ["Query, key, value.", "Each word asks a question, wears a label and makes an offer."];
+  if (partId === "attention") return ["Attention.", "Each token looks back at itself and earlier tokens and takes what it needs."];
+  if (partId === "qkv") return ["Query, key, value.", "Each token asks a question, wears a label and makes an offer."];
   if (partId === "position") {
     if (info?.arch?.supports_rope === false) {
       return ["Position.", "This model adds a learned position list at the start instead of turning queries and keys here."];
     }
-    return ["Position.", activeD && !activeD.rope.enabled ? "This layer does not turn its lists by place." : "Each word is turned by its place, so order counts."];
+    return ["Position.", activeD && !activeD.rope.enabled ? "This layer does not turn its lists by place." : "Each token is turned by its place, so order counts."];
   }
   if (partId === "scores") {
     const best = activeD ? topScore(activeD.query.keys) : undefined;
-    return ["Scores.", best ? `${namedWord(best.text)} fits best with what the last word is looking for.` : "How well does each word fit the question?"];
+    return ["Scores.", best ? `${namedWord(best.text)} fits best with what the last token is looking for.` : "How well does each token fit the question?"];
   }
   if (partId === "mask") {
-    return ["Causal mask.", activeD && !activeD.mask.causal && !activeD.mask.window ? "Switched off here, so words can look ahead." : "No word may look ahead."];
+    return ["Causal mask.", activeD && !activeD.mask.causal && !activeD.mask.window ? "Switched off here, so tokens can look ahead." : "No token may look ahead."];
   }
   if (partId === "softmax") {
     const best = activeD ? topLook(activeD.query.keys) : undefined;
@@ -207,22 +207,22 @@ function headlineFor(
   if (partId === "sum") {
     const most = activeD ? mostlyFrom(activeD.query.keys) : undefined;
     if (activeD && handsOnOther(activeD)) return ["Weighted sum.", `Your edit changes what head\u00a0${activeD.head} hands on.`];
-    return ["Weighted sum.", most ? `What the last word takes home is mostly ${namedWord(most.text)}.` : "The last word takes a little of every word it looked at."];
+    return ["Weighted sum.", most ? `What the last token takes home is mostly ${namedWord(most.text)}.` : "The last token takes a little of every token it looked at."];
   }
   if (partId === "heads") {
     const n = Number(activeD?.dims.heads ?? info?.arch?.n_heads ?? 0);
-    return ["Heads.", n === 1 ? "One search over the same words." : `${n ? numberWord(n) : "Several"} searches at once, each with its own eye.`];
+    return ["Heads.", n === 1 ? "One search over the same tokens." : `${n ? numberWord(n) : "Several"} searches at once, each with its own eye.`];
   }
-  if (partId === "map") return ["Attention map.", "Who looks at whom, for every word."];
+  if (partId === "map") return ["Attention map.", "Who looks at whom, for every token."];
   if (partId === "output") {
     const n = Number(activeD?.dims.heads ?? info?.arch?.n_heads ?? 0);
     return ["Output.", n === 1 ? "One finding becomes the update." : `${n ? numberWord(n) : "Several"} findings become one update.`];
   }
-  if (partId === "mlp") return ["MLP.", "Now each word is worked on alone."];
+  if (partId === "mlp") return ["MLP.", "A small network works on each token alone."];
   if (partId === "widen" || partId === "gate" || partId === "neurons" || partId === "narrow") {
     const m = activeD?.mlp;
     if (m?.kind === "other") return [`${part.name}.`, "This layer does it in a way of its own."];
-    if (partId === "widen") return ["Widen.", "The word’s list is opened out, to check it for many patterns at once."];
+    if (partId === "widen") return ["Widen.", "The token’s list is opened out, to check it for many patterns at once."];
     if (partId === "gate") {
       if (m?.kind === "plain" || (!m && info?.arch?.supports_gate === false)) {
         const act = m?.activation ?? String(info?.arch?.activation ?? "");
@@ -231,7 +231,7 @@ function headlineFor(
       const kind = m ? curveOf(m.activation ?? "").gated : "";
       return [`Gate${kind ? ` (${kind})` : ""}.`, "Each neuron opens a lot, a little, or not at all."];
     }
-    if (partId === "neurons") return ["Neurons.", m?.busy != null && m.width ? `${m.busy.toLocaleString()} of ${m.width.toLocaleString()} respond to the last word.` : "Who responds to the last word?"];
+    if (partId === "neurons") return ["Neurons.", m?.busy != null && m.width ? `${m.busy.toLocaleString()} of ${m.width.toLocaleString()} respond to the last token.` : "Who responds to the last token?"];
     return ["Narrow.", `Every neuron adds its part, and the list folds back to ${j.dim.toLocaleString()}.`];
   }
   if (partId === "text") return ["Your text.", "All the model ever gets is one long text."];
@@ -241,36 +241,36 @@ function headlineFor(
     const last = j.turns?.[j.turns.length - 1];
     return ["Open turn.", !last ? "There is none here: the model just carries on." : last.closed ? "The model has ended its turn." : "The last turn is left unfinished, for the model to fill."];
   }
-  if (partId === "tokenizer") return ["Tokenizer.", "Your words are cut into pieces the model knows."];
-  if (partId === "ids") return ["Token IDs.", "Every piece is swapped for its number."];
+  if (partId === "tokenizer") return ["Tokenizer.", "Your text is cut into tokens: words, parts of words and punctuation."];
+  if (partId === "ids") return ["Token IDs.", "Every token is swapped for its number."];
   if (partId === "embedding") return ["Embedding.", "Every number is swapped for a list that carries its meaning."];
-  if (partId === "finalnorm") return ["Final norm.", "Only the last word’s list goes on, levelled one last time."];
-  if (partId === "unembedding") return ["Unembedding.", `${stopTokens(j.flow).some((e) => e.id === j.flow.top[0].id) ? "The end marker" : quotedWord(j.flow.top[0].text)} fits the finished list better than any other word.`];
+  if (partId === "finalnorm") return ["Final norm.", "Only the last token’s list goes on, levelled one last time."];
+  if (partId === "unembedding") return ["Unembedding.", `${stopTokens(j.flow).some((e) => e.id === j.flow.top[0].id) ? "The end marker" : quotedWord(j.flow.top[0].text)} fits the finished list better than any other token.`];
   if (partId === "probabilities") {
     const top = j.flow.top[0];
-    return ["Softmax.", `Every word gets a chance to be next, and ${stopTokens(j.flow).some((e) => e.id === top.id) ? "the end marker" : quotedWord(top.text)} leads with ${percent(top.p)}.`];
+    return ["Softmax.", `Every token gets a chance to be next, and ${stopTokens(j.flow).some((e) => e.id === top.id) ? "the end marker" : quotedWord(top.text)} leads with ${percent(top.p)}.`];
   }
   const ans = answerOf(j), over = endState(j);
   if (partId === "sampling") {
     const n = j.preview.alive;
     if (j.preview.greedy) return ["Sampling.", "Greedy mode takes the favourite, every time."];
-    return ["Sampling.", n === 1 ? "The settings drop every word but one." : n < j.vocab ? `The settings leave ${n.toLocaleString()} words to choose from.` : "The settings leave every word in the running."];
+    return ["Sampling.", n === 1 ? "The settings drop every token but one." : n < j.vocab ? `The settings leave ${n.toLocaleString()} tokens to choose from.` : "The settings leave every token in the running."];
   }
   if (partId === "draw") {
     if (!ans) return ["The draw.", part.line];
     if (ans.ends) return ["The draw.", "It picks the end marker, so the reply is about to end."];
     if (j.preview.greedy) return ["The draw.", `It is switched off, so ${quotedWord(ans.text)} wins by itself.`];
-    if (j.preview.approximate) return ["The draw.", "A random point picks the word."];
+    if (j.preview.approximate) return ["The draw.", "A random point picks the token."];
     return ["The draw.", `A random point picks ${quotedWord(ans.text)}.`];
   }
   if (partId === "next") {
-    if (over === "closed") return ["Next word.", "There is none: the reply is finished."];
-    if (over === "about") return ["Next word.", "It is the end marker, so the reply is about to end."];
-    if (j.full !== null) return ["Next word.", "There is no place left for one."];
-    return ["Next word.", ans ? `${quotedWord(ans.text)} joins the text, for good.` : part.line];
+    if (over === "closed") return ["Next token.", "There is none: the reply is finished."];
+    if (over === "about") return ["Next token.", "It is the end marker, so the reply is about to end."];
+    if (j.full !== null) return ["Next token.", "There is no place left for one."];
+    return ["Next token.", ans ? `${quotedWord(ans.text)} joins the text, for good.` : part.line];
   }
-  if (partId === "loop") return ["The loop.", over === "closed" ? "The reply is finished, so it stops here." : "Round and round, one word at a time."];
-  if (partId === "cache") return ["KV cache.", "Work on earlier words is kept, so only the new one is worked out."];
+  if (partId === "loop") return ["The loop.", over === "closed" ? "The reply is finished, so it stops here." : "Round and round, one token at a time."];
+  if (partId === "cache") return ["KV cache.", "The keys and values of earlier tokens are kept, so only the new one is worked out."];
   if (partId === "stopping") return ["Stopping.", over === "closed" ? "The reply is finished." : "A reply ends when the model picks its end marker."];
   return [`${part.name}.`, part.line];
 }

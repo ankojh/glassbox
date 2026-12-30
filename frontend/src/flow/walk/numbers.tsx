@@ -70,9 +70,9 @@ function Job({ W }: { W: Walk }) {
           </div>
           <p className="w-job-text" dir="auto">
             {prompt.length > 100 ? "…" + Array.from(prompt).slice(-100).join("") : prompt}
-            <span className="w-job-gap" aria-label="next piece goes here">
+            <span className="w-job-gap" aria-label="next token goes here">
               <i />
-              <small>next piece</small>
+              <small>next token</small>
             </span>
           </p>
         </>
@@ -106,8 +106,8 @@ function Speakers({ W }: { W: Walk }) {
     <div className="wn-turns">
       <div className="wn-badges">
         <span className="wn-badge on">Template wraps {many(turns.length, "turn")}</span>
-        {c.frame > 0 && <span className="wn-badge">{num(c.frame)} marker &amp; break pieces</span>}
-        {c.system > 0 && <span className="wn-badge">{num(c.system)} instruction pieces</span>}
+        {c.frame > 0 && <span className="wn-badge">{num(c.frame)} marker &amp; break tokens</span>}
+        {c.system > 0 && <span className="wn-badge">{num(c.system)} instruction tokens</span>}
       </div>
       {turns.map((t) => (
         <div key={t.from} className={t.closed ? "" : "open"}>
@@ -128,7 +128,7 @@ function Speakers({ W }: { W: Walk }) {
             {!all && t.content.length > 260 ? <Shortened text={t.content} /> : t.content}
             {!t.closed && (
               <em>
-                {t.content ? " … still open" : "The next piece goes here"}
+                {t.content ? " … still open" : "The next token goes here"}
                 <i />
               </em>
             )}
@@ -170,7 +170,7 @@ function Trial({ W }: { W: Walk }) {
                 const text = bytes && wholeText(bytes);
                 return <span key={i}>{text == null ? "part of a character" : visible(text)}</span>;
               })}
-              <small>{many(parts.length, "piece")}</small>
+              <small>{many(parts.length, "token")}</small>
             </>
           ) : error ? (
             "Couldn’t split this word."
@@ -201,7 +201,7 @@ function Pieces({ W }: { W: Walk }) {
       ? many(parts.length, "character")
       : mode === "words"
         ? many(wordCount, "word")
-        : many(parts.length, "piece");
+        : many(parts.length, "token");
   const limit = mode === "letters" ? 60 : 16;
   const hiddenTotal = c.frame + c.system;
   const selInMine = mine.indexOf(W.j.tokIdx);
@@ -220,7 +220,7 @@ function Pieces({ W }: { W: Walk }) {
         options={[
           { value: "letters", label: "Letters" },
           { value: "words", label: "Words" },
-          { value: "pieces", label: "Pieces" },
+          { value: "pieces", label: "Tokens" },
         ]}
       />
       <div>
@@ -273,7 +273,7 @@ function Pieces({ W }: { W: Walk }) {
             ? "Punctuation doesn’t count as a word."
             : mode === "letters"
               ? "Every character counts, even a space (·)."
-              : "Tap a piece to track it into IDs and embeddings. A dot (·) marks a space. A line break looks like ↵."}
+              : "Tap a token to track it into IDs and embeddings. A dot (·) marks a space. A line break looks like ↵."}
         </p>
       </div>
       <Trial W={W} />
@@ -336,12 +336,12 @@ function Ids({ W }: { W: Walk }) {
     <div className="wn-ids">
       <div className="wn-badges">
         <span className="wn-badge on">Inspecting #{tokIdx + 1} · ID {num(sel.id)}</span>
-        {tokIdx !== W.pos && <span className="wn-badge ask">Asking piece: #{W.pos + 1} {W.me}</span>}
+        {tokIdx !== W.pos && <span className="wn-badge ask">Asking token: #{W.pos + 1} {W.me}</span>}
         {matches.length > 1 && (
-          <span className="wn-badge">Same ID at pieces {formatPieces(matches)}</span>
+          <span className="wn-badge">Same ID at tokens {formatPieces(matches)}</span>
         )}
       </div>
-      <p className="w-note">{ids.length > 1 ? "Choose a piece to follow its number" : "Your piece and its number"}</p>
+      <p className="w-note">{ids.length > 1 ? "Choose a token to follow its number" : "Your token and its number"}</p>
       <div className="wn-chips">
         {a > 0 && <span className="wn-more">…</span>}
         {ids.slice(a, b).map((i) => {
@@ -367,9 +367,9 @@ function Ids({ W }: { W: Walk }) {
         <b>{chipText(sel.text)}</b> → <b>{num(sel.id)}</b>
       </div>
       <p className="w-note">
-        A space (·) is part of the piece, so it counts when looking up the number.{" "}
+        A space (·) is part of the token, so it counts when looking up the number.{" "}
         {matches.length > 1
-          ? `Repeated pieces share the exact same ID (${num(sel.id)}) even at different positions.`
+          ? `Repeated tokens share the exact same ID (${num(sel.id)}) even at different positions.`
           : "IDs are fixed across the whole dictionary."}
       </p>
       {b - a < W.T && <Pick W={W} />}
@@ -419,8 +419,8 @@ function Neighbours({ W }: { W: Walk }) {
         <p className="wn-title">
           {chipText(d.text)} <span>· ID {num(d.id)}</span>
         </p>
-        {d.i !== W.pos && <span className="wn-badge ask">Asking piece: #{W.pos + 1} {W.me}</span>}
-        {matches.length > 1 && <span className="wn-badge">Same ID at pieces {formatPieces(matches)}</span>}
+        {d.i !== W.pos && <span className="wn-badge ask">Asking token: #{W.pos + 1} {W.me}</span>}
+        {matches.length > 1 && <span className="wn-badge">Same ID at tokens {formatPieces(matches)}</span>}
       </div>
       <div className="wn-compare">
         {group("Nearby IDs", "Adjacent dictionary numbers", d.beside)}
@@ -447,7 +447,7 @@ function Row({ W }: { W: Walk }) {
         <div className="wn-table">
           <div className="w-note">
             <span>ID</span>
-            <span>Piece</span>
+            <span>Token</span>
             <span>{num(row.dim)} numbers</span>
           </div>
           {rows.map((r) => (
@@ -532,14 +532,14 @@ function Places({ W }: { W: Walk }) {
   if (got?.flow !== flow || got.i !== tokIdx) {
     return locked ? (
       <p className="w-note" role="status">
-        Rerun your change to load the position addition for this piece.
+        Rerun your change to load the position addition for this token.
       </p>
     ) : (
-      <Waiting forWhat="the list for this piece" />
+      <Waiting forWhat="the list for this token" />
     );
   }
   const row = got.row;
-  if (!row) return <p role="status">Couldn’t load the numbers for this piece.</p>;
+  if (!row) return <p role="status">Couldn’t load the numbers for this token.</p>;
   const piece = row.token_values.map((x) => x.value);
   const place = row.position_values.map((x) => x.value);
   const sum = row.combined_values.map((x) => x.value);
@@ -553,23 +553,23 @@ function Places({ W }: { W: Walk }) {
         <p className="wn-title">
           #{tokIdx + 1} {W.name(tokIdx)} <span>· position index {posTag}</span>
         </p>
-        {tokIdx !== W.pos && <span className="wn-badge ask">Asking piece: #{W.pos + 1} {W.me}</span>}
+        {tokIdx !== W.pos && <span className="wn-badge ask">Asking token: #{W.pos + 1} {W.me}</span>}
         {matches.length > 1 && (
-          <span className="wn-badge">ID {num(row.token_id)} repeats at pieces {formatPieces(matches)}</span>
+          <span className="wn-badge">ID {num(row.token_id)} repeats at tokens {formatPieces(matches)}</span>
         )}
       </div>
       <SignedSeries3D
-        label={`Position addition for piece #${tokIdx + 1} ${W.name(tokIdx)}, position index ${posTag}`}
+        label={`Position addition for token #${tokIdx + 1} ${W.name(tokIdx)}, position index ${posTag}`}
         selected={i}
         onSelect={setK}
         maxCols={24}
         unit="embedding"
         rows={[
-          { label: "Piece row", values: piece },
+          { label: "Token row", values: piece },
           { label: `+ Pos index ${row.position}`, values: place },
           { label: "= Sum", values: sum },
         ]}
-        note={`Same piece ID (${num(row.token_id)}) always has the same Piece row. Piece #${tokIdx + 1} uses position index ${posTag}. Piece numbers start at 1. The model normally counts from 0.${sum.length < W.dim ? ` Showing the first ${sum.length} of ${num(W.dim)} exact numbers.` : ""}`}
+        note={`Same token ID (${num(row.token_id)}) always has the same Token row. Token #${tokIdx + 1} uses position index ${posTag}. Token numbers start at 1. The model normally counts from 0.${sum.length < W.dim ? ` Showing the first ${sum.length} of ${num(W.dim)} exact numbers.` : ""}`}
       />
       <p className="wn-sum">
         #{i + 1}: {short(piece[i])} + ({short(place[i])}) ≈ <b>{short(sum[i])}</b>
@@ -592,7 +592,7 @@ function RowNumbers({ W }: { W: Walk }) {
   const row = useRow(W.j);
   return (
     <>
-      <p>Table size = pieces × numbers per piece.</p>
+      <p>Table size = tokens × numbers per token.</p>
       <p>
         {num(W.vocab)} × {num(W.dim)} = {num(W.vocab * W.dim)} numbers to learn.
       </p>
@@ -625,7 +625,7 @@ function Similarity({ W }: { W: Walk }) {
           {short(other.norm)}) ≈ {short(other.sim)}.
         </p>
       )}
-      <p>The picture skips repeated spellings and some endings so you can see more kinds of pieces.</p>
+      <p>The picture skips repeated spellings and some endings so you can see more kinds of tokens.</p>
     </>
   );
 }
@@ -633,9 +633,9 @@ function Similarity({ W }: { W: Walk }) {
 export const views: Views = {
   job: {
     term: () => "The task",
-    head: () => ["One job.", "Guess the next piece of text."],
+    head: () => ["One job.", "Guess the next token."],
     why: () =>
-      "A reply can be many sentences long. The model builds it one piece at a time, using each new piece to guess the next.",
+      "A token is a small piece of text: a word, part of a word, punctuation or a space. The model builds a reply one token at a time, using each new one to guess the next.",
     what: ({ j: { flow } }) => (
       <>
         The model gives <b>{namedWord(flow.top[0].text)}</b> the highest chance, <b>{chance(flow.top[0].p)}</b>. Follow
@@ -652,7 +652,7 @@ export const views: Views = {
           For {namedWord(flow.top[0].text)}, {flow.top[0].p.toPrecision(5)} × 100 ≈{" "}
           {Number((100 * flow.top[0].p).toPrecision(5))}%.
         </p>
-        <p>These are the model’s chances across {num(vocab)} possible pieces, before your sampling settings.</p>
+        <p>These are the model’s chances across {num(vocab)} possible tokens, before your sampling settings.</p>
       </>
     ),
   },
@@ -697,28 +697,29 @@ export const views: Views = {
       const c = tally(originsOf(W.j.flow, W.j.turns));
       return (
         <>
-          A word can stay whole or split into smaller pieces called <b>tokens</b>.{" "}
+          A word can stay whole or split into smaller pieces, depending on the tokenizer. Each piece is a <b>token</b>, and
+          punctuation counts too. Many tokenizers learn where to split with byte-pair encoding, or <b>BPE</b>.{" "}
           {W.has.chat ? (
             <>
-              Of the <b>{num(W.T)}</b> pieces in this chat, <b>{num(c.you)}</b> come from you. The rest include the marks
+              Of the <b>{num(W.T)}</b> tokens in this chat, <b>{num(c.you)}</b> come from you. The rest include the marks
               around each turn.
             </>
           ) : (
             <>
-              The model reads <b>{many(W.T, "piece")}</b> in all.
+              The model reads <b>{many(W.T, "token")}</b> in all.
             </>
           )}
         </>
       );
     },
     next: () => "How do you calculate with a piece of text?",
-    value: (W) => many(W.T, "piece"),
+    value: (W) => many(W.T, "token"),
     picture: Pieces,
     exact: (W) => <Breakdown W={W} />,
   },
   ids: {
     term: () => "Token IDs",
-    head: () => ["A number for each piece.", "Now we can look it up."],
+    head: () => ["A number for each token.", "Now we can look it up."],
     why: (W) => (
       <>
         The model works by adding and multiplying. How could it multiply a piece of text like{" "}
@@ -727,7 +728,7 @@ export const views: Views = {
     ),
     what: (W) => (
       <>
-        Each piece has a fixed number in the model’s dictionary, its <b>token ID</b>. Here{" "}
+        Each token has a fixed number in the model’s dictionary, its <b>token ID</b>. Here{" "}
         <b>{chipText(chosen(W).text)}</b> is always number <b>{num(chosen(W).id)}</b>.
       </>
     ),
@@ -740,7 +741,7 @@ export const views: Views = {
           Each of the {num(W.vocab)} dictionary entries has a number from 0 to {num(W.vocab - 1)}.
         </p>
         <p>
-          In reading order, {many(W.T, "piece")} → {many(W.T, "number")}.
+          In reading order, {many(W.T, "token")} → {many(W.T, "number")}.
         </p>
         <p>{W.j.flow.tokens.map((t) => t.id).join(" · ")}</p>
       </>
@@ -762,7 +763,7 @@ export const views: Views = {
     },
     what: (W) => (
       <>
-        Words can be alike in many ways. We need numbers that can put pieces used in similar ways close together.
+        Words can be alike in many ways. We need numbers that can put tokens used in similar ways close together.
         {W.space?.near[0] && (
           <>
             {" "}
@@ -778,13 +779,13 @@ export const views: Views = {
   },
   row: {
     term: () => "Embedding",
-    head: (W) => [num(W.dim) + " numbers", "for each piece."],
+    head: (W) => [num(W.dim) + " numbers", "for each token."],
     why: () =>
-      "One ID gives a piece an address. A whole list of numbers gives the model room to describe it in many ways at once.",
+      "One ID gives a token an address. A whole list of numbers gives the model room to describe it in many ways at once.",
     what: (W) => (
       <>
         ID <b>{num(chosen(W).id)}</b> picks one row in a table. That list is the <b>embedding</b> for{" "}
-        {W.name(W.j.tokIdx)}. During training, each guess helps the model adjust the numbers for a better guess next time.
+        {W.name(W.j.tokIdx)}. Training set these numbers, nudging them a little after each guess to fit its text better. They stay fixed while the model writes.
       </>
     ),
     next: () => "How can a list of numbers mean anything?",
@@ -794,11 +795,11 @@ export const views: Views = {
   },
   space: {
     term: () => "Meaning as a place",
-    head: () => ["A map of pieces.", "Similar lists sit close together."],
+    head: () => ["A map of tokens.", "Similar lists sit close together."],
     why: (W) => (
       <>
         Two numbers can mark a place on a map. With <b>{num(W.dim)}</b> numbers the map has more directions, but we can
-        still measure how close two pieces are.
+        still measure how close two tokens are.
       </>
     ),
     what: (W) =>
@@ -823,7 +824,7 @@ export const views: Views = {
       W.has.learnedPlaces
         ? "How does the model keep track of order?"
         : W.has.several
-          ? "And the other pieces?"
+          ? "And the other tokens?"
           : "Where does this list go?",
     value: (W) => (W.space ? percent(W.space.kept) + " kept" : null),
     picture: ({ W }) => <SpacePicture W={W} />,
@@ -849,7 +850,7 @@ export const views: Views = {
     what: (W) => (
       <>
         This model keeps a second table, with <b>{many(W.dim, "number")}</b> for each position index (often starting at
-        0, or custom). It adds that row to the piece’s row, number by number. This extra list is a{" "}
+        0, or custom). It adds that row to the token’s row, number by number. This extra list is a{" "}
         <b>position embedding</b>.
       </>
     ),
@@ -858,28 +859,28 @@ export const views: Views = {
     picture: Places,
     exact: (W) => (
       <>
-        <p>Starting list = row for the ID + row for the model’s position index. Position indexes can start at 0 or use custom values, so piece #1 is often position index 0. Move the slider to see the addition for one number at a time.</p>
+        <p>Starting list = row for the ID + row for the model’s position index. Position indexes can start at 0 or use custom values, so token #1 is often position index 0. Move the slider to see the addition for one number at a time.</p>
         <p>
-          {many(W.T, "piece")} × {many(W.dim, "number")} = {many(W.T * W.dim, "addition")}.
+          {many(W.T, "token")} × {many(W.dim, "number")} = {many(W.T * W.dim, "addition")}.
         </p>
       </>
     ),
   },
   notes: {
     term: () => "Residual stream",
-    head: () => ["Every piece carries a list.", "Think of it as its notes."],
+    head: () => ["Every token carries a list.", "Think of it as its notes."],
     why: (W) => (
       <>
-        The model needs somewhere to keep what it learns about {W.has.several ? "each piece" : "this piece"}.{" "}
+        The model needs somewhere to keep what it learns about {W.has.several ? "each token" : "this token"}.{" "}
         {W.layers > 0 && "Each layer reads the notes and adds to them."} This running record is the{" "}
         <b>residual stream</b>.
       </>
     ),
     what: (W) => (
       <>
-        The model learns to guess what follows each piece.{" "}
-        {W.has.several ? "Only the newest piece still has a blank after it." : "Here there’s just one piece."} So we’ll
-        follow the notes for the very last piece, <b>{namedWord(W.j.last.text)}</b>, to see how the next guess is made.
+        The model learns to guess what follows each token.{" "}
+        {W.has.several ? "Only the newest token still has a blank after it." : "Here there’s just one token."} So we’ll
+        follow the notes for the very last token, <b>{namedWord(W.j.last.text)}</b>, to see how the next guess is made.
       </>
     ),
     next: (W) => (W.has.attention ? "What does " + W.me + " know right now?" : "Which list makes the guess?"),
@@ -887,7 +888,7 @@ export const views: Views = {
     picture: ({ W }) => <NotesPicture W={W} />,
     exact: (W) => (
       <>
-        <p>Numbers in the notes = pieces × numbers in each list.</p>
+        <p>Numbers in the notes = tokens × numbers in each list.</p>
         <p>
           {num(W.T)} × {num(W.dim)} = {many(W.T * W.dim, "number")} at the start. The number of entries stays the same as
           the notes change.

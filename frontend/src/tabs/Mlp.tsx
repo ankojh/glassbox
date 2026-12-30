@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { decode } from "../api";
 import { useApi, useLab, layerName, layerOf } from "../store";
-import { Card, Empty, Explain, Loading, Seg, TabHead } from "../components/ui";
+import { Card, Empty, NoPrompt, Explain, Loading, Seg, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
 import { Heatmap } from "../components/Heatmap";
 import { ProbBars, TokenHeat } from "../components/charts";
@@ -116,7 +116,7 @@ export function Mlp() {
   const tooFew = m.neurons !== null && m.neurons < MIN_NEURONS;
   const { data, loading } = useApi<any>(state?.tokens.length && m.neurons !== null && !tooFew && !m.special ? "/neurons" : null, { slot: selLayer, pos, k });
   if (m.special) return <NotForModel title="MLP and neurons" info="mlp" special={m.special} />;
-  if (!state?.tokens.length) return <Empty>Apply a prompt first.</Empty>;
+  if (!state?.tokens.length) return <NoPrompt />;
   const toks = state.tokens.map((t) => t.text);
   const heat = decode(data?.heat);
   const lh = decode(data?.layer_heat);
@@ -129,8 +129,8 @@ export function Mlp() {
       <TabHead
         title="MLP and neurons"
         info="mlp"
-        sub={`Inspect the ${m.neurons === null ? "" : `${m.neurons.toLocaleString()} `}${m.gated ? "gated " : ""}neurons in each layer's MLP, see which tokens fire them, and clamp or zero them.`}
-        analogy="Like a bank of specialist switches in every layer that recognise patterns and nudge the next-word prediction."
+        sub={`Inspect the ${m.neurons === null ? "" : `${m.neurons.toLocaleString()} `}${m.gated ? "gated " : ""}neurons in each layer's MLP (multi-layer perceptron), the small network that works on each token alone. See which tokens make a neuron respond, then hold it at a value (clamp) or switch it off.`}
+        analogy="Like a bank of specialist switches in every layer that recognise patterns and nudge the guess for the next token."
       />
       <Card title="Most active neurons" info="neuron" hint={`${layerName(selLayer, state)} · token #${pos} ${vis(toks[pos] ?? "")}`}
         actions={<><LayerPicker /><Seg value={k} onChange={setK} label="How many" options={[{ v: 12, l: "12" }, { v: 24, l: "24" }, { v: 48, l: "48" }]} /></>}>

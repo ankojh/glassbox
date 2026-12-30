@@ -421,7 +421,7 @@ export function InputsSummary({ snapshot }: { snapshot: ControlSnapshot }) {
   const run = snapshot.run;
   const d: any = b?.details ?? {};
   const lookup = useMemo(() => tokenTextLookup(snapshot), [snapshot]);
-  if (!b) return <p className="faint">No boundary acknowledged yet.</p>;
+  if (!b) return <p className="faint">Nothing has run yet. Press Step operation to run the first one.</p>;
 
   if (Array.isArray(d.tokens) && Array.isArray(d.pending_indices)) {
     const eq = d.equivalence ?? run?.equivalence;
@@ -802,7 +802,7 @@ export function OperationPanel({
       </div>
       {!b ? (
         <div className="dbg-empty-boundary">
-          <strong>No boundary yet</strong>
+          <strong>Nothing has run yet</strong>
           <p className="faint">
             State <span className="mono">{snapshot.state}</span>. Next stage to execute: <span className="chip-tok">{nextStage}</span>.{" "}
             {hint}
@@ -991,7 +991,7 @@ export function BoundaryDetailsPanel({ snapshot, mode }: { snapshot: ControlSnap
         <span className="faint">raw server metadata bound to this revision</span>
       </div>
       {!b ? (
-        <p className="faint">No boundary acknowledged yet.</p>
+        <p className="faint">Nothing has run yet. Press Step operation to run the first one.</p>
       ) : (
         <>
           <div className="row dbg-meta-row">

@@ -3,6 +3,7 @@ import { useLab } from "../store";
 import { useUi } from "../shell/store";
 import { useLessonWait } from "../tour/actions";
 import { useLessons } from "./store";
+import { sourceOf } from "./source";
 import type { ChallengeStatus, ChallengeInputSpec, LessonOperation } from "./api";
 
 /**
@@ -55,19 +56,21 @@ export function OpMath({ opId, compact = false }: { opId: string; compact?: bool
     );
   }
   const supported = op.support?.supported !== false;
+  const source = sourceOf(op), measured = source?.kind === "measured";
   return (
     <section className={`op-math${compact ? " compact" : ""}`} data-testid={`op-math-${opId}`} aria-label={`${op.title} operation`}>
       <div className="op-head">
         <div>
           <b>{op.title}</b>{" "}
-          <span className="pill mono">rev {op.model_revision} / sess {op.revision}</span>{" "}
-          {supported ? <span className="pill ok">live Python math</span> : <span className="pill danger">unsupported</span>}
+          {measured && <span className="pill mono">rev {op.model_revision} / sess {op.revision}</span>}{" "}
+          {supported ? <span className={`pill ${measured ? "ok" : "accent"}`} data-testid={`op-source-${opId}`}>{source?.label ?? "worked example"}</span> : <span className="pill danger">not for this model</span>}
         </div>
       </div>
       {!supported ? (
         <p className="small warn-text">Unavailable on this model: {op.support?.reason || "unsupported architecture"}.</p>
       ) : (
         <>
+          {source && <p className="small"><b>{source.note}</b></p>}
           {op.definition && <p className="small muted">{op.definition}</p>}
           <div className="op-meta small">
             {op.units && <div><b>Units:</b> {op.units}</div>}
@@ -132,8 +135,8 @@ export function OpMath({ opId, compact = false }: { opId: string; compact?: bool
             </>
           )}
           <p className="small faint op-provenance">
-            {op.labels?.kind || "computed in Python"} · bound to model revision {op.model_revision}
-            {op.provenance ? ` · ${op.provenance}` : ""}
+            {op.labels?.kind || "computed in Python"}{measured && ` · bound to model revision ${op.model_revision}`}
+            {op.provenance ? ` · ${measured ? op.provenance : op.provenance.replace(/^model revision \S+ · /, "")}` : ""}
           </p>
         </>
       )}
@@ -166,7 +169,7 @@ export function ChallengeBox({ challengeId }: { challengeId: string }) {
   if (!challenge) {
     return (
       <div className="challenge-box" data-testid={`challenge-${challengeId}`}>
-        <span className="small faint">Loading computed challenge…</span>
+        <span className="small faint">Loading the exercise…</span>
       </div>
     );
   }
@@ -175,11 +178,11 @@ export function ChallengeBox({ challengeId }: { challengeId: string }) {
     !["steps", "result", "expected_id", "useful"].includes(k),
   );
   return (
-    <section className={`challenge-box challenge-${challenge.status}`} data-testid={`challenge-${challengeId}`} aria-label={`Challenge: ${challenge.title}`}>
+    <section className={`challenge-box challenge-${challenge.status}`} data-testid={`challenge-${challengeId}`} aria-label={`Exercise: ${challenge.title}`}>
       <div className="challenge-head">
         <b>{challenge.title}</b>{" "}
         <StatusPill status={challenge.status} />{" "}
-        <span className="pill mono">model rev {challenge.model_revision}</span>
+        {challenge.kind !== "inputs" && <span className="pill mono">model rev {challenge.model_revision}</span>}
       </div>
       <p className="small muted">{challenge.prompt}</p>
       {challenge.kind === "inputs" && challenge.inputs?.length ? (
@@ -215,17 +218,17 @@ export function ChallengeBox({ challengeId }: { challengeId: string }) {
       <div className="row challenge-actions">
         {challenge.kind === "inputs" ? (
           <button type="button" className="btn sm primary" disabled={wait !== null} data-testid={`challenge-run-${challengeId}`} onClick={() => void call("run")}>
-            {isBusy ? "computing…" : "Run computed check"}
+            {isBusy ? "working…" : "Work it out"}
           </button>
         ) : (
           <button type="button" className="btn sm primary" disabled={wait !== null} data-testid={`challenge-check-${challengeId}`} onClick={() => void call("check")}>
-            {isBusy ? "checking…" : "Check computed state"}
+            {isBusy ? "checking…" : "Check my work"}
           </button>
         )}
         <button type="button" className="btn sm" disabled={wait !== null} data-testid={`challenge-reset-${challengeId}`} onClick={() => void call("reset")}>
           {challenge.reset_label || "Reset challenge"}
         </button>
-        <span className="small faint">Computed from {challenge.computed_from || "Python state"}; wrong edits stay retryable.</span>
+        <span className="small faint">{challenge.kind === "inputs" ? "Worked out from the values you enter. Your model does not change." : "Checked against your workspace as it is now."} Try as often as you like.</span>
       </div>
       <div className={`challenge-message ${challenge.status}`} role="status" aria-live="polite" data-testid={`challenge-message-${challengeId}`}>
         {challenge.message}
@@ -233,7 +236,7 @@ export function ChallengeBox({ challengeId }: { challengeId: string }) {
       {error && <div className="error small">{error}</div>}
       {computedEntries.length > 0 && (
         <details className="challenge-computed">
-          <summary>Computed state details</summary>
+          <summary>The numbers behind this check</summary>
           <dl className="kv-list small">
             {computedEntries.map(([k, v]) => (
               <React.Fragment key={k}>
