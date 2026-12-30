@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { CONCEPTS, type Concept } from "../concepts";
+import { CONCEPTS, LEARN_GROUPS, type Concept } from "../concepts";
+import { LEARN_STORIES, LearnStoryCard } from "../learn/stories";
 import { GLOSSARY } from "../glossary";
 import { searchLearn, type LearnKind } from "../lib/catalog";
 import { openPlace, pageTitle, placeName } from "../shell/sections";
@@ -26,7 +27,8 @@ const FILTERS: { v: Filter; l: string }[] = [
 ];
 
 /** Shown when nothing matches, as searches that lead somewhere. */
-const TRY_THESE = ["RAG", "distillation", "mixture of experts", "top-p", "LoRA", "KV cache"];
+const TRY_THESE = ["why does it make things up", "how is an AI made", "RAG", "top-p", "LoRA", "KV cache"];
+const BEGINNER_PATH = ["llm", "makes-things-up", "how-made", "what-it-knows", "examples", "safety"] as const;
 
 export function Learn() {
   const setTab = useLab((s) => s.setTab);
@@ -73,8 +75,13 @@ export function Learn() {
   const glossEntries = found.glossary.map((x) => ({ key: x.item[0], entry: x.item[1], about: CONCEPTS.find((c) => c.id === x.item[1].learn) }));
   const concepts = found.concepts.map((x) => x.item);
   const lessonHits = found.lessons.map((x) => x.item);
-  const conceptGroups = Array.from(new Set(concepts.map((c) => c.group)));
+  const conceptGroups = LEARN_GROUPS.filter((g) => concepts.some((c) => c.group === g));
   const searching = q.trim() !== "";
+  const jumpConcept = (id: string) => {
+    setFilter("all");
+    setQ("");
+    setTarget({ id: `concept-${id}`, section: "learn-concepts", waiting: false });
+  };
 
   // While searching in everything, kinds without a match are left out instead of listed as empty.
   const show = (f: LearnKind) => filter === f || (filter === "all" && (!searching || found[f].length > 0));
@@ -142,7 +149,7 @@ export function Learn() {
           {lessonHits.map(({ l, i }) => (
             <Card key={l.id} title={l.title} hint={`${pageTitle(l.tab)} · ${l.steps.length} steps · ~${l.minutes} min`}
               actions={<button type="button" className="btn sm" disabled={wait !== null} data-testid={`learn-start-lesson-${l.id}`} onClick={() => void openLesson(i)}>Start lesson</button>}>
-              <p className="small muted">{l.goal}</p>
+              <p className="small muted"><b>What it teaches:</b> {l.teaches}</p>
               <p className="small faint">{l.takeaway}</p>
             </Card>
           ))}
@@ -178,27 +185,56 @@ export function Learn() {
       <section id="learn-concepts" className="learn-section" aria-label="Concepts">
         <div className="learn-section-head">
           <h2>Concepts ({concepts.length}/{CONCEPTS.length})</h2>
-          <span className="small faint">Short explanations in the order a token meets them, most with a link to a page where you can try them.</span>
+          <span className="small faint">Short explanations in five groups, from how it predicts to how it runs. Most link to a page where you can try them.</span>
         </div>
-        <div className="grid2">
-          {conceptGroups.map((g) => {
+        <div className="learn-groups">
+          {conceptGroups.map((g, gi) => {
             const cs = concepts.filter((c) => c.group === g);
             if (!cs.length) return null;
-            return (
-              <Card key={g} title={g}>
-                <div>
-                  {cs.map((c) => (
-                    <div key={c.id} id={`concept-${c.id}`} className="concept" tabIndex={-1}>
-                      <h4>
-                        {c.title}
-                        {tool(c)}
-                      </h4>
-                      <p className="muted">{c.body}</p>
-                      {c.try && <p className="small"><b>Try:</b> {c.try}</p>}
-                      {c.limit && <p className="small"><b>Limits:</b> {c.limit}</p>}
-                    </div>
-                  ))}
+            const first = cs.filter((c) => !c.sub);
+            const more = cs.filter((c) => c.sub);
+            const subNames = Array.from(new Set(more.map((c) => c.sub!)));
+            const renderConcept = (c: Concept) => {
+              const story = LEARN_STORIES[c.id];
+              if (story) {
+                return (
+                  <div key={c.id} id={`concept-${c.id}`} className="concept is-story" tabIndex={-1}>
+                    <LearnStoryCard story={story} title={c.title} onJumpConcept={jumpConcept} />
+                  </div>
+                );
+              }
+              return (
+                <div key={c.id} id={`concept-${c.id}`} className="concept" tabIndex={-1}>
+                  <h4>
+                    {c.title}
+                    {tool(c)}
+                  </h4>
+                  <p className="muted">{c.body}</p>
+                  {c.try && <p className="small"><b>Try:</b> {c.try}</p>}
+                  {c.limit && <p className="small"><b>Limits:</b> {c.limit}</p>}
                 </div>
+              );
+            };
+            return (
+              <Card key={g} title={<><span className="num faint">{gi + 1}.</span> {g}</>} hint={`${cs.length} ${cs.length === 1 ? "topic" : "topics"}`}>
+                {first.length > 0 && (
+                  <div className="learn-first-list">
+                    {first.map(renderConcept)}
+                  </div>
+                )}
+                {more.length > 0 && (
+                  <details className="learn-more-group" open={searching || !first.length}>
+                    <summary>More about this ({more.length})</summary>
+                    <div className="learn-more-body">
+                      {subNames.map((sub) => (
+                        <div key={sub} className="learn-subgroup">
+                          <h3 className="learn-subhead">{sub}</h3>
+                          {more.filter((c) => c.sub === sub).map(renderConcept)}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
               </Card>
             );
           })}
@@ -224,6 +260,19 @@ export function Learn() {
             <a data-testid="learn-start" href="#flow/transformer">Transformer map</a>
             <button type="button" className="link-btn" data-testid="learn-tour" onClick={() => setTab("tour")}>Hands-on lessons</button>
           </span>
+        </div>
+        <div className="learn-reading-path" aria-label="Suggested reading path for a beginner">
+          <span className="small faint">Suggested path:</span>
+          {BEGINNER_PATH.map((id, i) => {
+            const c = CONCEPTS.find((x) => x.id === id);
+            if (!c) return null;
+            return (
+              <Fragment key={id}>
+                {i > 0 && <span className="faint" aria-hidden="true">→</span>}
+                <button type="button" className="link-btn small" onClick={() => jumpConcept(id)}>{c.title}</button>
+              </Fragment>
+            );
+          })}
         </div>
       </section>
 

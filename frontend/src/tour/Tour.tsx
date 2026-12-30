@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLab } from "../store";
 import { Card, TabHead } from "../components/ui";
-import { Ctx, isLessonModel, LESSON_MODEL, LESSONS, Lesson, Step } from "./lessons";
+import { Ctx, isLessonModel, LESSON_MODEL, LESSONS, SUGGESTED_FIRST_THREE, Lesson, Step } from "./lessons";
 import { useModelShape } from "../model/shape";
 import { leaveWithoutRestoring, lessonWait, openLesson, restoreLessonBaseline, savedWorkspace, useLessonWait } from "./actions";
 import { ChallengeBox, OpMath } from "../lessons/LessonUi";
@@ -349,6 +349,26 @@ export function TourIndex() {
         <span>· <kbd className="kbd">?</kbd> shortcuts</span>
         <span>· <kbd className="kbd">Esc</kbd> leave a lesson and restore my workspace</span>
       </div>
+      <Card title="Suggested first three" hint="~15 minutes in all · no earlier lesson needed">
+        <p className="small muted">All three use your own text. Together they explain the loop, the dice and the pieces that every other lesson relies on.</p>
+        <div className="tour-first-three">
+          {SUGGESTED_FIRST_THREE.map((id) => {
+            const k = LESSONS.findIndex((x) => x.id === id);
+            const l = LESSONS[k];
+            const n = lessonProgress(l, c, tourDone);
+            const finished = n === l.steps.length;
+            return (
+              <div key={id} className="tour-first-item">
+                <b>{l.title}</b>
+                <span className="small muted">{l.teaches}</span>
+                <button type="button" className={`btn sm ${finished ? "" : "primary"}`} disabled={wait !== null} onClick={() => start(k)}>
+                  {starting === k ? "Saving…" : finished ? "Redo" : n > 0 ? "Resume" : "Start"} (~{l.minutes} min)
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
       <div className="grid2">
         {LESSONS.map((l, k) => {
           const n = lessonProgress(l, c, tourDone);
@@ -358,7 +378,8 @@ export function TourIndex() {
           return (
             <Card key={l.id} interactive title={<><span className="num faint">{k + 1}</span> {l.title}</>} hint={`${pageTitle(l.tab)} · ~${l.minutes} min · ${l.steps.length} steps`}
               actions={<button type="button" className={`btn sm ${finished ? "" : "primary"}`} data-testid={`start-lesson-${l.id}`} disabled={wait !== null} onClick={() => start(k)}>{starting === k ? "Saving…" : finished ? "Redo" : n > 0 ? "Resume" : "Start"}</button>}>
-              <p className="muted">{l.goal}</p>
+              <p className="muted"><b>What it teaches:</b> {l.teaches}</p>
+              <p className="small faint">{l.goal}</p>
               <div className="row" style={{ gap: 8 }}>
                 <div className="tour-bar" style={{ flex: 1 }}><span style={{ transform: `scaleX(${n / l.steps.length})` }} /></div>
                 <span className="faint num">{n}/{l.steps.length}</span>

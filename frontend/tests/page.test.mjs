@@ -113,7 +113,7 @@ test("everyday questions lead to the topic that answers them, in command search 
     }
   }
   assert.deepEqual(missed, []);
-  assert.equal(searchItems(items, "Why does it make things up?")[0].id, "topic:llm");
+  assert.equal(searchItems(items, "Why does it make things up?")[0].id, "topic:makes-things-up");
   assert.equal(searchItems(items, "Does it learn from what I type?")[0].id, "topic:learns-from-you");
   const answer = CONCEPTS.find((c) => c.id === "learns-from-you");
   assert.match(answer.body, /^No\. .*weights\) stay the same.*only sees the text.*Training is where the weights change/);

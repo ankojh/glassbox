@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { createElement as h } from "react";
 import { renderToString } from "react-dom/server";
+import fs from "node:fs";
 import { close, load } from "./load.mjs";
 
-let scoreEntry, rankBy, searchLearn, commandItems, searchItems, CONCEPTS, GLOSSARY, LESSONS, DESTINATIONS, SECTIONS, sectionById, Learn, useLab, useUi, initialLab, initialUi;
+let scoreEntry, rankBy, searchLearn, commandItems, searchItems, CONCEPTS, LEARN_GROUPS, LEARN_STORIES, LEARN_SOURCES, GLOSSARY, LESSONS, SUGGESTED_FIRST_THREE, EVERYDAY, DESTINATIONS, SECTIONS, sectionById, Learn, useLab, useUi, initialLab, initialUi;
 let items;
 
 const FAKE_OPS = [
@@ -17,9 +18,11 @@ before(async () => {
   ({ scoreEntry, rankBy } = await load("/src/lib/search.ts"));
   ({ searchLearn } = await load("/src/lib/catalog.ts"));
   ({ commandItems, searchItems } = await load("/src/shell/CommandPalette.tsx"));
-  ({ CONCEPTS } = await load("/src/concepts.ts"));
+  ({ CONCEPTS, LEARN_GROUPS } = await load("/src/concepts.ts"));
+  ({ LEARN_STORIES, LEARN_SOURCES } = await load("/src/learn/stories.tsx"));
   ({ GLOSSARY } = await load("/src/glossary.ts"));
-  ({ LESSONS } = await load("/src/tour/lessons.tsx"));
+  ({ LESSONS, SUGGESTED_FIRST_THREE } = await load("/src/tour/lessons.tsx"));
+  ({ EVERYDAY } = await load("/src/lib/everyday.ts"));
   ({ DESTINATIONS, SECTIONS, sectionById } = await load("/src/shell/sections.ts"));
   ({ Learn } = await load("/src/tabs/Learn.tsx"));
   ({ useLab } = await load("/src/store.ts"));
@@ -171,9 +174,87 @@ test("catalog coverage, links, uniqueness, bodies, and new-topic try prompts hol
   for (const [k, e] of Object.entries(GLOSSARY)) {
     if (e.learn) assert.ok(cidSet.has(e.learn), `glossary ${k} points to missing concept ${e.learn}`);
   }
-  const newGroups = new Set(["Finding your way", "Kinds of model", "Training, stage by stage", "Experiments and saved work"]);
-  for (const c of CONCEPTS.filter((x) => newGroups.has(x.group))) {
+  const oldWithoutTry = new Set(["prefill", "scale", "loss", "gradient", "quant", "pruning", "lowrank"]);
+  const newGroups = new Set(["How it is made", "How to use it well", "Where it fails", "How it runs"]);
+  for (const c of CONCEPTS.filter((x) => newGroups.has(x.group) && !oldWithoutTry.has(x.id))) {
     assert.ok(c.try?.trim().length > 0, `missing try on new topic ${c.id}`);
+  }
+});
+
+test("ticket 06: 92 unique concepts in 5 ordered groups, 11 illustrated stories, safe wording, and valid try-it links", () => {
+  assert.equal(CONCEPTS.length, 92);
+  assert.deepEqual([...LEARN_GROUPS], ["How it predicts", "How it is made", "How to use it well", "Where it fails", "How it runs"]);
+  assert.deepEqual(LEARN_GROUPS.map((g) => CONCEPTS.filter((c) => c.group === g).length), [51, 20, 5, 6, 10]);
+
+  const expectedStories = [
+    "how-made", "makes-things-up", "what-it-knows", "scale", "examples",
+    "step-by-step", "tools", "testing", "safety", "images-sound", "speed-cost",
+  ];
+  assert.deepEqual(Object.keys(LEARN_STORIES).sort(), [...expectedStories].sort());
+
+  const commercialNames = /\b(GPT-4|ChatGPT|Claude|Gemini|PaLM|Llama 3|Gemma)\b/i;
+  for (const id of expectedStories) {
+    const s = LEARN_STORIES[id];
+    const c = CONCEPTS.find((x) => x.id === id);
+    assert.ok(c, `missing concept for story ${id}`);
+    assert.ok(s.oneSentence.trim().length > 0, id);
+    assert.ok(s.folds.length >= 3, id);
+    assert.ok(s.sayPlainly.trim().length > 0, id);
+    assert.ok(s.sources.length > 0, id);
+    for (const sid of s.sources) assert.ok(LEARN_SOURCES[sid], `${id}: missing source ${sid}`);
+    for (const t of s.tryIts) {
+      if (t.place?.section) assert.equal(sectionById(t.place.section).tab, t.place.tab, `${id}: try-it section mismatch`);
+      if (t.goFurther?.place.section) assert.equal(sectionById(t.goFurther.place.section).tab, t.goFurther.place.tab, `${id}: goFurther mismatch`);
+      if (t.lessonId) assert.ok(LESSONS.some((l) => l.id === t.lessonId), `${id}: missing lesson ${t.lessonId}`);
+    }
+    const html = renderToString(h(s.picture));
+    assert.ok(html.length > 40, `${id} picture empty`);
+    assert.doesNotMatch(s.oneSentence + s.sayPlainly + (s.sayToo ?? ""), commercialNames, `${id} names commercial model`);
+    if (id === "safety") {
+      const rendered = s.folds.map((f) => renderToString(h("p", null, f.a))).join(" ");
+      assert.doesNotMatch(rendered, /43%|56%|8%|5%/, "safety must not print measured bias percentages");
+    }
+  }
+
+  // Verify PutTextButton routes through sendText().
+  const storiesSrc = fs.readFileSync(new URL("../src/learn/stories.tsx", import.meta.url), "utf8");
+  assert.match(storiesSrc, /await sendText\("\/compose"/);
+  assert.doesNotMatch(storiesSrc, /\.act\("\/compose"/);
+
+  // Verify all 17 lessons, easiest-first order, suggested first 3, teaches lines, and 3 updated takeaways.
+  assert.equal(LESSONS.length, 17);
+  assert.deepEqual([...SUGGESTED_FIRST_THREE], ["one-token", "temperature", "tokens"]);
+  assert.deepEqual(LESSONS.slice(0, 3).map((l) => l.id), ["one-token", "temperature", "tokens"]);
+  for (const l of LESSONS) assert.ok(l.teaches?.trim().length > 10, `missing teaches on ${l.id}`);
+  assert.equal(
+    LESSONS.find((l) => l.id === "induction").takeaway,
+    "A few attention heads do much of the copying from earlier text. If the loss on the repeated half went up when you switched them off, those heads help this model copy. It can still use earlier text in other ways.",
+  );
+  assert.equal(
+    LESSONS.find((l) => l.id === "steering").takeaway,
+    "Adding one list of numbers (a vector) inside the model can change the mood of its text, while its weights stay the same. This fits the idea that some concepts are stored as directions, but one test doesn't prove it.",
+  );
+  assert.match(
+    LESSONS.find((l) => l.id === "patching").takeaway,
+    /The bright cells show where copying brings the answer back\. The same information may also be in other places\.$/,
+  );
+
+  // Everyday queries for the 11 new topics hit their target topic first/top 2.
+  for (const [id, q] of [
+    ["makes-things-up", "why does it make things up"],
+    ["how-made", "how is an AI made"],
+    ["what-it-knows", "cut-off date"],
+    ["scale", "scaling laws"],
+    ["examples", "teach it by example"],
+    ["step-by-step", "why is it bad at maths"],
+    ["tools", "what is an agent"],
+    ["testing", "what is a benchmark"],
+    ["safety", "prompt injection"],
+    ["images-sound", "can it see pictures"],
+    ["speed-cost", "why does it cost money"],
+  ]) {
+    assert.ok(EVERYDAY[id], `missing EVERYDAY entry for ${id}`);
+    assert.equal(searchLearn(q, []).concepts[0]?.item.id, id, `query "${q}" should rank ${id} first`);
   }
 });
 

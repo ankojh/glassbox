@@ -33,6 +33,7 @@ export type Lesson = {
   title: string;
   tab: TabId;
   minutes: number;
+  teaches: string;
   goal: string;
   steps: Step[];
   takeaway: string;
@@ -123,10 +124,11 @@ const showTop = (top?: { text: string; p: number }[]) =>
 
 const Hint = ({ children }: { children: React.ReactNode }) => <span className="faint"> {children}</span>;
 
-// ---------------------------------------------------------------- lessons
-export const LESSONS: Lesson[] = [
+// ---------------------------------------------------------------- lessons (ordered easiest-first; all 17 IDs kept)
+const LESSON_LIST: Lesson[] = [
   {
     id: "one-token", title: "One token at a time", tab: "sampling", minutes: 4,
+    teaches: "The model writes by choosing one token, adding it, and starting again.",
     goal: "See that generation is a loop: run the model once, get a chance for every token (a word, part of a word or punctuation), pick one, add it, repeat.",
     steps: [
       { text: "Start from a clean model, with no edits left over from earlier experiments.", action: { label: "Reset everything", run: cleanSlate }, check: (c) => noEdits(c.s) },
@@ -142,6 +144,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "temperature", title: "Temperature and randomness", tab: "sampling", minutes: 5,
+    teaches: "Why the same question can get a different answer, and how to control it.",
     goal: "Feel how temperature, and dropping unlikely tokens, trade predictable text for varied text.",
     steps: [
       { text: "Clean model and a creative prompt.", action: { label: "Reset + prompt “Write a one-line story about a robot.”", run: async () => { await cleanSlate(); await chat("Write a one-line story about a robot."); } }, check: (c) => noEdits(c.s) && c.s.compose.messages.some((m) => m.content.includes("robot")) },
@@ -155,6 +158,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "tokens", title: "Tokens, templates and embeddings", tab: "tokens", minutes: 6,
+    teaches: "What the model really receives when you type a sentence.",
     goal: "See what the model actually receives, and why a chat model needs its template.",
     steps: [
       { text: <>In <b>How would any other text be cut?</b> (the tokenizer playground), type your name and a long made-up word. How many tokens does each become? A space in front is often part of the token.</>, tab: "tokens", section: "try-text" },
@@ -167,6 +171,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "heads", title: "Attention heads", tab: "attention", minutes: 6,
+    teaches: "How one small part looks back at earlier tokens, and what happens without it.",
     goal: "Find a head with a simple job, look at what it does, and remove it.",
     steps: [
       { text: "Clean model, a prompt, and 20 generated tokens so the patterns have something to show.", action: { label: "Reset + prompt + generate 20", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await chat("Write one short sentence about the ocean."); await generate(20); } }, check: (c) => genTokens(c.s).length >= 20 && noEdits(c.s) },
@@ -185,6 +190,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "induction", title: "Induction heads", tab: "attention", minutes: 5,
+    teaches: "How some heads help the model copy a pattern from earlier in the text.",
     goal: "Find the heads that let the model copy patterns from earlier in the context, then break them.",
     steps: [
       { text: "Start clean.", action: { label: "Reset everything", run: cleanSlate }, check: (c) => noEdits(c.s) },
@@ -206,10 +212,11 @@ export const LESSONS: Lesson[] = [
         check: (c) => !!c.data.ind2,
       },
     ],
-    takeaway: "A handful of heads implements in-context copying. Remove them and the model stops using its own context: a circuit you found yourself.",
+    takeaway: "A few attention heads do much of the copying from earlier text. If the loss on the repeated half went up when you switched them off, those heads help this model copy. It can still use earlier text in other ways.",
   },
   {
     id: "lens", title: "Watching a prediction form", tab: "residual", minutes: 5,
+    teaches: "How the guess takes shape from layer to layer.",
     goal: "Read the residual stream layer by layer and see when the answer appears, and who put it there.",
     steps: [
       { text: "Clean model, greedy sampling, and the prompt “The capital of France is”.", action: { label: "Set it up", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("The capital of France is"); } }, check: (c) => c.s.compose.mode === "raw" && c.s.text.startsWith("The capital of France is") },
@@ -223,6 +230,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "steering", title: "Steering with a vector", tab: "residual", minutes: 5,
+    teaches: "How adding one list of numbers can change the mood of the text, without any training.",
     goal: "Change the model's mood without touching a single weight.",
     steps: [
       { text: "Clean model, greedy sampling, and a neutral prompt.", action: { label: "Prompt “Describe your day in two sentences.”", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await chat("Describe your day in two sentences."); } }, check: (c) => c.s.compose.messages.some((m) => m.content.includes("Describe your day")) },
@@ -232,10 +240,11 @@ export const LESSONS: Lesson[] = [
       { text: "Flip the sign to −4 and compare again: the same direction, pushed the other way.", action: { label: "Make it −4", run: async () => { const iv = L().state!.interventions.find((i) => i.type === "steer"); if (iv) await act(`/interventions/${iv.id}`, { coef: -4 }); } }, check: (c) => c.s.interventions.some((i) => i.type === "steer" && i.coef < 0) },
       { text: "Push it to 12 and compare. Too strong a push knocks the residual stream off the paths the model knows, and the text collapses into repetition.", action: { label: "Make it 12", run: async () => { const iv = L().state!.interventions.find((i) => i.type === "steer"); if (iv) await act(`/interventions/${iv.id}`, { coef: 12 }); } }, check: (c) => c.s.interventions.some((i) => i.type === "steer" && i.coef >= 12) },
     ],
-    takeaway: "Concepts are directions in the residual stream. Adding a direction steers behaviour, which is evidence the model really represents the concept linearly.",
+    takeaway: "Adding one list of numbers (a vector) inside the model can change the mood of its text, while its weights stay the same. This fits the idea that some concepts are stored as directions, but one test doesn't prove it.",
   },
   {
     id: "kv", title: "The KV cache is memory", tab: "cache", minutes: 5,
+    teaches: "The model works from saved notes about your text, so a deleted word can still count.",
     goal: "Make the model remember a word that's no longer in its context.",
     steps: [
       { text: "Clean model, greedy, and a prompt that ends right before a word it should recall.", action: { label: "Prompt “The password is banana. Remember: the password is”", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("The password is banana. Remember: the password is"); } }, check: (c) => c.s.text.includes("banana") && c.s.compose.mode === "raw" },
@@ -249,6 +258,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "patching", title: "Find the circuit", tab: "experiments", minutes: 6,
+    teaches: "Which places inside matter for an answer, tested by copying one piece from another run.",
     goal: "Use activation patching to trace where a fact travels through the network.",
     steps: [
       { text: "Start clean.", action: { label: "Reset everything", run: cleanSlate }, check: (c) => noEdits(c.s) },
@@ -257,10 +267,11 @@ export const LESSONS: Lesson[] = [
       { text: <>Switch to <b>attention heads</b> and run again. A few bright cells are the heads that move the information.</>, tab: "experiments", section: "patching" },
       { text: <>Try <b>Who got the drink (IOI)</b>, the task where this method was first used to map a full circuit.</>, tab: "experiments", section: "patching" },
     ],
-    takeaway: "Patching asks a causal question for every location at once: does copying this one activation restore the answer? The bright cells are where the information lives.",
+    takeaway: "Patching asks a causal question for every location at once: does copying this one activation restore the answer? The bright cells show where copying brings the answer back. The same information may also be in other places.",
   },
   {
     id: "break-teach", title: "Break it, then teach it", tab: "weights", minutes: 7,
+    teaches: "What rounding the learned numbers damages, and how a few training steps add a new fact.",
     goal: "Damage the weights to see how robust they are, then change them on purpose with gradient descent.",
     steps: [
       { text: "Clean model, greedy, and a question it can't know the answer to.", action: { label: "Prompt “Q: What is the name of the lab's mascot?”", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); } }, check: (c) => c.s.text.includes("mascot") && genTokens(c.s).length > 0 },
@@ -280,6 +291,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "image-tokens", title: "Trace an image into tokens", tab: "experiments", minutes: 5,
+    teaches: "How a picture is cut into pieces that a language model can read.",
     goal: "See how a picture becomes tokens a language model can read. This uses a tiny image model with random numbers, so it shows how the parts connect, not real picture understanding.",
     steps: [
       {
@@ -311,6 +323,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "sparse-features", title: "Probe and steer a sparse feature", tab: "experiments", minutes: 6,
+    teaches: "How to look for patterns inside the model, and check that they are not chance.",
     goal: "Look for patterns (features) in the model’s inner numbers with a sparse autoencoder (SAE), check them against chance, then switch one off or push it (steer).",
     steps: [
       { text: <>Open <b>Sparse features and linear probes</b> in <b>Experiments</b>. Keep the <b>synthetic fixture</b> source for now. It is made-up data with a known answer, so you can check the method. It says nothing about the real model.</>, tab: "experiments", section: "features" },
@@ -323,6 +336,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "prompt-next", title: "From prompt to next token", tab: "sampling", minutes: 5,
+    teaches: "How scores become chances that add up to 100%.",
     goal: "See the exact sum (softmax) that turns the model’s scores into chances, with the numbers of your own prompt. Then check that the model really writes the top token.",
     steps: [
       {
@@ -353,6 +367,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "change-head", title: "Change one attention head", tab: "attention", minutes: 5,
+    teaches: "What a single head looks at and brings back, before and after you switch it off.",
     goal: "See where one attention head looks and what it brings back, then switch that head off.",
     steps: [
       {
@@ -383,6 +398,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "cache-error", title: "Find a cache error", tab: "cache", minutes: 5,
+    teaches: "How saved notes that no longer match the text cause a wrong guess, and how to repair it.",
     goal: "Make the KV cache, the model’s saved keys and values, disagree with your text on purpose. Then find the error and repair it.",
     steps: [
       {
@@ -423,6 +439,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "build-tiny", title: "Build a tiny model", tab: "builder", minutes: 4,
+    teaches: "How the sizes you choose decide how many numbers a model has.",
     goal: "Work out how many numbers (parameters) a tiny transformer has before you make one.",
     steps: [
       {
@@ -448,6 +465,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: "weight-update", title: "Trace a weight update", tab: "training", minutes: 4,
+    teaches: "How one learned number changes in one training step.",
     goal: "Follow one single weight through one training step of AdamW, a common way to update weights, with every number shown.",
     steps: [
       {
@@ -472,3 +490,27 @@ export const LESSONS: Lesson[] = [
     takeaway: "AdamW gives each weight its own step size, based on running averages of its past gradients, and pulls it a little towards zero (weight decay). One step is a small nudge. Whether the model gets better has to be measured.",
   },
 ];
+
+export const SUGGESTED_FIRST_THREE = ["one-token", "temperature", "tokens"] as const;
+
+const LESSON_ORDER = [
+  "one-token",
+  "temperature",
+  "tokens",
+  "prompt-next",
+  "heads",
+  "change-head",
+  "kv",
+  "cache-error",
+  "lens",
+  "induction",
+  "patching",
+  "steering",
+  "break-teach",
+  "weight-update",
+  "build-tiny",
+  "image-tokens",
+  "sparse-features",
+] as const;
+
+export const LESSONS: Lesson[] = LESSON_ORDER.map((id) => LESSON_LIST.find((l) => l.id === id)!);
