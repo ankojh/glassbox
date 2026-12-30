@@ -4,6 +4,7 @@ import { useLab } from "../store";
 import { useLessons } from "../lessons/store";
 import { useLayout } from "../layout/store";
 import { GLOSSARY } from "../glossary";
+import type { LessonOperation } from "../lessons/api";
 import { LESSONS } from "../tour/lessons";
 import { openLesson, restoreLessonBaseline } from "../tour/actions";
 import {
@@ -13,45 +14,24 @@ import {
   isFeatureUsed,
   partById,
   partToHash,
-  type Part,
-  type Term,
 } from "../flow/glass/parts";
-import { scorePart, scoreTerm, whereLabel } from "../flow/glass/search";
-import { useModelShape } from "../model/shape";
-import { openSection, sectionBlocked, SECTIONS } from "./sections";
+import { partEntry, termEntry, whereLabel } from "../flow/glass/search";
+import { conceptEntry, glossaryEntry, lessonEntry, operationEntry } from "../lib/catalog";
+import { CALLED, rankBy, type SearchEntry } from "../lib/search";
+import { CONCEPTS } from "../concepts";
+import { useModelShape, type ModelShape } from "../model/shape";
+import { DESTINATIONS, openPlace, openSection, pageTitle, placeName, sectionBlocked, SECTIONS, type Section } from "./sections";
 import { useUi } from "./store";
 import { DialogShell, useDialogFocus } from "./Resizer";
 
 type Item = {
   id: string;
-  group: "Parts" | "Tabs" | "Sections" | "Lessons" | "Operations" | "Glossary" | "Layout" | "Actions";
+  group: "Parts" | "Tabs" | "Sections" | "Topics" | "Lessons" | "Operations" | "Glossary" | "Layout" | "Actions";
   title: string;
   desc: string;
-  keywords?: string;
-  part?: Part;
-  term?: Term;
+  find: SearchEntry;
   run: () => void | Promise<void>;
 };
-
-const TAB_ITEMS: { id: string; title: string; desc: string }[] = [
-  { id: "flow", title: "Flow", desc: "Step by step from your text to the next word, with guided tutorials" },
-  { id: "debug", title: "Debug", desc: "Step through one real operation at a time" },
-  { id: "overview", title: "Overview", desc: "Architecture map, model stats and 3D skyline" },
-  { id: "tokens", title: "Tokens", desc: "Tokenizer playground and BPE merges" },
-  { id: "embeddings", title: "Embeddings", desc: "Token vectors, neighbours and soft tokens" },
-  { id: "attention", title: "Attention", desc: "Attention patterns, heads and ablations" },
-  { id: "mlp", title: "MLP", desc: "Neurons and sparse activations" },
-  { id: "residual", title: "Residual", desc: "Logit lens, steering and direct attribution" },
-  { id: "cache", title: "KV cache", desc: "Cache memory, ghosts and stale entries" },
-  { id: "sampling", title: "Sampling", desc: "Sampler stages, probabilities and draws" },
-  { id: "weights", title: "Weights", desc: "Inspect, edit and quantize weight matrices" },
-  { id: "surgery", title: "Surgery", desc: "Toggle norms, RoPE and layer order" },
-  { id: "builder", title: "Model builder", desc: "Create a tiny CPU model from scratch" },
-  { id: "training", title: "Training", desc: "Gradient steps, optimizer and evaluation" },
-  { id: "experiments", title: "Experiments", desc: "Compare, patch, attribute and inspect features" },
-  { id: "learn", title: "Learn", desc: "Searchable operations, glossary and misconceptions" },
-  { id: "tour", title: "Guided tour", desc: "All hands-on lessons" },
-];
 
 const FALLBACK_OPS: { id: string; title: string; desc: string }[] = [
   { id: "prompt_to_next_token", title: "Prompt to next token", desc: "softmax probability formula with live logits" },
@@ -61,25 +41,13 @@ const FALLBACK_OPS: { id: string; title: string; desc: string }[] = [
   { id: "trace_weight_update", title: "Tracing a weight update", desc: "AdamW moment, bias correction and update formula" },
 ];
 
-function rank(item: Item, q: string): number {
-  if (!q) return 1;
-  if (item.part) {
-    const s = scorePart(item.part, q);
-    if (s > 0) return s / 10;
-  }
-  if (item.term) {
-    const s = scoreTerm(item.term, q);
-    if (s > 0) return (s + 1) / 10;
-  }
-  const hay = `${item.title} ${item.desc} ${item.keywords || ""} ${item.group}`.toLowerCase();
-  const parts = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!parts.every((p) => hay.includes(p))) return 0;
-  let score = 1;
-  const title = item.title.toLowerCase();
-  if (title.startsWith(q.toLowerCase())) score += 8;
-  if (title.includes(q.toLowerCase())) score += 4;
-  if (item.group.toLowerCase().includes(q.toLowerCase())) score += 1;
-  return score;
+/** What opens a page or a tool comes before a text about it when it goes by the name that was typed. */
+const OPENS_TOOL: Partial<Record<Item["group"], number>> = { Tabs: 32, Sections: 31, Topics: 30 };
+
+/** The results for a query, best first, with the results of one group next to each other. */
+export function searchItems(items: readonly Item[], query: string): Item[] {
+  const best = rankBy(items, (i) => i.find, query, (i, score) => (score >= CALLED ? OPENS_TOOL[i.group] ?? 0 : 0)).slice(0, 60).map((x) => x.item);
+  return [...new Set(best.map((i) => i.group))].flatMap((g) => best.filter((i) => i.group === g));
 }
 
 function openFlowHash(hash: string) {
@@ -92,13 +60,155 @@ function openFlowHash(hash: string) {
   }
 }
 
+/** Everything command search can find. */
+export function commandItems(arch: any, special: ModelShape["special"], operations?: readonly LessonOperation[]): Item[] {
+  const { setLayoutOpen, setShortcutsOpen, setNotice, setLearnFocus } = useUi.getState();
+  const out: Item[] = [];
+  const currentTime = () => useLab.getState().flowState.selLayerTime;
+  const currentLayerNum = () => {
+    const st = useLab.getState();
+    const flowLayers = st.flowState.flow && !st.flowState.flow.empty ? st.flowState.flow.layers : null;
+    const nLayers = flowLayers ? Math.max(0, flowLayers.length - 1) : Number(st.info?.arch?.n_layers ?? 0);
+    return st.flowState.selLayerNum
+      ?? (flowLayers ? flowLayers[defaultLayerSlot(nLayers) + 1]?.layer : undefined)
+      ?? defaultLayerSlot(nLayers);
+  };
+  for (const p of PARTS_TREE) {
+    const where = whereLabel(p.id);
+    out.push({
+      id: `part:${p.id}`,
+      group: "Parts",
+      title: p.name,
+      desc: `${where} · ${p.line}`,
+      find: partEntry(p),
+      run: () => openFlowHash(partToHash(p.id, currentLayerNum(), null, null, null, currentTime())),
+    });
+  }
+  for (const t of TERMS) {
+    const target = partById[t.partId];
+    const unused = !isFeatureUsed("feature" in t ? t.feature : undefined, arch);
+    out.push({
+      id: `part:${t.id}`,
+      group: "Parts",
+      title: t.name,
+      desc: `In ${target.name}${unused ? " (not used by this model)" : ""} · ${t.line}`,
+      find: termEntry(t),
+      run: () => openFlowHash(partToHash(t.partId, currentLayerNum())),
+    });
+  }
+  out.push({
+    id: "part:a-z",
+    group: "Parts",
+    title: "A to Z of transformer parts and terms",
+    desc: "Every part and term in alphabetical order, with one plain line and a link.",
+    find: { names: ["A to Z"], aliases: ["glossary index", "directory", "list of parts and terms"] },
+    run: () => openFlowHash("#flow/a-z"),
+  });
+  for (const t of DESTINATIONS) {
+    out.push({
+      id: `tab:${t.id}`, group: "Tabs", title: `Open ${t.title}`, desc: t.desc,
+      find: { names: [t.title, `Open ${t.title}`], body: t.desc },
+      run: () => openPlace({ tab: t.id }),
+    });
+  }
+  for (const s of SECTIONS as readonly Section[]) {
+    out.push({
+      id: `section:${s.id}`, group: "Sections", title: s.label,
+      desc: `Section of ${pageTitle(s.tab)} · ${s.group}${sectionBlocked(s.id, special) ? " · not for this model" : ""}`,
+      find: { names: [s.label, ...(s.names ?? [])], aliases: [s.words] },
+      run: () => openSection(s.id),
+    });
+  }
+  for (const c of CONCEPTS) {
+    out.push({
+      id: `topic:${c.id}`, group: "Topics", title: c.title, desc: `Go to ${placeName(c)} · ${c.body}`,
+      find: conceptEntry(c), run: () => openPlace(c),
+    });
+  }
+  LESSONS.forEach((l, i) => {
+    out.push({
+      id: `lesson:${l.id}`, group: "Lessons", title: l.title,
+      desc: `Lesson ${i + 1}/${LESSONS.length} · ${l.tab} · ${l.steps.length} steps · ${l.goal}`,
+      find: lessonEntry(l),
+      run: () => { void openLesson(i); },
+    });
+  });
+  const ops: { id: string; title: string; desc: string; find: SearchEntry }[] = operations?.length
+    ? operations.map((o) => ({ id: o.id, title: o.title, desc: o.definition || o.summary || o.formula?.result || "", find: operationEntry(o) }))
+    : FALLBACK_OPS.map((o) => ({ ...o, find: { names: [o.title, o.id], body: o.desc } }));
+  for (const o of ops) {
+    out.push({
+      id: `op:${o.id}`, group: "Operations", title: o.title, desc: o.desc,
+      find: o.find,
+      run: () => {
+        setLearnFocus({ kind: "operation", query: o.title, nonce: Date.now() });
+        useLab.getState().setTab("learn");
+      },
+    });
+  }
+  for (const [key, entry] of Object.entries(GLOSSARY)) {
+    out.push({
+      id: `gloss:${key}`, group: "Glossary", title: entry.title, desc: entry.what,
+      find: glossaryEntry([key, entry]),
+      run: () => {
+        setLearnFocus({ kind: "glossary", query: entry.title, nonce: Date.now() });
+        useLab.getState().setTab("learn");
+      },
+    });
+  }
+  const layout = useLayout.getState();
+  out.push(
+    {
+      id: "layout:beginner", group: "Layout", title: "Layout: Beginner", desc: "Larger text, comfortable spacing, lesson docked right",
+      find: { names: ["Layout: Beginner"], aliases: ["preset panel dock beginner"] },
+      run: () => { layout.applyPreset("beginner"); setNotice("Layout preset: Beginner."); },
+    },
+    {
+      id: "layout:detailed", group: "Layout", title: "Layout: Detailed", desc: "Compact density with all panels visible",
+      find: { names: ["Layout: Detailed"], aliases: ["preset panel dock detailed compact"] },
+      run: () => { layout.applyPreset("detailed"); setNotice("Layout preset: Detailed."); },
+    },
+    {
+      id: "layout:custom", group: "Layout", title: "Layout: Custom…", desc: "Open dock, resize, text scale and saved selections",
+      find: { names: ["Layout: Custom…"], aliases: ["preset panel dock custom resize saved selection"] },
+      run: () => { setLayoutOpen(true); },
+    },
+    {
+      id: "action:theme", group: "Actions", title: "Toggle light / dark theme", desc: "Switch contrast palette using theme variables",
+      find: { names: ["Toggle light / dark theme"], aliases: ["contrast dark light"] },
+      run: () => { const st = useLab.getState(); st.set({ theme: st.theme === "dark" ? "light" : "dark" }); },
+    },
+    {
+      id: "action:rail", group: "Actions", title: "Collapse / open context panel", desc: "Toggle the context + generation side panel",
+      find: { names: ["Collapse / open context panel"], aliases: ["dock side rail"] },
+      run: () => { const st = useLab.getState(); st.toggleRail(st.tab); },
+    },
+    {
+      id: "action:shortcuts", group: "Actions", title: "Show keyboard shortcuts", desc: "Discover all shortcuts and focus behaviour",
+      find: { names: ["Show keyboard shortcuts"], aliases: ["help keys ? accessibility"] },
+      run: () => { setShortcutsOpen(true); },
+    },
+    {
+      id: "action:baseline", group: "Actions", title: "Restore pre-lesson baseline (Esc)", desc: "Leave the active lesson and restore the saved workspace",
+      find: { names: ["Restore pre-lesson baseline (Esc)"], aliases: ["escape reset baseline restore lesson"] },
+      run: () => { void restoreLessonBaseline(); },
+    },
+    {
+      id: "action:reset-tour", group: "Actions", title: "Reset guided tour progress", desc: "Clear local step ticks and lesson data without touching the model",
+      find: { names: ["Reset guided tour progress"], aliases: ["clear progress"] },
+      run: () => {
+        useLab.getState().set({ tourDone: {}, tourData: {} });
+        try { localStorage.removeItem("lab-tour"); } catch {}
+        setNotice("Guided tour progress reset.");
+      },
+    },
+  );
+  return out;
+}
+
 export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen);
   const setOpen = useUi((s) => s.setPaletteOpen);
-  const setLayoutOpen = useUi((s) => s.setLayoutOpen);
-  const setShortcutsOpen = useUi((s) => s.setShortcutsOpen);
-  const setNotice = useUi((s) => s.setNotice);
-  const setLearnFocus = useUi((s) => s.setLearnFocus);
   const lessons = useLessons((s) => s.data);
   const arch = useLab((s) => s.info?.arch);
   const { special } = useModelShape();
@@ -116,156 +226,9 @@ export function CommandPalette() {
     }
   }, [open]);
 
-  const items = useMemo<Item[]>(() => {
-    const out: Item[] = [];
-    const currentTime = () => useLab.getState().flowState.selLayerTime;
-    const currentLayerNum = () => {
-      const st = useLab.getState();
-      const flowLayers = st.flowState.flow && !st.flowState.flow.empty ? st.flowState.flow.layers : null;
-      const nLayers = flowLayers ? Math.max(0, flowLayers.length - 1) : Number(st.info?.arch?.n_layers ?? 0);
-      return st.flowState.selLayerNum
-        ?? (flowLayers ? flowLayers[defaultLayerSlot(nLayers) + 1]?.layer : undefined)
-        ?? defaultLayerSlot(nLayers);
-    };
-    for (const p of PARTS_TREE) {
-      const where = whereLabel(p.id);
-      out.push({
-        id: `part:${p.id}`,
-        group: "Parts",
-        title: p.name,
-        desc: `${where} · ${p.line}`,
-        keywords: `${p.id} ${where} ${(p.synonyms ?? []).join(" ")}`,
-        part: p,
-        run: () => openFlowHash(partToHash(p.id, currentLayerNum(), null, null, null, currentTime())),
-      });
-    }
-    for (const t of TERMS) {
-      const target = partById[t.partId];
-      const unused = !isFeatureUsed("feature" in t ? t.feature : undefined, arch);
-      out.push({
-        id: `part:${t.id}`,
-        group: "Parts",
-        title: t.name,
-        desc: `In ${target.name}${unused ? " (not used by this model)" : ""} · ${t.line}`,
-        keywords: `${t.id} ${target.name} ${(t.aliases ?? []).join(" ")}`,
-        term: t,
-        run: () => openFlowHash(partToHash(t.partId, currentLayerNum())),
-      });
-    }
-    out.push({
-      id: "part:a-z",
-      group: "Parts",
-      title: "A to Z of transformer parts and terms",
-      desc: "Every part and term in alphabetical order, with one plain line and a link.",
-      keywords: "a to z glossary index directory list parts terms",
-      run: () => openFlowHash("#flow/a-z"),
-    });
-    for (const t of TAB_ITEMS) {
-      out.push({
-        id: `tab:${t.id}`, group: "Tabs", title: `Open ${t.title}`, desc: t.desc,
-        run: () => { useLab.getState().setTab(t.id as any); },
-      });
-    }
-    for (const s of SECTIONS) {
-      out.push({
-        id: `section:${s.id}`, group: "Sections", title: s.label,
-        desc: `Section of ${TAB_ITEMS.find((t) => t.id === s.tab)!.title} · ${s.group}${sectionBlocked(s.id, special) ? " · not for this model" : ""}`,
-        keywords: s.words,
-        run: () => openSection(s.id),
-      });
-    }
-    LESSONS.forEach((l, i) => {
-      out.push({
-        id: `lesson:${l.id}`, group: "Lessons", title: l.title,
-        desc: `Lesson ${i + 1}/${LESSONS.length} · ${l.tab} · ${l.steps.length} steps · ${l.goal}`,
-        keywords: `${l.id} ${l.takeaway}`,
-        run: () => { void openLesson(i); },
-      });
-    });
-    const ops = lessons?.operations?.length
-      ? lessons.operations.map((o) => ({ id: o.id, title: o.title, desc: o.definition || o.summary || o.formula?.result || "" }))
-      : FALLBACK_OPS.map((o) => ({ id: o.id, title: o.title, desc: o.desc }));
-    for (const o of ops) {
-      out.push({
-        id: `op:${o.id}`, group: "Operations", title: o.title, desc: o.desc,
-        keywords: `${o.id} formula units shapes definition assumptions misconceptions`,
-        run: () => {
-          setLearnFocus({ kind: "operation", query: o.title, nonce: Date.now() });
-          useLab.getState().setTab("learn");
-        },
-      });
-    }
-    for (const [key, entry] of Object.entries(GLOSSARY)) {
-      out.push({
-        id: `gloss:${key}`, group: "Glossary", title: entry.title, desc: entry.what,
-        keywords: `${key} ${entry.why || ""} ${entry.example || ""} ${entry.learn || ""}`,
-        run: () => {
-          setLearnFocus({ kind: "glossary", query: entry.title, nonce: Date.now() });
-          useLab.getState().setTab("learn");
-        },
-      });
-    }
-    const layout = useLayout.getState();
-    out.push(
-      {
-        id: "layout:beginner", group: "Layout", title: "Layout: Beginner", desc: "Larger text, comfortable spacing, lesson docked right",
-        keywords: "preset panel dock beginner",
-        run: () => { layout.applyPreset("beginner"); setNotice("Layout preset: Beginner."); },
-      },
-      {
-        id: "layout:detailed", group: "Layout", title: "Layout: Detailed", desc: "Compact density with all panels visible",
-        keywords: "preset panel dock detailed compact",
-        run: () => { layout.applyPreset("detailed"); setNotice("Layout preset: Detailed."); },
-      },
-      {
-        id: "layout:custom", group: "Layout", title: "Layout: Custom…", desc: "Open dock, resize, text scale and saved selections",
-        keywords: "preset panel dock custom resize saved selection",
-        run: () => { setLayoutOpen(true); },
-      },
-      {
-        id: "action:theme", group: "Actions", title: "Toggle light / dark theme", desc: "Switch contrast palette using theme variables",
-        keywords: "contrast dark light",
-        run: () => { const st = useLab.getState(); st.set({ theme: st.theme === "dark" ? "light" : "dark" }); },
-      },
-      {
-        id: "action:rail", group: "Actions", title: "Collapse / open context panel", desc: "Toggle the context + generation side panel",
-        keywords: "dock side rail",
-        run: () => { const st = useLab.getState(); st.toggleRail(st.tab); },
-      },
-      {
-        id: "action:shortcuts", group: "Actions", title: "Show keyboard shortcuts", desc: "Discover all shortcuts and focus behaviour",
-        keywords: "help keys ? accessibility",
-        run: () => { setShortcutsOpen(true); },
-      },
-      {
-        id: "action:baseline", group: "Actions", title: "Restore pre-lesson baseline (Esc)", desc: "Leave the active lesson and restore the saved workspace",
-        keywords: "escape reset baseline restore lesson",
-        run: () => { void restoreLessonBaseline(); },
-      },
-      {
-        id: "action:reset-tour", group: "Actions", title: "Reset guided tour progress", desc: "Clear local step ticks and lesson data without touching the model",
-        keywords: "clear progress",
-        run: () => {
-          useLab.getState().set({ tourDone: {}, tourData: {} });
-          try { localStorage.removeItem("lab-tour"); } catch {}
-          setNotice("Guided tour progress reset.");
-        },
-      },
-    );
-    return out;
-  }, [arch, special, lessons, setNotice, setLayoutOpen, setShortcutsOpen, setLearnFocus]);
+  const items = useMemo(() => commandItems(arch, special, lessons?.operations), [arch, special, lessons]);
 
-  const scoreItems = (list: Item[], q: string): Item[] => {
-    const scored = list
-      .map((item, idx) => ({ item, idx, s: rank(item, q.trim()) }))
-      .filter((x) => x.s > 0);
-    if (q.trim()) {
-      scored.sort((a, b) => b.s - a.s || a.idx - b.idx);
-    }
-    return scored.slice(0, 60).map((x) => x.item);
-  };
-
-  const results = useMemo(() => scoreItems(items, query), [items, query]);
+  const results = useMemo(() => searchItems(items, query), [items, query]);
 
   useEffect(() => { setActive(0); }, [query]);
   useEffect(() => {
@@ -282,7 +245,7 @@ export function CommandPalette() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    const live = scoreItems(items, e.currentTarget.value);
+    const live = searchItems(items, e.currentTarget.value);
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActive((i) => (live.length ? (i + 1) % live.length : 0));
@@ -312,7 +275,7 @@ export function CommandPalette() {
   return (
     <DialogShell
       title="Command search"
-      subtitle="Search transformer parts, tabs, sections, lessons, operations, glossary terms and layout actions. Arrow keys move, Enter runs, Escape closes."
+      subtitle="Search transformer parts, tabs, sections, topics, lessons, operations, glossary terms and layout actions. Arrow keys move, Enter runs, Escape closes."
       onClose={close}
       dialogRef={ref}
       wide
@@ -343,7 +306,7 @@ export function CommandPalette() {
         </div>
         <div id="cmd-results" className="cmd-results" role="listbox" aria-label="Command results">
           {results.length === 0 && (
-            <p className="empty">No matching commands. Try “softmax”, “RoPE”, “why does it stop”, “ghost”, or a lesson title.</p>
+            <p className="empty">No matching commands. Try a shorter word, or “softmax”, “RAG”, “why does it stop” or a lesson title.</p>
           )}
           {groups.map((g) => (
             <div key={g.group} className="cmd-group" role="group" aria-label={g.group}>

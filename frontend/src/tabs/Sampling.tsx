@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { Section } from "../shell/SectionNavigation";
 import { useLab, useRun, viewportScopeKey } from "../store";
 import { Search3D } from "../three/Search3D";
 import { useViewportSelection } from "../three/viewport/selection";
@@ -441,7 +442,7 @@ export function Sampling() {
         analogy="Like rolling a weighted dice whose faces you can reshape to make the model safer or more surprising."
       />
       <NextToken />
-      <Controls />
+      <Section id="sampler"><Controls /></Section>
       <div className="grid2">
         <TemperatureLab />
         <div className="col" style={{ gap: 18, alignContent: "start" }}>
@@ -453,11 +454,11 @@ export function Sampling() {
       </div>
       <History />
       <div style={{ height: 14 }} />
-      <SpeculateWorkbench />
+      <Section id="speculative"><SpeculateWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <StructuredWorkbench />
+      <Section id="constrained"><StructuredWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <Explore />
+      <Section id="futures"><Explore /></Section>
     </>
   );
 }

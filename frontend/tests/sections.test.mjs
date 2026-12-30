@@ -9,10 +9,10 @@ import { parseSync } from "vite";
 import { close, load } from "./load.mjs";
 
 const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
-let SECTIONS, sectionsOf, sectionById, sectionBlocked, openSection, followSection, SectionList, LESSONS, useLab, useUi, initialLab, initialUi;
+let DESTINATIONS, SECTIONS, sectionsOf, sectionById, sectionBlocked, openSection, followSection, SectionList, LESSONS, useLab, useUi, initialLab, initialUi;
 
 before(async () => {
-  ({ SECTIONS, sectionsOf, sectionById, sectionBlocked, openSection } = await load("/src/shell/sections.ts"));
+  ({ DESTINATIONS, SECTIONS, sectionsOf, sectionById, sectionBlocked, openSection } = await load("/src/shell/sections.ts"));
   ({ followSection } = await load("/src/shell/followSection.ts"));
   ({ SectionList } = await load("/src/shell/SectionNavigation.tsx"));
   ({ LESSONS } = await load("/src/tour/lessons.tsx"));
@@ -92,8 +92,9 @@ function withFakeDom(fn) {
     observe() {} disconnect() { this.disconnected = true; }
   };
   const env = {
-    doc, body, mainListeners, winListeners, timers, observers, boxes, listPresent: false, h1: makeEl("h1", doc),
+    doc, main, body, mainListeners, winListeners, timers, observers, boxes, listPresent: false, h1: makeEl("h1", doc),
     fireWindow: (t) => { for (const l of [...winListeners]) if (l.type === t) l.cb(); },
+    fireScroll: () => mainListeners.get("scroll")?.(),
     flushRaf: () => { for (const [id, cb] of [...frames]) { frames.delete(id); cb(0); } },
     fireTimer: (d) => { for (const [id, t] of [...timers]) if (t.delay === d) { timers.delete(id); t.cb(); } },
     mountSection(id, heading = makeEl("h2", doc)) {
@@ -122,27 +123,35 @@ function withFakeDom(fn) {
   }, () => fn(env));
 }
 
+const TAB_FILES = {
+  training: "tabs/Training.tsx", experiments: "tabs/Experiments.tsx",
+  overview: "tabs/Overview.tsx", sampling: "tabs/Sampling.tsx",
+  surgery: "tabs/Surgery.tsx", builder: "tabs/Builder.tsx",
+};
+
 test("catalog has unique ids and labels, valid tabs, contiguous groups, and required sections", () => {
   const ids = SECTIONS.map((s) => s.id), labels = SECTIONS.map((s) => s.label);
+  const validTabs = new Set(DESTINATIONS.map((d) => d.id));
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(new Set(labels).size, labels.length);
   for (const s of SECTIONS) {
-    assert.ok(s.tab === "training" || s.tab === "experiments", s.id);
+    assert.ok(validTabs.has(s.tab), `${s.id} has unknown tab ${s.tab}`);
     assert.ok(typeof s.label === "string" && s.label.trim().length > 0, s.id);
   }
-  for (const tab of ["training", "experiments"]) {
+  for (const tab of Object.keys(TAB_FILES)) {
     const seen = new Set(); let prev = null;
     for (const s of sectionsOf(tab)) {
       if (s.group !== prev) { assert.ok(!seen.has(s.group), `group "${s.group}" splits in ${tab}`); seen.add(s.group); prev = s.group; }
     }
   }
-  for (const id of ["quick-training", "evaluation", "compare", "patching", "attribution", "corpus", "distillation", "retrieval", "saved-runs", "attention-graph"]) {
+  for (const id of ["quick-training", "evaluation", "compare", "patching", "attribution", "corpus", "distillation", "retrieval", "saved-runs", "attention-graph", "compare-models", "sampler", "speculative", "constrained", "futures", "context-length", "cross-attention", "state-space", "experts"]) {
     assert.ok(ids.includes(id), `missing section ${id}`);
   }
 });
 
-test("Training and Experiments render each catalog Section id exactly once", () => {
-  for (const [file, tab] of [["tabs/Training.tsx", "training"], ["tabs/Experiments.tsx", "experiments"]]) {
+test("every tab with sections renders each catalog Section id exactly once", () => {
+  assert.deepEqual([...new Set(SECTIONS.map((s) => s.tab))].sort(), Object.keys(TAB_FILES).sort());
+  for (const [tab, file] of Object.entries(TAB_FILES)) {
     const found = [];
     walkAst(parseSource(file), (n) => {
       if (n.type !== "JSXOpeningElement" || n.name?.name !== "Section") return;
@@ -173,11 +182,17 @@ test("lessons reference valid catalog sections on matching tabs", () => {
   assert.ok(features.length > 0 && features.every((s) => s.section === "features"));
 });
 
-test("sectionBlocked marks only optimizer on special models and Training guards with it", () => {
+test("sectionBlocked matches textOnly for special models and Training guards optimizer with it", () => {
   for (const s of SECTIONS) assert.equal(sectionBlocked(s.id, null), null, s.id);
   for (const kind of ["encoder", "encoder_decoder", "state"]) {
-    assert.ok(typeof sectionBlocked("optimizer", kind) === "string" && sectionBlocked("optimizer", kind).length > 0, kind);
-    for (const s of SECTIONS) if (s.id !== "optimizer") assert.equal(sectionBlocked(s.id, kind), null, `${kind}:${s.id}`);
+    for (const s of SECTIONS) {
+      const why = sectionBlocked(s.id, kind);
+      if (s.textOnly) {
+        assert.ok(typeof why === "string" && why.includes(s.label) && why.includes(s.textOnly), `${kind}:${s.id}`);
+      } else {
+        assert.equal(why, null, `${kind}:${s.id}`);
+      }
+    }
   }
   let guarded = false;
   walkAst(parseSource("tabs/Training.tsx"), (n) => {
@@ -294,5 +309,32 @@ test("followSection reports blocked section, unloaded model, and loading timeout
     assert.equal(run.done, 1);
     assert.ok(useUi.getState().notice?.includes(sectionById("compare").label));
     assert.ok(env.winListeners.size === 0 && env.observers.mutation[0].disconnected);
+  });
+});
+
+test("followSection handles blocked page without a list, unloaded builder, and scroll height checks", () => {
+  withFakeDom((env) => {
+    useUi.setState({ notice: null, sectionNote: null }); setModel("sampling", "state");
+    const run = env.start("sampler");
+    assert.deepEqual([run.done, useUi.getState().notice, useUi.getState().sectionNote, env.h1.focusCalls.length], [1, sectionBlocked("sampler", "state"), null, 1]);
+  });
+  withFakeDom((env) => {
+    useUi.setState({ notice: null }); setModel("builder", null, { model_state: "unloaded" });
+    const run = env.start("experts");
+    assert.deepEqual([run.done, useUi.getState().notice, env.h1.focusCalls.length], [0, null, 0]);
+    const { box, heading } = env.mountSection("experts");
+    env.observers.mutation[0].cb(); env.flushRaf();
+    assert.deepEqual([heading.focusCalls.length, box.scrollCalls.length, run.done], [1, 1, 0]);
+    run.stop();
+  });
+  withFakeDom((env) => {
+    setModel("experiments"); env.mountSection("compare");
+    const run = env.start("compare");
+    env.main.scrollHeight = 1200; env.main.scrollTop = 200; env.fireScroll();
+    assert.equal(run.done, 0);
+    assert.ok(env.winListeners.size > 0 && !env.observers.mutation[0].disconnected);
+    env.main.scrollHeight = 1000; env.main.scrollTop = 200; env.fireScroll();
+    assert.deepEqual([run.done, env.winListeners.size, env.mainListeners.size, env.timers.size], [1, 0, 0, 0]);
+    assert.ok(env.observers.resize[0].disconnected && env.observers.mutation[0].disconnected);
   });
 });

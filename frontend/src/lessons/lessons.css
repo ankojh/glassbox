@@ -108,6 +108,9 @@
 .learn-search-bar { display: grid; gap: 7px; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--surface); }
 .learn-search { width: 100%; font-size: 14px; padding: 7px 10px; }
 .learn-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.learn-empty { display: grid; gap: 8px; }
+.learn-empty p { margin: 0; }
+.learn-empty .row { justify-content: center; }
 .learn-section { display: grid; gap: 10px; min-width: 0; }
 .learn-section-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
 .learn-section-head h2 { font-size: 17px; }

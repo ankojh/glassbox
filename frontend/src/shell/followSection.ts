@@ -15,7 +15,7 @@ export function followSection(id: SectionId, done: () => void): () => void {
   const section = sectionById(id);
   const main = document.querySelector<HTMLElement>(".main");
   if (!main) { done(); return () => {}; }
-  let heading: HTMLElement | null = null, frame = 0, top = 0;
+  let heading: HTMLElement | null = null, frame = 0, top = 0, height = 0;
 
   const stop = () => {
     cancelAnimationFrame(frame);
@@ -31,15 +31,19 @@ export function followSection(id: SectionId, done: () => void): () => void {
   const look = () => {
     const { tab, info, state } = useLab.getState();
     if (tab !== section.tab) return finish();
-    if (info?.model_state === "unloaded" || info?.model?.loaded === false) {
-      say(`${section.label} needs a model. Load one here, then open it again.`);
-      return focusOn(main.querySelector<HTMLElement>("h1"));
-    }
     const box = main.querySelector<HTMLElement>(`[data-section="${id}"]`);
     if (!box) {
+      const h1 = main.querySelector<HTMLElement>("h1");
+      if (info?.model_state === "unloaded" || info?.model?.loaded === false) {
+        if (section.tab === "builder") return; // The one page that works without a model. It is still loading.
+        say(`${section.label} needs a model. Load one here, then open it again.`);
+        return focusOn(h1);
+      }
       const list = main.querySelector(`[data-sections-of="${section.tab}"]`);
-      if (!list) return; // The page is still waiting for the session.
-      if (!sectionBlocked(id, modelShape(sameModel(state, info) ? info : null).special)) return say(`${section.label} is not on this page right now.`);
+      const why = sectionBlocked(id, modelShape(sameModel(state, info) ? info : null).special);
+      if (!list && why && h1) { say(why); return focusOn(h1); }
+      if (!list) return; // The page is still loading.
+      if (!why) return say(`${section.label} is not on this page right now.`);
       finish();
       useUi.setState({ sectionNote: id });
       return;
@@ -54,15 +58,13 @@ export function followSection(id: SectionId, done: () => void): () => void {
     }
     box.scrollIntoView({ block: "start", behavior: "instant" });
     top = main.scrollTop;
+    height = main.scrollHeight;
   };
   const soon = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(look); };
-  // Scrolling without a key or pointer, as a screen reader does, ends it too. A page that got shorter is not that.
+  // Scrolling without a key or pointer, as a screen reader does, ends it too. While tools load and change height, the
+  // browser scrolls by itself, and the section is put back in place right after.
   const onScroll = () => {
-    const end = main.scrollHeight - main.clientHeight;
-    if (heading && Math.abs(main.scrollTop - top) > 2 && main.scrollTop < end - 2) {
-      const box = heading.closest("[data-section]");
-      if (box && Math.abs(box.getBoundingClientRect().top - main.getBoundingClientRect().top) > 40) finish();
-    }
+    if (heading && main.scrollHeight === height && Math.abs(main.scrollTop - top) > 40) finish();
   };
 
   const grown = new ResizeObserver(soon), changed = new MutationObserver(soon);

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { decode } from "../api";
+import { Section } from "../shell/SectionNavigation";
 import { useApi, useLab, TabId } from "../store";
 import { Card, Empty, Explain, Seg, Skeleton, Stat, TabHead, Loading } from "../components/ui";
 import { Info } from "../components/Info";
@@ -572,7 +573,7 @@ export function Overview() {
         </>
       )}
       <div style={{ height: 16 }} />
-      <CompareWorkbench />
+      <Section id="compare-models"><CompareWorkbench /></Section>
       </>
       )}
       <WorkspaceCard />

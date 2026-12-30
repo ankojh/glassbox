@@ -10,31 +10,7 @@ import {
   type Term,
   type TermFeature,
 } from "./parts";
-
-const STOP_WORDS = new Set([
-  "a", "an", "and", "are", "be", "by", "can", "do", "does", "for", "from", "how",
-  "in", "is", "it", "its", "of", "on", "or", "that", "the", "this", "to", "what",
-  "when", "where", "which", "who", "why", "with",
-]);
-
-/** Fold punctuation, smart quotes and hyphens into spaces so "feed-forward" matches "feed forward". */
-export function normalizeText(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/[’'`"“”?!.,:;()[\]/\\_-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** Lightweight stem for everyday English plurals/verb endings ("stops" -> "stop", "facts" -> "fact"). */
-function stem(word: string): string {
-  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
-  if (word.length > 4 && word.endsWith("ing")) return word.slice(0, -3);
-  if (word.length > 4 && word.endsWith("ed")) return word.slice(0, -2);
-  if (word.length > 3 && word.endsWith("es") && !word.endsWith("ses")) return word.slice(0, -2);
-  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
-  return word;
-}
+import { normalizeText, scoreEntry, type SearchEntry } from "../../lib/search";
 
 /** Readable place in the transformer for disambiguating duplicate names like Softmax and Add to the stream. */
 export function whereLabel(id: PartId): string {
@@ -52,97 +28,17 @@ export function whereLabel(id: PartId): string {
   return "Transformer";
 }
 
-function tokenMatches(hayWords: string[], hayText: string, token: string): { hit: boolean; exact: boolean } {
-  const s = stem(token);
-  for (const w of hayWords) {
-    if (w === token || (s.length >= 3 && stem(w) === s)) return { hit: true, exact: true };
-    if (w.startsWith(token) || (s.length >= 3 && w.startsWith(s))) return { hit: true, exact: false };
-  }
-  if (token.length >= 3 && (hayText.includes(token) || (s.length >= 3 && hayText.includes(s)))) {
-    return { hit: true, exact: false };
-  }
-  return { hit: false, exact: false };
-}
-
-function scoreEntry(
-  rawName: string,
-  rawId: string,
-  rawLine: string,
-  rawAliases: readonly string[],
-  rawQuery: string,
-): number {
-  const q = normalizeText(rawQuery);
-  if (!q) return 0;
-
-  const name = normalizeText(rawName);
-  const id = normalizeText(rawId);
-  const line = normalizeText(rawLine);
-  const syns = rawAliases.map(normalizeText);
-  const compactQ = q.replace(/\s+/g, "");
-  const compactName = name.replace(/\s+/g, "");
-
-  let score = 0;
-
-  // Strong full-phrase matches first (exact name, exact synonym, or exact question).
-  if (name === q || id === q || compactName === compactQ) score += 120;
-  else if (name.startsWith(q)) score += 78;
-  else if (name.includes(q)) score += 58;
-
-  for (const syn of syns) {
-    if (syn === q || syn.replace(/\s+/g, "") === compactQ) {
-      score = Math.max(score, 96);
-    } else if (syn.startsWith(q)) {
-      score = Math.max(score, 62);
-    } else if (syn.includes(q)) {
-      score = Math.max(score, 48);
-    } else if (q.length >= 6 && q.includes(syn) && syn.split(" ").length >= 2) {
-      score = Math.max(score, 46);
-    }
-  }
-
-  if (line.includes(q)) score = Math.max(score, 32);
-
-  // Word-by-word matching (ignoring question filler words when content words exist).
-  const rawWords = q.split(" ").filter(Boolean);
-  const meaningful = rawWords.filter((w) => !STOP_WORDS.has(w));
-  const terms = meaningful.length > 0 ? meaningful : rawWords;
-
-  const nameWords = name.split(" ").filter(Boolean);
-  const synWords = syns.flatMap((s) => s.split(" ").filter(Boolean));
-  const synText = syns.join(" ");
-  const lineWords = line.split(" ").filter(Boolean);
-
-  let wordScore = 0;
-  let allHit = true;
-  for (const t of terms) {
-    const inName = tokenMatches([...nameWords, id], `${name} ${id}`, t);
-    const inSyn = tokenMatches(synWords, synText, t);
-    const inLine = tokenMatches(lineWords, line, t);
-    if (!inName.hit && !inSyn.hit && !inLine.hit) {
-      allHit = false;
-      break;
-    }
-    if (inName.hit) wordScore += inName.exact ? 24 : 18;
-    else if (inSyn.hit) wordScore += inSyn.exact ? 18 : 13;
-    else wordScore += inLine.exact ? 10 : 7;
-  }
-
-  if (allHit) {
-    score = Math.max(score, wordScore);
-    if (score > 0) score += Math.min(10, terms.length * 2);
-  }
-
-  return score;
-}
+export const partEntry = (part: Part): SearchEntry => ({ names: [part.name, part.id], aliases: part.synonyms, body: part.line });
+export const termEntry = (term: Term): SearchEntry => ({ names: [term.name, term.id.replace(/^term:/, "")], aliases: term.aliases, body: term.line });
 
 /** Score a single part against a search query. Returns 0 when it does not match. */
 export function scorePart(part: Part, rawQuery: string): number {
-  return scoreEntry(part.name, part.id, part.line, part.synonyms ?? [], rawQuery);
+  return scoreEntry(partEntry(part), rawQuery);
 }
 
 /** Score a single glossary term against a search query. Returns 0 when it does not match. */
 export function scoreTerm(term: Term, rawQuery: string): number {
-  return scoreEntry(term.name, term.id.replace(/^term:/, ""), term.line, term.aliases ?? [], rawQuery);
+  return scoreEntry(termEntry(term), rawQuery);
 }
 
 const PART_FEATURE: Partial<Record<PartId, TermFeature>> = {

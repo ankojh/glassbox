@@ -208,7 +208,7 @@ export default function App() {
 
   useEffect(() => {
     if (!notice) return;
-    const t = window.setTimeout(() => setNotice(null), 6000);
+    const t = window.setTimeout(() => setNotice(null), Math.max(6000, notice.length * 70));
     return () => window.clearTimeout(t);
   }, [notice, setNotice]);
 

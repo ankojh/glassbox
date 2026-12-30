@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, workspaceFetch } from "../api";
+import { Section } from "../shell/SectionNavigation";
 import { useLab } from "../store";
 import { Card, Check, Empty, Explain, Field, Stat, TabHead } from "../components/ui";
 import { big, bytes, fmt } from "../lib/color";
@@ -935,11 +936,11 @@ export function Builder() {
             </div>
           )}
           <div style={{ height: 14 }} />
-          <CrossWorkbench />
+          <Section id="cross-attention"><CrossWorkbench /></Section>
           <div style={{ height: 14 }} />
-          <StateWorkbench />
+          <Section id="state-space"><StateWorkbench /></Section>
           <div style={{ height: 14 }} />
-          <MoeWorkbench />
+          <Section id="experts"><MoeWorkbench /></Section>
           <div style={{ height: 14 }} />
           <SavedModels
             models={models}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Section } from "../shell/SectionNavigation";
 import { useLab } from "../store";
 import { Card, Explain, Slider, Switch, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
@@ -228,7 +229,7 @@ export function Surgery() {
         </Card>
       </div>
       <div style={{ height: 16 }} />
-      <ContextWorkbench />
+      <Section id="context-length"><ContextWorkbench /></Section>
       {!state!.knobs.graph && <LayerOrder />}
       <div style={{ height: 16 }} />
       <CompareWorkbench />
