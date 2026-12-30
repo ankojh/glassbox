@@ -912,6 +912,7 @@ export function useApi<T = any>(path: string | null, params?: Record<string, any
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [again, setAgain] = useState(0);
   const key = JSON.stringify([path, params]);
   const seq = useRef(0);
   useEffect(() => {
@@ -929,8 +930,8 @@ export function useApi<T = any>(path: string | null, params?: Record<string, any
       .catch((e) => my === seq.current && setError(String(e.message || e)))
       .finally(() => my === seq.current && setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, rev, generating, ...extraDeps]);
-  return { data, loading, error, setData };
+  }, [key, rev, generating, again, ...extraDeps]);
+  return { data, loading, error, setData, reload: () => setAgain((n) => n + 1) };
 }
 
 /** Run a POST on demand (for experiments). */

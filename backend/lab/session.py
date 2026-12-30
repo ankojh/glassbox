@@ -148,6 +148,10 @@ class Trace:
         self.__dict__.update(kw)
 
 
+def _finite(v):
+    return v if v is None or math.isfinite(v) else None
+
+
 def temperature_curve(logits: torch.Tensor, step: float = 0.05, top: float = 3.0) -> dict[str, Any]:
     """T * log(sum(exp(score / T))) on an even grid of temperatures from 0.
 
@@ -1684,10 +1688,12 @@ class Session:
                     "cache_slot": cache_slot_by_uid.get(t["uid"]),
                 }
                 if tr is not None and i < len(tr.ids):
-                    d["surprisal"] = tr.surprisal[i]
-                    d["rank"] = tr.ranks[i]
-                    d["entropy"] = tr.entropy[i]
-                    d["pred"] = {"id": tr.top_ids[i][0], "text": self.tok.text(tr.top_ids[i][0]), "p": tr.top_p[i][0]}
+                    # A model that was broken on purpose (norms off) can overflow, and JSON has no way to write NaN.
+                    d["surprisal"] = _finite(tr.surprisal[i])
+                    d["entropy"] = _finite(tr.entropy[i])
+                    if _finite(tr.top_p[i][0]) is not None:
+                        d["rank"] = tr.ranks[i]
+                        d["pred"] = {"id": tr.top_ids[i][0], "text": self.tok.text(tr.top_ids[i][0]), "p": tr.top_p[i][0]}
                 tokens.append(d)
             meta = self.cache.meta
             return {

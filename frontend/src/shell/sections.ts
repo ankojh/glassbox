@@ -7,6 +7,11 @@ const NO_SAMPLING = "This page picks the next token of an ordinary text model.";
 /** Said where KV cache has none of its saved notes. */
 const NO_CACHE = "Only an ordinary text model that looks back at earlier tokens keeps saved keys and values.";
 
+/** Said where Surgery has a workbench of its own for the loaded model instead of the switches. */
+const NO_SWITCHES = "These switches act on an ordinary text model. This kind has its own workbench on the page.";
+/** Said where Overview leaves something out for the loaded model. */
+const NO_TEXT_RUN = "It follows the run of an ordinary text model over your text.";
+
 /** Every page, in the order of the menus, which is the order in which the model works. `words` are for search only. */
 export const DESTINATIONS: { id: TabId; title: string; desc: string; words?: string }[] = [
   { id: "flow", title: "Flow", desc: "Start here: follow one prediction from your text to the next token", words: "step by step" },
@@ -112,7 +117,14 @@ export const SECTIONS = [
   { id: "residual-3d", tab: "residual", group: "Look closer", label: "3D paths", words: "trajectory 3d pca token journeys unit length", names: ["token journeys in 3d"] },
   { id: "residual-readout", tab: "residual", group: "Look closer", label: "Exact readout", words: "final norm unembedding rmsnorm layernorm readout workbench", names: ["norm workbench", "readout workbench"] },
 
-  { id: "compare-models", tab: "overview", group: "Below the diagram", label: "Compare two models", words: "side by side same input tokenizers architectures" },
+  { id: "overview-map", tab: "overview", group: "Start here", label: "The detailed map", words: "architecture diagram blocks one forward pass step by step residual stream exact sizes", names: ["architecture", "explore a forward pass"] },
+  { id: "overview-next", tab: "overview", group: "Start here", label: "What can I try here?", words: "where to start ideas first steps", names: ["where to start"] },
+  { id: "overview-numbers", tab: "overview", group: "The model", label: "The model in numbers", words: "parameters layers heads width context size compute flops kv cache per token share", names: ["model size", "parameter count"] },
+  { id: "choose-model", tab: "overview", group: "The model", label: "Choose another model", words: "load unload swap checkpoint local fingerprint revision capabilities inspect", names: ["local model registry", "model picker", "capability matrix"] },
+  { id: "compare-models", tab: "overview", group: "The model", label: "Compare two models", words: "side by side same input tokenizers architectures" },
+  { id: "overview-3d", tab: "overview", group: "Look closer", label: "Your text going through the model in 3D", words: "skyline vector size norm columns layers tokens attention writes mlp writes", names: ["forward pass in 3d", "3d skyline"], textOnly: NO_TEXT_RUN },
+  { id: "overview-long", tab: "overview", group: "Look closer", label: "How much text can it look at?", words: "rotary variant long context window receptive field profile", names: ["receptive field", "context window size"], textOnly: NO_TEXT_RUN },
+  { id: "overview-saved", tab: "overview", group: "Look closer", label: "Your saved work", words: "private workspace files upload download retention expiry records", names: ["private workspace", "saved files"] },
   { id: "sampler", tab: "sampling", group: "Next token", label: "More settings", words: "sampler settings sampling filters penalties top-k top-p min-p typical repetition seed mirostat order of stages", names: ["sampler settings", "temperature", "top-k", "top-p", "min-p", "typical-p", "nucleus sampling", "repetition penalty", "mirostat"], textOnly: NO_SAMPLING },
   { id: "sampling-stages", tab: "sampling", group: "Next token", label: "How the next token is chosen", words: "every stage raw logits softmax temperature top-k top-p draw dice random u chosen token teacher forcing force token", names: ["every stage of the sampler"], textOnly: NO_SAMPLING },
   { id: "sampling-bias", tab: "sampling", group: "Next token", label: "Ban or boost a token", words: "logit bias ban boost add a bias forbid token active edits", names: ["logit bias"], textOnly: NO_SAMPLING },
@@ -125,7 +137,16 @@ export const SECTIONS = [
   { id: "cache-implant", tab: "cache", group: "Saved notes", label: "Implant a memory", words: "ghost slot add another text keys values without adding its tokens", names: ["implant memory"], textOnly: NO_CACHE },
   { id: "cache-sizes", tab: "cache", group: "Look closer", label: "Sizes, timeline and byte counts", words: "bytes memory per slot per kv head gqa staged committed timeline attention storage links costs workbench audit events rebuilds", names: ["cache workbench", "kv cache audit", "byte counts", "sizes"], textOnly: NO_CACHE },
   { id: "cache-why", tab: "cache", group: "Look closer", label: "Why it works", words: "why cache exists prefill decode causal model editing strange grouped query attention gqa", names: ["why the cache exists"], textOnly: NO_CACHE },
-  { id: "context-length", tab: "surgery", group: "Below the switches", label: "Long context and sliding windows", words: "rotary rope variants chunked prefill eviction", names: ["sliding window", "long context"], textOnly: "Its windows act on an ordinary text model's attention." },
+  { id: "surgery-positions", tab: "surgery", group: "Switches", label: "Does word order matter?", words: "positions rotary base theta position scale interpolation learned table use rope", names: ["rope switch", "rope base", "position scale"], textOnly: NO_SWITCHES },
+  { id: "surgery-attention", tab: "surgery", group: "Switches", label: "Let tokens see the future, or sharpen attention", words: "score scale attention temperature look ahead", names: ["causal mask switch", "attention scale"], textOnly: NO_SWITCHES },
+  { id: "surgery-norms", tab: "surgery", group: "Switches", label: "Stop keeping the numbers in range (norms)", words: "normalisation normalization rmsnorm layernorm epsilon final norm inside layers", names: ["norm switches", "epsilon"], textOnly: NO_SWITCHES },
+  { id: "surgery-mlp", tab: "surgery", group: "Switches", label: "Change the MLP’s curve or the size of the scores", words: "activation function silu gelu relu identity gate logit scale unembedding output", names: ["activation function", "logit scale"], textOnly: NO_SWITCHES },
+  { id: "surgery-order", tab: "surgery", group: "Layers and long texts", label: "Skip, repeat or reorder layers", words: "layer surgery order drop duplicate reverse graph slots bypass residual scale presets", names: ["layer surgery", "layer order", "graph surgery"], textOnly: NO_SWITCHES },
+  { id: "context-length", tab: "surgery", group: "Layers and long texts", label: "Long texts and sliding windows", words: "rotary rope variants chunked prefill eviction", names: ["sliding window", "long context"], textOnly: "Its windows act on an ordinary text model's attention." },
+  { id: "weights-tables", tab: "weights", group: "Look", label: "Look inside any table", words: "tensors list heatmap zoom cell histogram distribution mean std min max zeros change from original", names: ["tensor list", "weight distribution"] },
+  { id: "weights-svd", tab: "weights", group: "Look", label: "How much of a table is really used?", words: "rank svd energy directions low-rank", names: ["singular values", "svd"] },
+  { id: "weights-edit", tab: "weights", group: "Change", label: "Change the numbers exactly", words: "edit noise scale add zero flip shuffle prune quantize bits low-rank region reset tensor", names: ["edit weights", "quantization", "pruning", "low-rank approximation"] },
+  { id: "weights-audit", tab: "weights", group: "Change", label: "Precision, shared tables and undo history", words: "audit inventory alias tied storage dtype bf16 float32 precision patch preview apply undo redo", names: ["weights audit", "precision diagnostics", "tied embeddings storage"] },
   { id: "cross-attention", tab: "builder", group: "Below the specification", label: "Encoders and cross-attention", words: "encoder-decoder source target seq2seq translation bidirectional", names: ["cross-attention", "encoder", "encoder-decoder"] },
   { id: "state-space", tab: "builder", group: "Below the specification", label: "State-space models (SSM)", words: "mamba recurrent hybrid selective", names: ["mamba"] },
   { id: "experts", tab: "builder", group: "Below the specification", label: "Mixture of experts (MoE)", words: "router expert routing capacity load balance" },

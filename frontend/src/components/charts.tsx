@@ -61,7 +61,7 @@ export function LineChart({
         {ticks.map((t, i) => (
           <g key={i}>
             <line x1={padL} x2={W - padR} y1={y(log ? 10 ** t : t)} y2={y(log ? 10 ** t : t)} stroke="var(--border)" />
-            <text x={padL - 6} y={y(log ? 10 ** t : t)} textAnchor="end" dominantBaseline="middle" fontSize="10.5" fill="var(--text-3)">
+            <text x={padL - 6} y={y(log ? 10 ** t : t)} textAnchor="end" dominantBaseline="middle" fontSize="12" fill="var(--text-3)">
               {yf(log ? 10 ** t : t)}
             </text>
           </g>
@@ -85,7 +85,7 @@ export function LineChart({
           <text key={i} x={x(i)} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--text-3)">{l}</text>
         ))}
         {xLabels && n > 40 && [0, Math.floor(n / 2), n - 1].map((i) => (
-          <text key={i} x={x(i)} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--text-3)">{xLabels[i]}</text>
+          <text key={i} x={x(i)} y={H - 6} textAnchor={i === n - 1 ? "end" : "middle"} fontSize="12" fill="var(--text-3)">{xLabels[i]}</text>
         ))}
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={padT} y2={H - padB} stroke="var(--text-3)" strokeDasharray="2 2" />}
       </svg>
@@ -199,8 +199,8 @@ export function Histogram({ counts, lo, hi, height = 90 }: { counts: number[]; l
           return <rect key={i} x={i * bw} y={height - 14 - h} width={Math.max(1, bw - 1)} height={h} fill="var(--accent)" opacity={0.8} />;
         })}
         {zero >= 0 && zero <= w && <line x1={zero} x2={zero} y1={0} y2={height - 14} stroke="var(--text-3)" strokeDasharray="2 2" />}
-        <text x={0} y={height - 2} fontSize="10" fill="var(--text-3)">{fmt(lo)}</text>
-        <text x={w} y={height - 2} fontSize="10" fill="var(--text-3)" textAnchor="end">{fmt(hi)}</text>
+        <text x={0} y={height - 2} fontSize="12" fill="var(--text-3)">{fmt(lo)}</text>
+        <text x={w} y={height - 2} fontSize="12" fill="var(--text-3)" textAnchor="end">{fmt(hi)}</text>
       </svg>
     </div>
   );

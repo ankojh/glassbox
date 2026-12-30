@@ -186,7 +186,8 @@ a { color: var(--accent); }
 .page-sentence { font-size: 15px; color: var(--text); max-width: 68ch; }
 .page-first { gap: 14px; }
 .page-next .btn.primary { padding: 9px 18px; font-size: 15px; }
-.page-folds { display: grid; gap: 8px; min-width: 0; }
+/* Positioned, so its hidden status line scrolls with the page instead of stretching the window. */
+.page-folds { position: relative; display: grid; gap: 8px; min-width: 0; }
 .fold { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); min-width: 0; scroll-margin-top: 12px; }
 .fold > summary {
   cursor: pointer; list-style: none; display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 1px 10px; align-items: baseline;
@@ -220,7 +221,9 @@ a { color: var(--accent); }
 .cut-own { display: grid; gap: 8px; flex: 1; min-width: 0; }
 
 /* Inside the frame nothing is smaller than 12 px, and everything that can be pressed is at least 24 px. */
-:is(.page-first, .fold, .side, .topbar) :is(.btn.sm, .input, .seg button) { min-height: 24px; }
+:is(.page-first, .fold, .side, .topbar, .page-links) :is(.btn.sm, .input, .seg button) { min-height: 24px; }
+:is(.page-first, .fold, .side) :is(input[type="range"], input[type="file"], .check, .vp-check) { min-height: 24px; }
+:is(.page-first, .fold, .side) .switch::before { content: ""; position: absolute; inset: -3px; }
 :is(.page-first, .fold, .side) :is(.pill, .tk.special, .mono, code, small), .topbar .kbd { font-size: max(12px, 0.92em); }
 .tab-head .info-btn, :is(.page-first, .fold, .side) .info-btn { position: relative; }
 .tab-head .info-btn::after, :is(.page-first, .fold, .side) .info-btn::after { content: ""; position: absolute; inset: -5px; }
@@ -344,6 +347,50 @@ a { color: var(--accent); }
   background: var(--warn-soft); color: var(--text); font-size: 12.5px;
 }
 [data-testid="speculate-workbench"] sub { font-size: 12px; }
+
+/* Before and after one change: two labelled bars for each token. */
+.ba { margin: 0; display: grid; gap: 10px; min-width: 0; }
+.ba-head { margin: 0; font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.ba-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ba-list li { display: grid; grid-template-columns: minmax(64px, 120px) minmax(0, 1fr); gap: 10px; align-items: center; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ba-tok { font-family: var(--mono); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.ba-lines { display: grid; gap: 1px; min-width: 0; }
+.ba-line { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.ba-when { flex: 0 0 44px; font-size: 12px; color: var(--text-2); }
+.ba-track { flex: 1; min-width: 0; height: 9px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.ba-fill { display: block; height: 100%; min-width: 2px; border-radius: 99px; background: var(--accent); }
+.ba-when + .ba-track .ba-fill.was { background: var(--text-3); }
+.ba-val { flex: 0 0 48px; font-family: var(--mono); font-size: 12px; text-align: right; }
+
+/* Weights: the parts to scale, and one table as a small heat map. */
+.wt-pic { margin: 0; display: grid; gap: 10px; min-width: 0; }
+.wt-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.wt-part { display: grid; gap: 2px; width: 100%; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); text-align: left; cursor: pointer; min-width: 0; }
+.wt-part:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); }
+.wt-part[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.wt-part:focus-visible, .ov-stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wt-part-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
+.wt-track { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.wt-fill { display: block; height: 100%; min-width: 2px; border-radius: 99px; background: var(--accent); }
+.wt-what { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.wt-map { display: grid; gap: 4px; min-width: 0; }
+.wt-map-head { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.wt-note { flex: 1 1 220px; min-width: 0; font-size: 12.5px; }
+.wt-wide { flex: 1 0 100%; min-width: 0; margin: 0; }
+.wt-choice { flex: 1 1 200px; min-width: 0; max-width: 420px; }
+
+/* Overview: the way of the text through the model, top to bottom. */
+.ov-map { margin: 0; display: grid; gap: 8px; min-width: 0; max-width: 560px; }
+.ov-map ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.ov-map ol > li { position: relative; }
+.ov-map ol > li + li::before { content: "↓"; position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 12px; line-height: 15px; color: var(--text-2); }
+.ov-stop { display: grid; grid-template-columns: minmax(84px, 104px) minmax(0, 1fr); gap: 10px; align-items: center; width: 100%; min-height: 36px; padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); text-align: left; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.ov-stop strong { font-size: 13.5px; color: var(--text); }
+button.ov-stop { cursor: pointer; }
+button.ov-stop:hover { background: var(--surface-2); border-color: var(--accent); }
+button.ov-stop strong { color: var(--accent); }
+.ov-layers { display: grid; gap: 5px; padding: 6px 8px 8px; border: 1.5px dashed var(--border-strong); border-radius: var(--radius); }
+.ov-layers-name { font-size: 12.5px; font-weight: 600; }
 
 .attn-layer-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
 .attn-layer-bar input[type="range"] { flex: 1; min-width: 110px; accent-color: var(--accent); }

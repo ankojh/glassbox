@@ -8014,6 +8014,14 @@ def compare(body: dict = Body(...)):
     return locked(lambda: A.compare(body.get("exclude", ["interventions", "knobs", "weights"]), int(body.get("n", 24))))
 
 
+@app.get("/api/next/effect")
+def next_effect(request: Request, of: str):
+    """The next token's chances before and after the reader's Surgery switches or weight edits. Only reads."""
+    if isinstance(current_runtime().model, (STATEMOD.StateModel, CROSSMOD.CrossModel)):
+        raise HTTPException(409, "This view needs an ordinary text model that predicts the next token.")
+    return _flow_detail(request, lambda: A.next_effect(of))
+
+
 # ---------------------------------------------------------------- analysis
 @app.get("/api/flow")
 def flow():

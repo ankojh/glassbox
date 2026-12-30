@@ -1529,6 +1529,56 @@ class Analysis:
             "gen_with": ga["text"], "gen_without": gb["text"], "exclude": exclude,
         }
 
+    def next_effect(self, of: str, k: int = 5) -> dict:
+        """The next token's chances now, and without one kind of change: "knobs" (Surgery) or "weights".
+
+        Both come from a full run over the current text, so neither can lean on a cache the other made. Everything
+        else the reader changed counts in both. Chances are the model's own, over the whole vocabulary. Nothing is
+        changed by asking. ``rows`` is None on a side whose scores are no longer numbers.
+        """
+        if of not in ("knobs", "weights"):
+            raise ValueError("of must be knobs or weights")
+        s, m = self.s, self.m
+        T = len(s.ctx)
+        if not T:
+            raise ValueError("context is empty")
+        if of == "weights":
+            changed = bool(m.modified)
+        else:
+            changed = any(v != m.default_knobs.get(key) for key, v in m.knobs.items())
+        ids = torch.tensor([[t["id"] for t in s.ctx]])
+        pos = torch.tensor([s.eff_pos(i) for i in range(T)])
+        kvis = torch.tensor([not t["hidden"] for t in s.ctx])
+
+        def run(weights=None):
+            with torch.no_grad():
+                out = m.forward(ids, pos, key_visible=kvis, hook=s.make_hook(range(T), list(range(T))), weights=weights)
+            p = torch.softmax(out.logits[0].double(), -1)
+            return p if bool(torch.isfinite(p).all()) else None
+
+        now = run()
+        before = now
+        if changed:
+            weights, knobs, _ = self._variant([of])
+            before = self._with_knobs(knobs, lambda: run(weights))
+        picked: list[int] = []
+        for p in (before, now):
+            if p is not None:
+                picked += [i for i in torch.topk(p, min(k, p.numel())).indices.tolist() if i not in picked]
+
+        def side(p):
+            if p is None:
+                return None
+            v = {i: float(p[i]) for i in picked}
+            top = max(picked, key=lambda i: v[i])
+            return {"top": {"id": top, "text": self.tok.text(top), "p": v[top]}, "rows": [v[i] for i in picked]}
+
+        return {
+            "of": of, "changed": changed, "n_tokens": T,
+            "tokens": [{"id": i, "text": self.tok.text(i)} for i in picked],
+            "before": side(before), "now": side(now),
+        }
+
     def samples(self, n=6, length=24):
         n = int(n)
         length = int(length)

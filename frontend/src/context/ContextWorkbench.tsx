@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Card, Check, Empty, Explain, Field, Stat } from "../components/ui";
 import { useApi, useLab } from "../store";
+import { openSection } from "../shell/sections";
 
 type LayerDraft = { policy: "global" | "local"; window: number };
 
@@ -62,7 +63,7 @@ function Ruler({ status, onSelectQuery }: { status: any; onSelectQuery: (i: numb
                   {state}{t.ring_slot !== null && t.ring_slot !== undefined ? ` · ring ${t.ring_slot}` : ""}
                 </span>
                 {visible0.has(t.index) && status?.visibility?.query_index !== t.index && (
-                  <span className="pill ok small" style={{ fontSize: 10 }}>L0 visible</span>
+                  <span className="pill ok small" style={{ fontSize: 12 }}>L0 visible</span>
                 )}
               </button>
             );
@@ -139,7 +140,6 @@ export function ContextWorkbench({ compact = false }: { compact?: boolean }) {
   const state = useLab((s) => s.state);
   const info = useLab((s) => s.info);
   const refresh = useLab((s) => s.refresh);
-  const setTab = useLab((s) => s.setTab);
   const modelUnloaded = !!info && (info.model_state === "unloaded" || info.model?.loaded === false);
   const [query, setQuery] = useState<number | null>(null);
   const params = useMemo(() => (query !== null ? { query } : {}), [query]);
@@ -276,7 +276,7 @@ export function ContextWorkbench({ compact = false }: { compact?: boolean }) {
           <Stat label="effective receptive field" value={`${status.receptive_field?.stack_effective_receptive_field_tokens ?? "—"} tokens`} sub="derived stack field · see long-context controls" />
         </div>
         <div className="row" style={{ marginTop: 8 }}>
-          <button type="button" className="btn primary sm" onClick={() => setTab("surgery")} data-testid="open-long-context">Open long-context controls</button>
+          <button type="button" className="btn primary sm" onClick={() => openSection("context-length")} data-testid="open-long-context">Open long-context controls</button>
           <span className="faint small">model rev {status.model_revision} · session rev {status.session_revision}</span>
         </div>
       </Card>

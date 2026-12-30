@@ -76,7 +76,8 @@ function NearestPicture({ token, dim, onPick }: { token: Picked | null; dim: num
 
 /** Primary action: open a quick picker to inspect another token from the sentence or vocabulary. */
 function PickAnotherToken({ current, onPick }: { current: Picked | null; onPick: (t: Picked) => void }) {
-  const tokens = useLab((s) => s.state?.tokens ?? []);
+  // The fallback stays outside the selector: a new empty list on every read would make React render for ever.
+  const tokens = useLab((s) => s.state?.tokens) ?? [];
   const [open, setOpen] = useState(false);
   const start = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -354,7 +355,7 @@ function defaultToken(tokens: any[]): any | null {
 }
 
 export default function Embeddings() {
-  const tokens = useLab((s) => s.state?.tokens ?? []);
+  const tokens = useLab((s) => s.state?.tokens) ?? [];
   const selPos = useLab((s) => s.selPos);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [extra, setExtra] = useState<{ point: number[]; label: string } | null>(null);

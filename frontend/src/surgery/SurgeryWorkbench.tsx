@@ -724,7 +724,7 @@ export function SurgeryWorkbench({ mode, compact = false }: { mode: Mode; compac
                   <td>
                     <div className="col" style={{ gap: 2 }}>
                       <span className="num">{i}</span>
-                      <span className="mono faint" style={{ fontSize: 10 }}>{s.id}</span>
+                      <span className="mono faint" style={{ fontSize: 12 }}>{s.id}</span>
                     </div>
                   </td>
                   <td>

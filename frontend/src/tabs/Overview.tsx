@@ -1,11 +1,10 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { decode } from "../api";
-import { Section } from "../shell/SectionNavigation";
 import { useApi, useLab, TabId } from "../store";
-import { Card, Empty, NoPrompt, Explain, Seg, Skeleton, Stat, TabHead, Loading } from "../components/ui";
+import { Card, NoPrompt, Explain, Seg, Skeleton, Stat, Loading } from "../components/ui";
 import { Info } from "../components/Info";
 import { Narrator } from "../components/Narrator";
-import { big, bytes, fmt } from "../lib/color";
+import { big, bytes, fmt, pct, vis } from "../lib/color";
 import { openLesson, useLessonWait } from "../tour/actions";
 import { WorkspaceCard } from "../workspace/WorkspaceCard";
 import { ModelPicker } from "../model/ModelPicker";
@@ -14,6 +13,8 @@ import { CrossWorkbench } from "../cross/CrossWorkbench";
 import { StateWorkbench } from "../state/StateWorkbench";
 import { CompareWorkbench } from "../compare/CompareWorkbench";
 import { some, useModelShape } from "../model/shape";
+import { Fold, Page } from "../shell/Page";
+import { focusOn } from "../shell/followSection";
 
 const Skyline3D = lazy(() => import("../three/Skyline3D"));
 
@@ -56,7 +57,7 @@ function Box({
         strokeWidth={active ? 2.4 : 1}
       />
       <text x={x} y={sub ? y - 4 : y + 4} textAnchor="middle" fontSize="13" fontWeight={600} fill="var(--text)">{title}</text>
-      {sub && <text x={x} y={y + 12} textAnchor="middle" fontSize="11" fill="var(--text-2)">{sub}</text>}
+      {sub && <text x={x} y={y + 12} textAnchor="middle" fontSize="12" fill="var(--text-2)">{sub}</text>}
     </g>
   );
 }
@@ -167,7 +168,8 @@ function ArchCard() {
       }
     >
       {current && <Narrator stepLabel={`Step ${index + 1} of ${segments.length}`} caption={current.caption} progress={(index + 1) / segments.length} />}
-      <svg viewBox="0 0 600 770" style={{ width: "100%", maxWidth: 620, display: "block" }} role="img" aria-label="Architecture of the transformer">
+      <div className="scroll-x">
+      <svg viewBox="0 0 600 770" style={{ width: "100%", minWidth: 600, maxWidth: 620, display: "block" }} role="group" aria-label="Architecture of the transformer">
         <defs>
           <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0L10,5L0,10z" fill="var(--text-3)" />
@@ -197,7 +199,7 @@ function ArchCard() {
           {m.layers === null ? "every layer" : `× ${layerCount}`}
         </text>
         <line x1={R} y1={200} x2={R} y2={560} stroke="var(--accent)" strokeWidth={4} strokeOpacity={isOn("layers") ? 0.7 : 0.35} />
-        <text x={R - 12} y={380} textAnchor="middle" fontSize="11" fill="var(--accent)" transform={`rotate(-90 ${R - 12} 380)`}>
+        <text x={R - 12} y={380} textAnchor="middle" fontSize="12" fill="var(--accent)" transform={`rotate(-90 ${R - 12} 380)`}>
           residual stream · {width} per token
         </text>
 
@@ -223,7 +225,7 @@ function ArchCard() {
         <Box x={C} y={438} w={250} h={46} title={mlpLabel} sub={a?.moe?.enabled ? m.layers !== null && m.expertLayers.length < m.layers ? `experts in ${m.expertLayers.length} of ${m.layers} layers, plain MLP in the rest` : `${a.moe.num_experts} routed experts · active ≤ top-${a.moe.top_k} · capacity ${a.moe.config?.capacity_factor}` : m.width === null || m.neurons === null ? "out to the neurons and back" : `${m.width} → ${m.neurons.toLocaleString()} neurons → ${m.width}`} tab={a?.moe?.enabled ? "builder" : "mlp"} accent active={isOn("mlp")} />
         <Arrow d={`M${C - 125},438H${R + 12}`} />
         <Plus x={R} y={438} />
-        <text x={C} y={510} textAnchor="middle" fontSize="11" fill="var(--text-3)">each block reads the stream, then adds its result back</text>
+        <text x={C} y={510} textAnchor="middle" fontSize="12" fill="var(--text-3)">each block reads the stream, then adds its result back</text>
 
         <Arrow d={`M${R},560V585H${C - 90}`} active={isOn("norm")} />
         <Box x={C} y={590} w={180} h={30} title={`Final ${normLabel}`} tab="surgery" active={isOn("norm")} />
@@ -232,12 +234,12 @@ function ArchCard() {
         <Arrow d={`M${C},670V694`} active={isOn("sampler")} />
         <Box x={C} y={716} w={280} h={40} title="Sampler → next token" sub="temperature · top-k/p · penalties · seed" tab="sampling" accent active={isOn("sampler")} />
         <Arrow d={`M${C + 140},716H585V90H${C + 134}`} dashed active={isOn("feedback")} />
-        <text x={590} y={420} fontSize="11" fill={isOn("feedback") ? "var(--accent)" : "var(--text-3)"} transform="rotate(90 590 420)" textAnchor="middle">
+        <text x={590} y={420} fontSize="12" fill={isOn("feedback") ? "var(--accent)" : "var(--text-3)"} transform="rotate(90 590 420)" textAnchor="middle">
           append and repeat (autoregressive)
         </text>
 
       </svg>
-
+      </div>
 
       <Explain title="How to read this diagram">
         <p>Text becomes tokens, tokens become vectors, and the vectors flow down the <b>residual stream</b>. In {m.layers === 1 ? "its one layer" : m.layers === null ? "each layer" : `each of the ${m.layers} layers`}, attention lets tokens exchange information and the MLP transforms each token on its own. Both add their output back into the stream.</p>
@@ -496,87 +498,170 @@ function Skyline() {
   );
 }
 
+type Stop = { tab: TabId; name: string; what: string };
+
+/** One pressable place on the map. */
+function MapStop({ s }: { s: Stop }) {
+  const setTab = useLab((x) => x.setTab);
+  return (
+    <button type="button" className="ov-stop" onClick={() => setTab(s.tab)}>
+      <strong>{s.name}</strong><span>{s.what}</span>
+    </button>
+  );
+}
+
+/** First-screen picture: the way the reader's own text takes through the model. */
+function MapPicture() {
+  const state = useLab((s) => s.state);
+  const m = useModelShape();
+  const n = state?.tokens.length ?? 0;
+  const { data, loading } = useApi<any>(n ? "/peek" : null);
+  const top = data?.stages?.[0]?.top?.[0];
+  // Layers can be skipped or repeated in Surgery, so count what runs, not what is stored.
+  const runs: number | null = state?.knobs?.layer_order?.length ?? m.layers;
+  const custom = !!state?.knobs?.graph;
+  const experts = m.expertLayers.length > 0;
+  return (
+    <figure className="ov-map" data-testid="overview-map">
+      <ol>
+        <li><MapStop s={{ tab: "tokens", name: "Tokens", what: n ? `Your text is cut into ${n.toLocaleString()} ${n === 1 ? "token" : "tokens"}.` : "Your text is cut into small parts." }} /></li>
+        <li><MapStop s={{ tab: "embeddings", name: "Embeddings", what: `Each token becomes a list of ${some(m.width, "numbers")}.` }} /></li>
+        <li className="ov-layers">
+          <span className="ov-layers-name">{custom ? "Your own order of layers" : runs === null ? "Layer after layer" : runs === 1 ? "1 layer" : `${runs} layers, one after another`}</span>
+          <MapStop s={{ tab: "attention", name: "Attention", what: "Each token looks back at earlier ones." }} />
+          <MapStop s={{ tab: "mlp", name: "MLP", what: experts ? "Each token is worked on alone, in some layers by a few experts." : "Each token is worked on alone." }} />
+        </li>
+        <li><MapStop s={{ tab: "residual", name: "Scores", what: `${m.vocab === null ? "Every token it knows" : `All ${m.vocab.toLocaleString()} tokens it knows`} get a score.` }} /></li>
+        <li>
+          <button type="button" className="ov-stop" onClick={() => useLab.getState().setTab("sampling")}>
+            <strong>Sampling</strong>
+            <span>One token is picked.{top ? <> Likeliest now: <b className="chip-tok">{vis(top.text)}</b> {pct(top.p, 0)}</> : loading && " Looking up the likeliest…"}</span>
+          </button>
+        </li>
+      </ol>
+      <figcaption className="faint">The picked token joins your text, and it all runs again. Press a part to look inside it.</figcaption>
+    </figure>
+  );
+}
+
+/** The same map for models that are not one stack of attention layers. Their one page is the workbench below. */
+function OtherMap() {
+  const a = useLab((s) => s.info)?.arch;
+  const c = a?.cross, s = a?.state;
+  const layers = (n: number) => `${n} ${n === 1 ? "layer" : "layers"}`;
+  const stops: [string, string][] = c?.enabled ? [
+    ["Source text", "It is cut into tokens."],
+    ["Encoder", `${layers(c.enc_layers)}. Each token looks at the whole text, before it and after it.`],
+    ...(c.arch_mode === "encoder" ? [["Output", "It guesses the tokens that were hidden in the text."]] as [string, string][] : [
+      ["Decoder", `${layers(c.dec_layers)}. It looks back at what it wrote, and at the source text (cross-attention).`],
+      ["Output", "It picks the next token of the target text."],
+    ] as [string, string][]),
+  ] : [
+    ["Your text", "It is cut into tokens."],
+    ["State-space layers", `${layers(s?.ssm_layer_count ?? 0)}. Each keeps a memory of fixed size and updates it token by token.`],
+    ...(s?.attention_layer_count ? [["Attention layers", `${layers(s.attention_layer_count)}. Each token looks back at earlier ones.`]] as [string, string][] : []),
+    ["Output", `All ${Number(a?.vocab ?? 0).toLocaleString()} tokens it knows get a score.`],
+  ];
+  return (
+    <figure className="ov-map" data-testid="overview-map">
+      <ol>{stops.map(([name, what]) => <li key={name}><div className="ov-stop"><strong>{name}</strong><span>{what}</span></div></li>)}</ol>
+    </figure>
+  );
+}
+
 export function Overview() {
   const wait = useLessonWait();
   const state = useLab((s) => s.state);
   const info = useLab((s) => s.info);
-  const modelUnloaded = !!info && (info.model_state === "unloaded" || info.model?.loaded === false);
+  const setTab = useLab((s) => s.setTab);
+  const { special } = useModelShape();
+  const cross = !!info?.arch?.cross?.enabled;
+  const bench = useRef<HTMLDivElement>(null);
+  const toBench = () => { bench.current?.scrollIntoView({ block: "start", behavior: "instant" }); focusOn(bench.current?.querySelector<HTMLElement>("h2, h3") ?? null); };
   return (
-    <>
-      <TabHead
-        title="Overview"
-        sub="The loaded model on one map. Press a block to look inside that part or change it."
-        analogy="Like a cutaway drawing of an engine."
-      >
-        <button type="button" className="btn primary" disabled={wait !== null} onClick={() => void openLesson(0)}>Start the guided tour</button>
-      </TabHead>
-      <ModelPicker />
-      {!modelUnloaded && info?.model?.untrained && (
-        <div className="dbg-alert dbg-alert-warn" role="status" data-testid="overview-untrained-label" style={{ marginTop: 12 }}>
-          <strong>Untrained model</strong>
-          <span>This checkpoint was built from scratch with random seeded initialization by the model builder. It has not been trained; predictions and generated text are not useful language yet, while all forward/debug/edit calculations are real.</span>
-        </div>
-      )}
-      {modelUnloaded ? (
-        <div style={{ marginTop: 16 }}>
-          <Empty>No model is loaded. Pick one above to see its parts. Your saved records and files are still here.</Empty>
-        </div>
-      ) : (
-      <>
-      <div className="grid2" style={{ marginTop: 16 }}>
-        {info?.arch?.cross?.enabled ? <CrossArchCard /> : info?.arch?.state?.enabled ? <StateArchCard /> : <ArchCard />}
-        <div className="col" style={{ gap: 16, alignContent: "start" }}>
-          <Numbers />
-          <Card title="Where to start">
-            {info?.arch?.state?.enabled ? (
-              <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-                <li>Use the <b>Recurrent state-space workbench</b> below to run real Python forward passes.</li>
-                <li>Inspect per-channel state × time × layer, the exact recurrence, and one single update (prev state, A_bar, B/C, gate, skip).</li>
-                <li>Edit decay scale or a recurrent state cell, apply or compare against baseline, and reset edits.</li>
-                <li>Compare fixed recurrent memory with attention KV growth; attention tools are marked unavailable for pure SSM.</li>
-                <li>Check sequential ↔ chunked parity with gradients, reset independence, branch isolation and hand fixture.</li>
-                <li>Step, replay, compute gradients and save snapshots, all from the same workbench.</li>
-              </ol>
-            ) : info?.arch?.cross?.enabled ? (
-              <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-                <li>Use the <b>Encoder / cross-attention workbench</b> below to run real Python forward passes.</li>
-                <li>Inspect encoder memory, bidirectional self-attention and (encoder-decoder) causal target self-attention + rectangular cross-attention.</li>
-                <li>Mask a source span, select a target query, interact with the 3D cross-attention graph, and compare baseline with intervention.</li>
-                <li>Change the loss selector / positions to see a masked loss use only selected positions.</li>
-                <li>Step real Python operations manually, or check cached target parity and source invalidation.</li>
-                {info.arch.cross.arch_mode === "encoder"
-                  ? <li><b>Encoder-only:</b> generation, teacher forcing, target cache parity and cross-attention actions are disabled.</li>
-                  : <li><b>Encoder-decoder:</b> greedily generate one or more target tokens manually (no autoplay).</li>}
-              </ol>
-            ) : (
-              <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-                <li>Press <b>Step</b> in the Prompt panel a few times, then open <b>Sampling</b> to see how each token was chosen.</li>
-                <li>Click a token, open <b>Residual → logit lens</b>, and watch the prediction form layer by layer.</li>
-                <li>Open <b>Attention</b>, find a head that looks at the previous token, and ablate it.</li>
-                <li>Build a steering vector in <b>Residual</b> and generate again.</li>
-                <li>Set the KV cache policy to <b>keep stale</b>, delete a token, and see the model still remember it.</li>
-                <li>Open <b>Learn</b> for every concept in one place.</li>
-              </ol>
-            )}
-          </Card>
-        </div>
-      </div>
-      <div style={{ height: 16 }} />
-      {info?.arch?.cross?.enabled ? (
-        <CrossWorkbench />
-      ) : info?.arch?.state?.enabled ? (
-        <StateWorkbench />
-      ) : (
+    <Page
+      tab="overview"
+      sentence="This is the whole model on one map, from your text to its next token."
+      picture={(
         <>
-          <ContextWorkbench compact />
-          {state?.tokens.length ? <Skyline /> : <NoPrompt />}
+          {info?.model?.untrained && (
+            <div className="dbg-alert dbg-alert-warn" role="status" data-testid="overview-untrained-label">
+              <strong>Untrained model</strong>
+              <span>Its numbers are random, so what it writes is not language yet. The calculations are real.</span>
+            </div>
+          )}
+          {special ? <OtherMap /> : <MapPicture />}
         </>
       )}
-      <div style={{ height: 16 }} />
-      <Section id="compare-models"><CompareWorkbench /></Section>
-      </>
+      next={(
+        <>
+          {special
+            ? <button type="button" className="btn primary" data-testid="overview-next" onClick={toBench}>Run this model</button>
+            : <button type="button" className="btn primary" data-testid="overview-next" onClick={() => setTab("tokens")}>Open the first part: Tokens</button>}
+          <button type="button" className="btn ghost" disabled={wait !== null} onClick={() => void openLesson(0)}>Start the guided tour</button>
+        </>
       )}
-      <WorkspaceCard />
-    </>
+    >
+      {special && <div ref={bench} className="col" data-testid="overview-workbench">{cross ? <CrossWorkbench /> : <StateWorkbench />}</div>}
+      <Fold id="overview-map" hint="architecture: every block, with its sizes">
+        {info?.model?.untrained && <p className="faint">This checkpoint was built from scratch with random seeded initialization by the model builder. It has not been trained; predictions and generated text are not useful language yet, while all forward/debug/edit calculations are real.</p>}
+        <p className="faint">Think of a cutaway drawing of an engine. Press a block to look inside that part or change it.</p>
+        {cross ? <CrossArchCard /> : info?.arch?.state?.enabled ? <StateArchCard /> : <ArchCard />}
+      </Fold>
+      <Fold id="overview-next" hint="a few first experiments">
+        {info?.arch?.state?.enabled ? (
+          <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
+            <li>Use the <b>Recurrent state-space workbench</b> on this page to run real Python forward passes.</li>
+            <li>Inspect per-channel state × time × layer, the exact recurrence, and one single update (prev state, A_bar, B/C, gate, skip).</li>
+            <li>Edit decay scale or a recurrent state cell, apply or compare against baseline, and reset edits.</li>
+            <li>Compare fixed recurrent memory with attention KV growth; attention tools are marked unavailable for pure SSM.</li>
+            <li>Check sequential ↔ chunked parity with gradients, reset independence, branch isolation and hand fixture.</li>
+            <li>Step, replay, compute gradients and save snapshots, all from the same workbench.</li>
+          </ol>
+        ) : info?.arch?.cross?.enabled ? (
+          <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
+            <li>Use the <b>Encoder / cross-attention workbench</b> on this page to run real Python forward passes.</li>
+            <li>Inspect encoder memory, bidirectional self-attention and (encoder-decoder) causal target self-attention + rectangular cross-attention.</li>
+            <li>Mask a source span, select a target query, interact with the 3D cross-attention graph, and compare baseline with intervention.</li>
+            <li>Change the loss selector / positions to see a masked loss use only selected positions.</li>
+            <li>Step real Python operations manually, or check cached target parity and source invalidation.</li>
+            {info.arch.cross.arch_mode === "encoder"
+              ? <li><b>Encoder-only:</b> generation, teacher forcing, target cache parity and cross-attention actions are disabled.</li>
+              : <li><b>Encoder-decoder:</b> greedily generate one or more target tokens manually (no autoplay).</li>}
+          </ol>
+        ) : (
+          <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
+            <li>Press <b>Step</b> in the Prompt panel a few times, then open <b>Sampling</b> to see how each token was chosen.</li>
+            <li>Click a token, open <b>Residual → logit lens</b>, and watch the prediction form layer by layer.</li>
+            <li>Open <b>Attention</b>, find a head that looks at the previous token, and ablate it.</li>
+            <li>Build a steering vector in <b>Residual</b> and generate again.</li>
+            <li>Set the KV cache policy to <b>keep stale</b>, delete a token, and see the model still remember it.</li>
+            <li>Open <b>Learn</b> for every concept in one place.</li>
+          </ol>
+        )}
+      </Fold>
+      <Fold id="overview-numbers" hint="layers, sizes, cost, and where the parameters live">
+        <Numbers />
+      </Fold>
+      <Fold id="choose-model" hint="load, swap or unload a model, and what each one supports">
+        <ModelPicker />
+      </Fold>
+      <Fold id="compare-models" hint="the same text through two models">
+        <CompareWorkbench />
+      </Fold>
+      {!special && (
+        <Fold id="overview-3d" hint="how large each token’s numbers get, layer by layer">
+          {state?.tokens.length ? <Skyline /> : <NoPrompt />}
+        </Fold>
+      )}
+      {!special && (
+        <Fold id="overview-long" hint="rotary variant and long context">
+          <ContextWorkbench compact />
+        </Fold>
+      )}
+      <Fold id="overview-saved" hint="private files and records">
+        <WorkspaceCard />
+      </Fold>
+    </Page>
   );
 }

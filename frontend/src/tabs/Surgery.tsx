@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
-import { Section } from "../shell/SectionNavigation";
 import { useLab } from "../store";
 import { Card, Explain, Slider, Switch, TabHead } from "../components/ui";
+import { BeforeAfter, cacheEditsLost } from "../components/BeforeAfter";
 import { Info } from "../components/Info";
 import { SurgeryWorkbench } from "../surgery/SurgeryWorkbench";
-import { ModelPicker } from "../model/ModelPicker";
 import { ContextWorkbench } from "../context/ContextWorkbench";
 import { CrossWorkbench } from "../cross/CrossWorkbench";
 import { StateWorkbench } from "../state/StateWorkbench";
-import { CompareWorkbench } from "../compare/CompareWorkbench";
-import { layerPresets, useModelShape } from "../model/shape";
+import { layerPresets, useModelShape, type ModelShape } from "../model/shape";
+import { Fold, Page } from "../shell/Page";
+import { openSection } from "../shell/sections";
 
 function LayerOrder() {
   const { layers } = useModelShape();
@@ -49,20 +49,76 @@ function LayerOrderCard({ L }: { L: number }) {
   );
 }
 
+type Knobs = Record<string, any>;
+const KNOB_NAMES: Record<string, string> = {
+  use_rope: "word order", rope_theta: "position base θ", rope_scale: "position scale", rms_eps: "norm ε", layer_norms: "norms inside layers",
+  final_norm: "final norm", attn_scale: "attention score scale", causal: "causal mask", act_fn: "MLP activation", mlp_formula: "MLP formula",
+  unembed_scale: "logit scale", embed_scale: "embedding scale", layer_order: "layer order", graph: "layer graph", layer_windows: "layer windows",
+  moe_top_k: "experts per token", moe_capacity_factor: "expert capacity", moe_forced_expert: "forced expert", moe_aux_weight: "router loss weight",
+  moe_router_coefficients: "router coefficients", moe_overflow_policy: "expert overflow", moe_renormalize: "expert renormalising",
+};
+const TURNED_OFF = new Set(["use_rope", "layer_norms", "final_norm", "causal"]);
+
+/** What “Put every switch back” would undo, in words. */
+export function changedSwitches(k: Knobs, d: Knobs): string[] {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return [...new Set([...Object.keys(d), ...Object.keys(k)])].filter((key) => !same(k[key], d[key]))
+    .map((key) => `${KNOB_NAMES[key] ?? key.replaceAll("_", " ")} ${TURNED_OFF.has(key) && k[key] === false ? "off" : "changed"}`);
+}
+
+/** One switch that shows a clear change on any text and is undone by the same button. */
+export function firstSwitch(m: Pick<ModelShape, "rope" | "layers">, k: Knobs, d: Knobs): { off: boolean; label: string; back: string; why: string; patch: Knobs } {
+  if (m.rope) {
+    return k.use_rope === false
+      ? { off: true, label: "Switch off word order", back: "Switch word order back on", why: "", patch: { use_rope: d.use_rope ?? true } }
+      : { off: false, label: "Switch off word order", back: "Switch word order back on", why: "The model will no longer be told where each token stands in your text.", patch: { use_rope: false } };
+  }
+  const L = m.layers ?? 1;
+  if (L > 1) {
+    const cut = Array.from({ length: L - 1 }, (_, i) => i);
+    return JSON.stringify(k.layer_order) === JSON.stringify(cut)
+      ? { off: true, label: "Skip the last layer", back: "Put the last layer back", why: "", patch: { layer_order: null } }
+      : { off: false, label: "Skip the last layer", back: "Put the last layer back", why: `The model will stop after ${L - 1} of its ${L} layers.`, patch: { layer_order: cut } };
+  }
+  return k.final_norm === false
+    ? { off: true, label: "Switch off the final norm", back: "Switch the final norm back on", why: "", patch: { final_norm: d.final_norm ?? true } }
+    : { off: false, label: "Switch off the final norm", back: "Switch the final norm back on", why: "The model’s last numbers will be scored without being brought to a normal size first.", patch: { final_norm: false } };
+}
+
+function SurgeryNext() {
+  const state = useLab((s) => s.state)!;
+  const act = useLab((s) => s.act);
+  const m = useModelShape();
+  const [busy, setBusy] = useState(false);
+  const first = firstSwitch(m, state.knobs, state.default_knobs);
+  const changed = changedSwitches(state.knobs, state.default_knobs);
+  // aria-disabled, not disabled: a keyboard user keeps their place on the button while it works.
+  const send = async (path: string, body?: any) => { if (busy) return; setBusy(true); try { await act(path, body); } catch { /* the app shows it */ } finally { setBusy(false); } };
+  return (
+    <>
+      <button type="button" className="btn primary" data-testid="surgery-first" aria-disabled={busy || undefined} onClick={() => void send("/knobs", first.patch)}>
+        {first.off ? first.back : first.label}
+      </button>
+      <button type="button" className="btn" data-testid="surgery-reset" aria-disabled={busy || !changed.length || undefined} onClick={() => { if (changed.length) void send("/knobs/reset"); }}>Put every switch back</button>
+      <span className="wt-note faint" role="status">
+        {changed.length ? `Changed: ${changed.join(", ")}. “Put every switch back” undoes ${changed.length === 1 ? "this" : "all of these"}. Your text, weights and other edits stay.` : `${first.why} You can switch it back.`}{cacheEditsLost(state)}
+      </span>
+    </>
+  );
+}
+
+/** Both live in Overview, so this page links there. */
+function ModelLinks() {
+  return (
+    <div className="row page-links">
+      <button type="button" className="btn sm ghost" onClick={() => openSection("choose-model")}>Choose another model →</button>
+      <button type="button" className="btn sm ghost" onClick={() => openSection("compare-models")}>Compare two models →</button>
+    </div>
+  );
+}
+
 export function Surgery() {
   const { state, info, act } = useLab();
-  if (info && (info.model_state === "unloaded" || info.model?.loaded === false)) {
-    return (
-      <>
-        <TabHead
-          title="Surgery"
-          sub="Load a model below first. Then you can switch its parts off or reorder them: positions (RoPE), norms, attention, activation and layers."
-          analogy="Like choosing an engine before changing its configuration."
-        />
-        <ModelPicker />
-      </>
-    );
-  }
   if (info?.arch?.state?.enabled) {
     const s = info.arch.state;
     return (
@@ -72,7 +128,7 @@ export function Surgery() {
           sub="Change how the loaded state-space model (SSM) remembers: edit its decay or its memory cells in the workbench below. The switches for attention and layer order are off for this model."
           analogy="Like changing how quickly someone’s notes fade."
         />
-        <ModelPicker />
+        <ModelLinks />
         {info?.model?.untrained && (
           <div className="dbg-alert dbg-alert-warn" role="status" data-testid="surgery-state-untrained-label" style={{ marginTop: 12 }}>
             <strong>Untrained state-space model</strong>
@@ -89,8 +145,6 @@ export function Surgery() {
         </div>
         <div style={{ height: 16 }} />
         <StateWorkbench />
-        <div style={{ height: 16 }} />
-        <CompareWorkbench />
       </>
     );
   }
@@ -103,7 +157,7 @@ export function Surgery() {
           sub="In the workbench below, hide part of the source text, scale how strongly the model looks at it (cross-attention), switch off heads, or change the caches. The masks of this kind of model are fixed."
           analogy="Like changing the bridge between two rooms while the rooms stay as they are."
         />
-        <ModelPicker />
+        <ModelLinks />
         {info?.model?.untrained && (
           <div className="dbg-alert dbg-alert-warn" role="status" data-testid="surgery-cross-untrained-label" style={{ marginTop: 12 }}>
             <strong>Untrained cross model</strong>
@@ -116,8 +170,6 @@ export function Surgery() {
         </div>
         <div style={{ height: 16 }} />
         <CrossWorkbench />
-        <div style={{ height: 16 }} />
-        <CompareWorkbench />
       </>
     );
   }
@@ -133,24 +185,24 @@ export function Surgery() {
   const normKind = a.norm_kind === "layernorm" ? "LayerNorm" : "RMSNorm";
   const set = (patch: any) => act("/knobs", patch);
   return (
-    <>
-      <TabHead
-        title="Surgery"
-        sub="Switch parts of the model off, change them or reorder them, and see what breaks: positions (rotary position embedding, or RoPE), norms, attention, activation and layers. The learned weights stay the same, and only your own workspace changes."
-        analogy="Like rewiring the engine while it runs — skipping a cylinder or changing the gears."
-      >
-        <button className="btn" onClick={() => act("/knobs/reset")}>Reset all knobs</button>
-      </TabHead>
-      <ModelPicker />
-      {info?.model?.untrained && (
-        <div className="dbg-alert dbg-alert-warn" role="status" data-testid="surgery-untrained-label" style={{ marginTop: 12 }}>
-          <strong>Untrained model</strong>
-          <span>This active checkpoint was randomly initialized from scratch by the model builder and has not been trained. Structural surgery and context controls still run the real model; outputs are not meaningful language yet. Shape-changing requests route to the model builder to create fresh compatible weights.</span>
-        </div>
+    <Page
+      tab="surgery"
+      sentence="Switch a part off and see what breaks."
+      picture={(
+        <>
+          {info?.model?.untrained && (
+            <div className="dbg-alert dbg-alert-warn" role="status" data-testid="surgery-untrained-label">
+              <strong>Untrained model</strong>
+              <span>Its numbers are random, so its words mean nothing yet. Look at how far the chances move.</span>
+            </div>
+          )}
+          <BeforeAfter of="knobs" hasText={!!state!.tokens.length} same="Every switch is still as the model came." />
+        </>
       )}
-      <div style={{ height: 16 }} />
-      <SurgeryWorkbench mode="v1" />
-      <div className="grid2">
+      next={<SurgeryNext />}
+    >
+      <Fold id="surgery-positions" hint={ropeSupported ? "rotary position embedding (RoPE)" : "learned position table"}>
+        <p className="faint">Your changes are like rewiring an engine while it runs. The learned weights stay the same, and only your own workspace changes.</p>
         <Card title={ropeSupported ? "Position (RoPE)" : "Position (learned absolute table)"} info={ropeSupported ? "rope" : undefined}>
           {!ropeSupported && (
             <div className="dbg-alert dbg-alert-warn" role="status" data-testid="rope-disabled-reason">
@@ -176,6 +228,8 @@ export function Surgery() {
             </Explain>
           )}
         </Card>
+      </Fold>
+      <Fold id="surgery-attention" hint="causal mask and score scale">
         <Card title="Attention" info="attention">
           <Slider label={headDim ? `score scale (× 1/√${headDim})` : "score scale (× 1/√head size)"} info="attention_temperature" value={k.attn_scale} min={0.1} max={4} step={0.05} onCommit={(v) => set({ attn_scale: v })} />
           <div className="row">
@@ -187,6 +241,8 @@ export function Surgery() {
             <p>Turning off the causal mask only matters when several tokens are processed together (a fresh prompt). Earlier tokens can then peek at later ones, which the model never saw in training. During one-token-at-a-time decoding there is no future to see.</p>
           </Explain>
         </Card>
+      </Fold>
+      <Fold id="surgery-norms" hint={normKind}>
         <Card title="Normalisation" info={normKind === "LayerNorm" ? undefined : "rmsnorm"}>
           <Slider label={`${normKind} ε (trained: ${d.rms_eps})`} info="epsilon" value={k.rms_eps} min={1e-8} max={10} log onCommit={(v) => set({ rms_eps: v })} format={(v) => v.toExponential(1)} />
           <div className="row">
@@ -201,6 +257,8 @@ export function Surgery() {
             <p>{normKind === "LayerNorm" ? "LayerNorm subtracts the mean, divides by the root mean square (plus ε) and applies a learned gain and bias." : "RMSNorm divides each vector by its size (plus a small ε) before a block reads it."} A huge ε stops vectors from being normalised. Turning norms off entirely lets the residual's growing size leak straight into every block. Both usually break the model, which shows how much it relies on them.</p>
           </Explain>
         </Card>
+      </Fold>
+      <Fold id="surgery-mlp" hint="activation function and logit scale">
         <Card title="MLP and output" info="mlp">
           <div className="row">
             <span className="label-row"><span className="label">MLP activation</span><Info term="activation_function" /></span>
@@ -227,12 +285,18 @@ export function Surgery() {
             <p>Scaling the logits is mathematically the same as dividing the temperature, but it happens inside the model, so it also changes what the logit lens and DLA report.</p>
           </Explain>
         </Card>
-      </div>
-      <div style={{ height: 16 }} />
-      <Section id="context-length"><ContextWorkbench /></Section>
-      {!state!.knobs.graph && <LayerOrder />}
-      <div style={{ height: 16 }} />
-      <CompareWorkbench />
-    </>
+      </Fold>
+      <Fold id="surgery-order" hint="layer order, and every setting of every layer">
+        {info?.model?.untrained && <p className="faint">This active checkpoint was randomly initialized from scratch by the model builder and has not been trained. Structural surgery and context controls still run the real model; outputs are not meaningful language yet. Shape-changing requests route to the model builder to create fresh compatible weights.</p>}
+        {state!.knobs.graph
+          ? <p className="faint">A custom layer graph is running, so the simple layer list is hidden. Put every switch back, or undo the graph below, to get it back.</p>
+          : <LayerOrder />}
+        <SurgeryWorkbench mode="v1" />
+      </Fold>
+      <Fold id="context-length" hint="sliding windows, chunks and what each token can still see">
+        <ContextWorkbench />
+      </Fold>
+      <ModelLinks />
+    </Page>
   );
 }

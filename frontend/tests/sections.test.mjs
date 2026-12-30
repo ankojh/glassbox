@@ -130,6 +130,7 @@ const TAB_FILES = {
   tokens: "tabs/Tokens.tsx", embeddings: "tabs/Embeddings.tsx",
   attention: "tabs/Attention.tsx", mlp: "tabs/Mlp.tsx",
   residual: "tabs/Residual.tsx", cache: "tabs/Cache.tsx",
+  weights: "tabs/Weights.tsx",
 };
 
 test("catalog has unique ids and labels, valid tabs, contiguous groups, and required sections", () => {

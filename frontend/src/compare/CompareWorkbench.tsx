@@ -76,6 +76,31 @@ function ModelSummary({ side, run }: { side: string; run: any }) {
   );
 }
 
+/** Why there is little to compare, or null when two trained models are installed. */
+export function fewModelsNote(models: { id: string; name?: string; compatible?: boolean; built?: boolean; untrained?: boolean }[]): { title: string; text: string } | null {
+  const usable = models.filter((m) => m.compatible !== false);
+  const trained = usable.filter((m) => !m.untrained);
+  if (!usable.length) {
+    return {
+      title: "There are no models to choose from",
+      text: "The app found no model files it can list, so both lists are empty and a comparison can’t run. The model that is already loaded still works on every other page. A tiny model you make in Model builder will show up here.",
+    };
+  }
+  if (usable.length === 1) {
+    return {
+      title: "Only one model is installed",
+      text: `${usable[0].name || usable[0].id} is the only one here, so A and B are both set to it. That still works as a check: every difference should be zero. To see real differences, make a tiny model in Model builder. It starts untrained, so compare how it is built, not how well it writes.`,
+    };
+  }
+  if (trained.length < 2) {
+    return {
+      title: trained.length ? "Only one trained model is installed" : "None of these models is trained",
+      text: "Untrained models have random numbers and write nonsense. Compare how they are built and how they cut text, not how well they write.",
+    };
+  }
+  return null;
+}
+
 export function CompareWorkbench() {
   const info = useLab((s) => s.info);
   const modelRev = Number(info?.model_revision ?? info?.model?.model_revision ?? useLab.getState().modelRevision ?? 0);
@@ -138,6 +163,7 @@ export function CompareWorkbench() {
 
   const models: any[] = useMemo(() => Array.isArray(st?.models) ? st.models : [], [st]);
   const modelById = useCallback((id: string) => models.find((m) => String(m.id) === id), [models]);
+  const fewModels = useMemo(() => fewModelsNote(models), [models]);
   const pickedA = modelById(modelA);
   const pickedB = modelById(modelB);
 
@@ -311,6 +337,13 @@ export function CompareWorkbench() {
         )}
         {st && Array.isArray(st.models) && (
           <>
+            {fewModels && (
+              <div className="dbg-alert dbg-alert-info" role="status" data-testid="compare-few-models">
+                <strong>{fewModels.title}</strong>
+                <span>{fewModels.text}</span>
+                <button type="button" className="btn sm" onClick={() => useLab.getState().setTab("builder")}>Open Model builder</button>
+              </div>
+            )}
             <div className="grid2" style={{ alignItems: "end" }}>
               <Field label="Model A (run 1)">
                 <select className="input" value={modelA} data-testid="compare-model-a" aria-label="Model A" onChange={(e) => setModelA(e.target.value)}>

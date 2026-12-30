@@ -45,7 +45,7 @@
 .vp-fallback > div { display: grid; gap: 8px; justify-items: center; max-width: 520px; }
 
 .vp-axis-label {
-  display: inline-block; font-family: var(--mono); font-size: 10.5px; white-space: nowrap;
+  display: inline-block; font-family: var(--mono); font-size: 12px; white-space: nowrap;
   padding: 1px 4px; border-radius: 4px; border: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 86%, transparent); color: var(--text-2);
 }
@@ -59,12 +59,12 @@
   font-size: 14px; line-height: 1; color: #f07a1a; text-shadow: 0 0 2px var(--surface);
 }
 .vp-cut-tag {
-  display: inline-block; font-family: var(--mono); font-size: 10px; white-space: nowrap;
+  display: inline-block; font-family: var(--mono); font-size: 12px; white-space: nowrap;
   padding: 1px 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent);
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .vp-hover-tag {
-  font-family: var(--mono); font-size: 10.5px; white-space: pre; max-width: 300px;
+  font-family: var(--mono); font-size: 12px; white-space: pre; max-width: 300px;
   overflow: hidden; text-overflow: ellipsis; color: var(--text);
   background: var(--surface); border: 1px solid var(--border-strong);
   padding: 1px 4px; border-radius: 3px; transform: translate(6px, -50%);
