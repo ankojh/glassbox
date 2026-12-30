@@ -812,12 +812,19 @@ Checked on 2026-12-30 with commits `6d891ee` and `fb5b7eb`. The computer was idl
 
 Every request met the target, and the two versions gave the same top token and chance. The difference between them is smaller than the spread between runs, so this shows no slowdown. With other server tests running at the same time, six-thread cold requests took 358–521 ms. An older record from before this check has cold times of 952–3,207 ms. Its slowest runs shared the computer with other tests, and it did not note the processor, so the two records cannot be compared directly. A slower or busy computer can still miss the target.
 
-To see the times instead of only pass or fail, after `./setup.sh --dev`:
+To see the times instead of only pass or fail, run `./setup.sh --dev` once, then paste this from the repository root. It works in a new temporary folder and deletes only that folder when it ends. Your settings and saved work are not touched.
 
 ```bash
-cat > /tmp/flow_200.py <<'EOF'
+(
+set -eu
+old=
+work=$(mktemp -d "${TMPDIR:-/tmp}/flow-200.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+export LAB_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 LAB_WORKSPACE_DIR="$work/data"
+cat > "$work/flow_200.py" <<'EOF'
 import sys, time
-sys.path.insert(0, sys.argv[1] + "/backend")
+label, root = sys.argv[1:]
+sys.path.insert(0, root + "/backend")
 from fastapi.testclient import TestClient
 import server
 c, S = TestClient(server.app), server.S
@@ -834,20 +841,22 @@ for _ in range(5):
         S.compose.update(mode="raw", raw=server.tok.decode(ids)); S.set_ids(ids); S.reset_cache()
         S.trace, S.trace_dirty = None, True
     cold.append(ask())
-print(sys.argv[1], "cold", cold, "warm", [ask() for _ in range(5)])
+print(label, "cold", cold, "warm", [ask() for _ in range(5)])
 EOF
-export LAB_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 LAB_WORKSPACE_DIR=/tmp/flow_200_data
-.venv/bin/python /tmp/flow_200.py .
+if [ -n "$old" ]; then
+  mkdir "$work/old"
+  git archive -o "$work/old.tar" "$old" backend
+  tar -xf "$work/old.tar" -C "$work/old"
+  ln -s "$PWD/models" "$work/old/models"
+fi
+for round in 1 2 3; do
+  .venv/bin/python "$work/flow_200.py" current "$PWD"
+  if [ -n "$old" ]; then .venv/bin/python "$work/flow_200.py" "$old" "$work/old"; fi
+done
+)
 ```
 
-To compare with another commit, run both in turn, several times, with nothing else running:
-
-```bash
-git worktree add --detach /tmp/glassbox-old 6d891ee
-ln -s "$PWD/models" /tmp/glassbox-old/models
-.venv/bin/python /tmp/flow_200.py /tmp/glassbox-old
-git worktree remove --force /tmp/glassbox-old
-```
+As written it times only the code you have, so it also works in a shallow clone. To compare with another commit, change `old=` to, for example, `old=6d891ee`. That commit must be in your clone. Run nothing else at the same time.
 
 ### Key resource limits and defaults
 
