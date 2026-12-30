@@ -5,7 +5,7 @@ import { renderToString } from "react-dom/server";
 import fs from "node:fs";
 import { close, load } from "./load.mjs";
 
-let scoreEntry, rankBy, searchLearn, commandItems, searchItems, CONCEPTS, LEARN_GROUPS, LEARN_STORIES, LEARN_SOURCES, GLOSSARY, LESSONS, SUGGESTED_FIRST_THREE, EVERYDAY, DESTINATIONS, SECTIONS, sectionById, Learn, useLab, useUi, initialLab, initialUi;
+let scoreEntry, rankBy, searchLearn, commandItems, searchItems, CONCEPTS, LEARN_GROUPS, LEARN_STORIES, LEARN_SOURCES, composeForTryIt, GLOSSARY, LESSONS, SUGGESTED_FIRST_THREE, EVERYDAY, DESTINATIONS, SECTIONS, sectionById, Learn, useLab, useUi, initialLab, initialUi;
 let items;
 
 const FAKE_OPS = [
@@ -19,7 +19,7 @@ before(async () => {
   ({ searchLearn } = await load("/src/lib/catalog.ts"));
   ({ commandItems, searchItems } = await load("/src/shell/CommandPalette.tsx"));
   ({ CONCEPTS, LEARN_GROUPS } = await load("/src/concepts.ts"));
-  ({ LEARN_STORIES, LEARN_SOURCES } = await load("/src/learn/stories.tsx"));
+  ({ LEARN_STORIES, LEARN_SOURCES, composeForTryIt } = await load("/src/learn/stories.tsx"));
   ({ GLOSSARY } = await load("/src/glossary.ts"));
   ({ LESSONS, SUGGESTED_FIRST_THREE } = await load("/src/tour/lessons.tsx"));
   ({ EVERYDAY } = await load("/src/lib/everyday.ts"));
@@ -216,10 +216,37 @@ test("ticket 06: 92 unique concepts in 5 ordered groups, 11 illustrated stories,
     }
   }
 
-  // Verify PutTextButton routes through sendText().
+  // Verify PutTextButton routes through sendText() and builds clean chat/raw payloads.
   const storiesSrc = fs.readFileSync(new URL("../src/learn/stories.tsx", import.meta.url), "utf8");
   assert.match(storiesSrc, /await sendText\("\/compose"/);
   assert.doesNotMatch(storiesSrc, /\.act\("\/compose"/);
+  const tpl = { start: "<|im_start|>", end: "<|im_end|>", after_role: "\n", add_generation_prompt: true };
+  const multi = {
+    mode: "chat",
+    raw: "old raw",
+    template: tpl,
+    messages: [
+      { role: "system", content: "Custom sys." },
+      { role: "user", content: "First Q" },
+      { role: "assistant", content: "First A", open: true },
+    ],
+  };
+  assert.deepEqual(composeForTryIt(multi, { mode: "chat", text: "New Q" }), {
+    ...multi,
+    messages: [{ role: "system", content: "Custom sys." }, { role: "user", content: "New Q" }],
+  });
+  const emptyRaw = { mode: "raw", raw: "hi", template: tpl, messages: [] };
+  assert.deepEqual(composeForTryIt(emptyRaw, { mode: "chat", text: "Ask" }), {
+    ...emptyRaw,
+    mode: "chat",
+    messages: [{ role: "system", content: "You are a helpful assistant." }, { role: "user", content: "Ask" }],
+  });
+  assert.deepEqual(composeForTryIt(multi, { mode: "raw", text: "Raw Q" }), { ...multi, mode: "raw", raw: "Raw Q" });
+  const safetyBias = LEARN_STORIES.safety.tryIts[1].steps.join(" ");
+  assert.equal((safetyBias.match(/Preview next/g) ?? []).length, 2);
+  // Every defined source should be cited by at least one story.
+  const cited = new Set(Object.values(LEARN_STORIES).flatMap((s) => s.sources));
+  for (const sid of Object.keys(LEARN_SOURCES)) assert.ok(cited.has(sid), `unused source ${sid}`);
 
   // Verify all 17 lessons, easiest-first order, suggested first 3, teaches lines, and 3 updated takeaways.
   assert.equal(LESSONS.length, 17);

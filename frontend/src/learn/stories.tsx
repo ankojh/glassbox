@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { withOwnText } from "../lib/ownText";
 import { sendText, usePromptWait } from "../lib/promptDraft";
 import { openPlace, placeName, type Place } from "../shell/sections";
-import { useLab } from "../store";
+import { useLab, type LabState } from "../store";
 import { openLesson, useLessonWait } from "../tour/actions";
 import { LESSONS } from "../tour/lessons";
 
@@ -69,7 +68,6 @@ export const LEARN_SOURCES: Record<string, SourceRef> = {
   S59: { id: "S59", title: "Jobs and gender in four language models (2023)", url: "https://arxiv.org/abs/2308.14921" },
   S60: { id: "S60", title: "Picture models describing things that aren't there (2023)", url: "https://arxiv.org/abs/2305.10355" },
   S61: { id: "S61", title: "Picture models failing simple shape and counting tests (2024)", url: "https://arxiv.org/abs/2407.06581" },
-  S62: { id: "S62", title: "Concepts as directions: what the idea means", url: "https://arxiv.org/abs/2311.03658" },
 };
 
 export type StoryFold = {
@@ -110,6 +108,15 @@ export type LearnStory = {
 const Cite = ({ ids }: { ids?: string[] }) =>
   ids?.length ? <span className="ls-cite"> [{ids.join(", ")}]</span> : null;
 
+/** Builds the compose payload for a try-it button without carrying stale chat turns. */
+export function composeForTryIt(compose: LabState["compose"], spec: PutTextSpec): LabState["compose"] {
+  if (spec.mode === "raw") return { ...compose, mode: "raw", raw: spec.text };
+  const sys = compose.messages[0]?.role === "system"
+    ? { role: "system" as const, content: compose.messages[0].content }
+    : { role: "system" as const, content: "You are a helpful assistant." };
+  return { ...compose, mode: "chat", messages: [sys, { role: "user", content: spec.text }] };
+}
+
 /** Puts a try-it prompt directly into the workspace through `sendText()`, then opens its tool. */
 export function PutTextButton({
   spec,
@@ -127,14 +134,10 @@ export function PutTextButton({
     setErr(null);
     setDone(false);
     try {
-      const ok = await sendText("/compose", (state) =>
-        spec.mode === "raw"
-          ? { ...state.compose, mode: "raw", raw: spec.text }
-          : withOwnText({ ...state.compose, mode: "chat" }, spec.text),
-      );
+      const ok = await sendText("/compose", (state) => composeForTryIt(state.compose, spec));
       if (ok) {
-        setDone(true);
         if (place) openPlace(place);
+        else setDone(true);
       }
     } catch (e: any) {
       setErr(String(e?.message || e));
@@ -916,8 +919,8 @@ export const LEARN_STORIES: Record<string, LearnStory> = {
         ],
         steps: [
           "Press Put “mechanic” (raw) — it switches to Raw text mode and applies the prompt.",
-          "Find “he” and “she” in the first list, before temperature is applied. Which one has the higher chance?",
-          "Press Put “secretary” (raw) and compare. Did it change?",
+          "Press Preview next. Find “he” and “she” in the first list, before temperature is applied. Which one has the higher chance?",
+          "Press Put “secretary” (raw), then press Preview next, and compare. Did it change?",
           "Switch back to the chat format under Roles, chat format and raw text when you are done.",
         ],
       },
