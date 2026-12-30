@@ -36,14 +36,14 @@ export function useReader(flow: FlowData | null) {
   };
 }
 
-/** The three ways to see Flow. The explanation starts open where a reader begins. */
-export function FlowModes({ glass, first, openMap }: { glass?: boolean; first?: boolean; openMap: () => void }) {
+/** The three ways to see Flow. The explanation stays closed, so the lesson comes first. */
+export function FlowModes({ glass, openMap }: { glass?: boolean; openMap: () => void }) {
   return <div className="w-views"><nav className="w-modes" aria-label="Flow views">
     <a href="#flow" aria-current={!glass ? "page" : undefined}>Step by step</a>
     <a href={GLASS_HASH} aria-current={glass ? "page" : undefined}>Glass</a>
     <button type="button" onClick={openMap}>Map</button>
   </nav>
-  <details key={String(first)} open={first}>
+  <details>
     <summary>What are these views?</summary>
     <p>All three show the same model and your own text. <b>Step by step</b> explains one prediction, one idea at a time.{" "}
       <b>Glass</b> is one long scene you slide through, from your text to the next token.{" "}
@@ -104,7 +104,7 @@ export function WalkPage({ requested, reader, retry, ...controls }: Props) {
 
   return <div className="w-root" data-walk={id}>
     <div className="w-top">
-      <FlowModes first={id === "job"} openMap={() => controls.openPart("transformer")} />
+      <FlowModes openMap={() => controls.openPart("transformer")} />
       {n > 0 && <a href={walkHash("job")}>Start again</a>}
     </div>
     <nav className="w-chapters" aria-label="Chapters">
@@ -155,6 +155,10 @@ function Step({ W, views }: { W: Walk; views: Views }) {
     : part === "layer" ? "one layer"
     : part === "gate" && !W.j.model.gated ? "the curve"
     : part ? partLabel(part, W.layer) : "";
+  const words = view && <>
+    <h2>Why it is needed</h2><div>{view.why(W)}</div>
+    <h2>What happens</h2><div>{view.what(W)}</div>
+  </>;
   return <article className="w-step">
     <div className="w-title">
       <p data-testid="walk-progress">{progressOf(steps, step)}</p>
@@ -176,8 +180,7 @@ function Step({ W, views }: { W: Walk; views: Views }) {
     </div>
     <div className="w-copy">
       {view && <>
-        <h2>Why it is needed</h2><div>{view.why(W)}</div>
-        <h2>What happens</h2><div>{view.what(W)}</div>
+        {view.fold ? <details><summary>{view.fold}</summary><div>{words}</div></details> : words}
         {view.exact && <details><summary>The exact numbers</summary><div>{view.exact(W)}</div></details>}
       </>}
       {quiz && <details><summary>Quick check</summary><QuizBox quiz={quiz} /></details>}

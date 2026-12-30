@@ -1,23 +1,38 @@
 .w-job-label { display: flex; justify-content: space-between; align-items: baseline; color: var(--fi-mute); font-size: 15px; }
 .w-job-text, .w-job textarea {
-  font-weight: 600; font-size: clamp(24px, 6.6cqi, 38px); letter-spacing: -.035em;
-  line-height: 1.16; text-wrap: pretty; margin: 12px 0 clamp(22px, 7cqi, 42px);
+  font-weight: 600; font-size: clamp(21px, 5.5cqi, 32px); letter-spacing: -.035em; line-height: 1.24;
 }
-.w-job-gap { display: inline-flex; align-items: baseline; gap: 5px; margin-left: 6px; vertical-align: baseline; }
-.w-job-gap i { display: inline-block; height: .92em; width: 3px; background: var(--fi-blue); border-radius: 2px; vertical-align: -.08em; }
-.w-job-gap small { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--fi-link); background: var(--accent-soft); padding: 2px 7px; border-radius: 99px; white-space: nowrap; }
-.w-job ol { display: grid; gap: clamp(9px, 2.3cqi, 16px); list-style: none; padding: 0; margin: 16px 0 0; }
-.w-job li { display: grid; grid-template-columns: minmax(0, 28%) minmax(0, 1fr) minmax(4.2em, auto); align-items: center; gap: 12px; font-size: clamp(16px, 3.6cqi, 21px); }
-.w-job li > span { background: var(--fi-fill); height: 12px; border-radius: 6px; }
+/* The line starts under the slot, wherever the text ends, and is cut off where the box of possibilities begins. */
+.w-job-now { padding: 8px 0 clamp(18px, 4cqi, 24px); overflow-y: clip; }
+.w-job-reply { color: var(--fi-link); }
+.w-job-gap {
+  position: relative; display: inline-block; vertical-align: .1em; white-space: nowrap; padding: 3px 11px;
+  font-size: 15px; line-height: 1.3; letter-spacing: 0; color: var(--fi-spark-ink);
+  background: color-mix(in srgb, var(--fi-spark) 12%, transparent); border: 2px dashed var(--fi-spark); border-radius: 9px;
+}
+.w-job-gap::after { content: ""; position: absolute; top: calc(100% + 2px); left: calc(50% - 1px); width: 2px; height: 120px; background: var(--fi-spark); }
+.w-job-next { border: 2px solid var(--fi-edge); border-radius: 18px; padding: clamp(9px, 2.2cqi, 12px) clamp(12px, 3cqi, 20px); }
+.w-job-next.joined { border-color: var(--fi-spark); }
+.w-job-yet { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--fi-mute); }
+.w-job-yet::before { content: ""; flex: none; width: 18px; height: 12px; border: 2px dashed var(--fi-spark); border-radius: 4px; }
+.w-job-token { margin-top: 10px; font-size: 15px; line-height: 1.35; color: var(--fi-mute); }
+.w-job-token b { color: var(--fi-ink); }
+.w-job ol { display: grid; gap: clamp(7px, 1.8cqi, 11px); list-style: none; padding: 0; margin: 10px 0 0; }
+/* A long token takes a line of its own. Its bar keeps the width of the others, so their lengths still compare. */
+.w-job li { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; font-size: clamp(16px, 3.4cqi, 19px); }
+.w-job li > div { flex: none; width: 70%; display: grid; grid-template-columns: minmax(0, 1fr) 86px; align-items: center; gap: 12px; }
+.w-job li span { background: var(--fi-fill); height: 12px; border-radius: 6px; }
 .w-job li i { display: block; background: var(--fi-line); height: 100%; border-radius: 6px; min-width: 1px; }
-.w-job li:first-child i { background: var(--fi-spark); }
+.w-job li:first-child :is(b,strong) { font-size: clamp(20px, 4.4cqi, 26px); }
+.w-job li:first-child span { height: 16px; border-radius: 8px; }
+.w-job li:first-child i { border-radius: 8px; background: var(--fi-spark); }
 .w-job strong { text-align: right; font-variant-numeric: tabular-nums; }
 .w-job li:not(:first-child) :is(strong,b) { color: var(--fi-mute); font-weight: 400; }
 .w-job textarea { color: var(--fi-ink); background: transparent; padding: 4px; border: none; width: 100%; margin: 0; resize: vertical; caret-color: var(--fi-blue); }
 .w-job form > div { display: flex; gap: 18px; justify-content: end; margin: 12px 0 24px; }
 
 .w-job-text, .wn-full, .wn-turns p { white-space: pre-wrap; }
-.w-job li b { line-height: 1.2; overflow-wrap: anywhere; }
+.w-job li b { flex: 1 0 auto; max-width: 100%; padding-right: 8px; line-height: 1.2; overflow-wrap: anywhere; }
 .w-job li:first-child :is(b,strong), .wn-turns em { color: var(--fi-spark-ink); }
 .wn-title, .wn-sum { font-size: clamp(21px, 5cqi, 30px); line-height: 1.18; font-weight: 600; letter-spacing: -.035em; }
 .wn-title span { color: var(--fi-mute); }
@@ -111,5 +126,14 @@
 .wn-places .w-scene-list :is(th:first-child, th[scope="row"]) { width: 1%; min-width: 4.5em; white-space: nowrap; overflow-wrap: normal; }
 @container sheet (max-width: 420px) {
   .wn-compare { grid-template-columns: minmax(0,1fr); }
-  .w-job li { grid-template-columns: minmax(0, 32%) minmax(0, 1fr) minmax(3.8em, auto); gap: 8px; }
+}
+
+/* On a short phone the first step gives up its gaps, so the leading chance stays above the fixed Next button. */
+@media (max-width: 480px) and (max-height: 700px) {
+  [data-walk="job"] .w-chapters { margin: 4px 0 10px; }
+  [data-walk="job"] .w-step { gap: 10px; }
+  [data-walk="job"] .w-title h1 { margin-top: 3px; }
+  [data-walk="job"] .w-sheet { padding-top: 12px; }
+  .w-job-now { padding: 2px 0 14px; }
+  .w-job ol { margin-top: 4px; }
 }

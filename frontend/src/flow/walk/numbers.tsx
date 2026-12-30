@@ -22,11 +22,20 @@ const formatPieces = (pieces: number[], max = 6) => {
   return labels.length <= max ? labels.join(", ") : `${labels.slice(0, max).join(", ")}, … (+${labels.length - max} more)`;
 };
 
+const tail = (text: string, max: number) => {
+  const all = Array.from(text);
+  return all.length > max ? "…" + all.slice(-max).join("") : text;
+};
+
+/** The text ends in an empty slot, and the slot opens into the tokens that could fill it. */
 function Job({ W }: { W: Walk }) {
   const [draft, setDraft] = useState<string | null>(null);
   const { flow } = W.j;
   const top = flow.top.slice(0, 5);
   const prompt = W.prompt || joined(flow.tokens);
+  // The slot follows the last token, so generated text stands between it and the prompt. Plain text runs straight on;
+  // a chat reply is a new turn. Without a prompt, the tokens above already hold everything.
+  const reply = W.prompt && W.j.written ? joined(flow.tokens.slice(-W.j.written)) : "";
   return (
     <div className="w-job">
       {draft !== null ? (
@@ -68,30 +77,40 @@ function Job({ W }: { W: Walk }) {
               Write your own
             </button>
           </div>
-          <p className="w-job-text" dir="auto">
-            {prompt.length > 100 ? "…" + Array.from(prompt).slice(-100).join("") : prompt}
-            <span className="w-job-gap" aria-label="next token goes here">
-              <i />
-              <small>next token</small>
-            </span>
-          </p>
+          <div className="w-job-now">
+            <p className="w-job-text" dir="auto">
+              {tail(prompt, reply ? 60 : 100)}
+              {reply && <span className="w-job-reply">{(W.has.chat ? "\n" : "") + tail(reply, 60)}</span>}{" "}
+              <span className="w-job-gap" role="img" aria-label="next token goes here">
+                next token
+              </span>
+            </p>
+          </div>
         </>
       )}
-      <div className="w-job-label">
-        {W.j.written ? "Next in the reply" : "What could come next?"}
-        <span>Chance</span>
+      <div className={"w-job-next" + (draft === null ? " joined" : "")}>
+        <div className="w-job-label">
+          {W.j.written ? "Next in the reply" : "What could come next?"}
+          <span>Chance</span>
+        </div>
+        <ol>
+          {top.map((t) => (
+            <li key={t.id}>
+              <b>{cleanWord(t.text)}</b>
+              <div>
+                <span>
+                  <i style={{ width: t.p * 100 + "%" }} />
+                </span>
+                <strong>{chance(t.p)}</strong>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="w-job-yet">Only chances. The slot is still empty.</p>
       </div>
-      <ol>
-        {top.map((t) => (
-          <li key={t.id}>
-            <b>{cleanWord(t.text)}</b>
-            <span>
-              <i style={{ width: t.p * 100 + "%" }} />
-            </span>
-            <strong>{chance(t.p)}</strong>
-          </li>
-        ))}
-      </ol>
+      <p className="w-job-token">
+        <b>Token</b>: a word, part of a word or punctuation.
+      </p>
     </div>
   );
 }
@@ -634,6 +653,7 @@ export const views: Views = {
   job: {
     term: () => "The task",
     head: () => ["One job.", "Guess the next token."],
+    fold: "Why one token at a time?",
     why: () =>
       "A token is a small piece of text: a word, part of a word, punctuation or a space. The model builds a reply one token at a time, using each new one to guess the next.",
     what: ({ j: { flow } }) => (

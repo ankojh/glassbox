@@ -33,6 +33,8 @@ export type StepView = {
   head: (W: Walk) => [string, string];
   why: (W: Walk) => ReactNode;
   what: (W: Walk) => ReactNode;
+  /** Names a control that holds “why” and “what”, for a step whose picture says enough at first. */
+  fold?: string;
   next: (W: Walk) => string;
   value?: (W: Walk) => string | null;
   picture: ComponentType<{ W: Walk }>;

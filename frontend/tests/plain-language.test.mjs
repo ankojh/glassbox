@@ -100,22 +100,128 @@ test("Learn starts the walk from the beginning, and offers to resume only once i
   assert.deepEqual(P.startFromHash(P.WALK_HASH), { view: "walk", step: null });
 });
 
+const jobWalk = (over = {}) => ({
+  prompt: "The cat sat on the",
+  acts: { busy: false },
+  has: { chat: true },
+  j: {
+    written: 0,
+    flow: {
+      tokens: [{ text: "The cat sat on the" }],
+      top: [
+        { id: 1, text: " mat", p: 0.72 },
+        { id: 2, text: " floor", p: 0.15 },
+        { id: 3, text: " rug", p: 0.0042 },
+      ],
+    },
+  },
+  ...over,
+});
+
 test("a first-time reader learns what a token is before using the word", () => {
   bookmark(null);
   const learn = text(renderToString(h(Learn)));
   assert.match(learn, /next token, a small piece of text such as a word, part of a word or punctuation/);
   assert.match(numbers.job.head().join(" "), /next token/);
+  assert.equal(numbers.job.fold, "Why one token at a time?");
   const why = text(renderToString(h("div", null, numbers.job.why({}))));
   assert.match(why, /token is a small piece of text: a word, part of a word, punctuation or a space/);
 });
 
 test("Step by step, Glass and Map are explained where they are chosen", () => {
   const show = (props) => renderToString(h(FlowModes, { openMap() {}, ...props }));
-  for (const props of [{ first: true }, {}, { glass: true }]) {
+  for (const props of [{}, { glass: true }]) {
     const html = show(props);
-    for (const name of ["Step by step", "Glass", "Map"]) assert.ok(text(html).includes(`${name} `) && html.includes(`<b>${name}</b>`), name);
-    assert.equal(/<details[^>]* open/.test(html), !!props.first);
+    const match = html.match(/<details\b([^>]*)>\s*<summary>([^<]+)<\/summary>([\s\S]*?)<\/details>/);
+    assert.ok(match, "expected a details control");
+    const [, attrs, summary, body] = match;
+    assert.equal(summary.trim(), "What are these views?");
+    assert.doesNotMatch(attrs, /\bopen\b/i);
+    const inside = text(body);
+    for (const [name, about] of [
+      ["Step by step", "explains one prediction"],
+      ["Glass", "is one long scene"],
+      ["Map", "shows every part"],
+    ]) {
+      assert.ok(body.includes(`<b>${name}</b>`), name);
+      assert.match(inside, new RegExp(`${name} ${about}`), name);
+    }
   }
+});
+
+test("the first diagram links the prompt, the empty slot, and ranked chances", () => {
+  const html = renderToString(h(numbers.job.picture, { W: jobWalk() }));
+  const promptAt = html.indexOf("The cat sat on the");
+  const slotAt = html.indexOf('aria-label="next token goes here"');
+  const listMatch = html.match(/<ol>([\s\S]*?)<\/ol>/);
+  assert.ok(listMatch, "expected a candidate list");
+  assert.ok(promptAt >= 0 && slotAt > promptAt && listMatch.index > slotAt);
+  const rows = [...listMatch[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, li]) => [
+    li.match(/<b>([^<]+)<\/b>/)?.[1],
+    li.match(/<strong>([^<]+)<\/strong>/)?.[1],
+  ]);
+  assert.deepEqual(rows, [["mat", "72%"], ["floor", "15%"], ["rug", "0.42%"]]);
+  const visible = text(html);
+  assert.match(visible, /Only chances\. The slot is still empty\./);
+  assert.match(visible, /Token\s*: a word, part of a word or punctuation\./);
+});
+
+const rawJobText = (html) =>
+  (html.match(/<p class="w-job-text"[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? "")
+    .replace(/<!--.*?-->/g, "")
+    .replace(/<[^>]+>/g, "");
+
+test("once a reply has begun, it stands between the prompt and the slot", () => {
+  const base = jobWalk();
+  const html = renderToString(h(numbers.job.picture, {
+    W: {
+      ...base,
+      prompt: "Hello world",
+      j: {
+        written: 2,
+        flow: {
+          tokens: [{ text: "Hello world" }, { text: "UNSHOWN" }, { text: "Hi " }, { text: "there" }],
+          top: base.j.flow.top,
+        },
+      },
+    },
+  }));
+  const promptAt = html.indexOf("Hello world");
+  const replyAt = html.indexOf("Hi there");
+  const slotAt = html.indexOf('aria-label="next token goes here"');
+  assert.ok(promptAt >= 0 && replyAt > promptAt && slotAt > replyAt);
+  assert.ok(!html.includes("UNSHOWN"));
+  assert.equal(rawJobText(html), "Hello world\nHi there next token");
+});
+
+test("in raw mode, generated tokens follow the prompt inline with exact spaces and no repeats", () => {
+  const base = jobWalk();
+  const tokens = [{ text: "The cat sat" }, { text: " on the" }, { text: "  mat" }];
+  const withPrompt = renderToString(h(numbers.job.picture, {
+    W: { ...base, has: { chat: false }, prompt: "The cat sat", j: { written: 2, flow: { tokens, top: base.j.flow.top } } },
+  }));
+  assert.equal(rawJobText(withPrompt), "The cat sat on the  mat next token");
+  assert.ok(!rawJobText(withPrompt).includes("\n"));
+  const promptAt = withPrompt.indexOf("The cat sat");
+  const contAt = withPrompt.indexOf(" on the  mat");
+  const slotAt = withPrompt.indexOf('aria-label="next token goes here"');
+  assert.ok(promptAt >= 0 && contAt > promptAt && slotAt > contAt);
+
+  const noPrompt = renderToString(h(numbers.job.picture, {
+    W: { ...base, has: { chat: false }, prompt: "", j: { written: 2, flow: { tokens, top: base.j.flow.top } } },
+  }));
+  assert.equal(rawJobText(noPrompt), "The cat sat on the  mat next token");
+});
+
+test("a prompt over 100 characters is shortened to its end without splitting an emoji", () => {
+  const end = "😀" + "x".repeat(99);
+  const html = renderToString(h(numbers.job.picture, {
+    W: jobWalk({ prompt: "lead " + end }),
+  }));
+  const shown = text(html.match(/<p class="w-job-text"[^>]*>([\s\S]*?)<span class="w-job-gap"/)?.[1] ?? "").trim();
+  assert.equal(shown, "…" + end);
+  assert.ok(!html.includes("lead"));
+  assert.doesNotMatch(shown, /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 });
 
 // ---------------------------------------------------------------- what is paused, and plain words
