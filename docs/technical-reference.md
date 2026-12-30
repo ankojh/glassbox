@@ -1,14 +1,19 @@
 # Glassbox Technical Reference
 
-> Looking for the overview and quick start? See [README.md](../README.md).
+> New here? Start with the [README](../README.md): setup, a first exercise, and what each page is for.
 
-
-A language model you can see all the way through: a workbench for looking inside a real LLM and changing anything in it.
+Glassbox is a workbench for looking inside a real language model and changing anything in it.
 
 - **Backend** (`backend/`, Python + PyTorch, CPU): a from-scratch Llama-style forward pass
   (`backend/lab/model.py`) with a hook at every step, plus the session (context, KV cache,
   interventions, sampler), analysis tools and weight editing. Runs SmolLM2-135M-Instruct in fp32.
-- **Frontend** (`frontend/`, React + three.js): only draws. All computation happens on the server.
+- **Frontend** (`frontend/`, React + three.js): draws what the server sends. The model's calculations happen on
+  the server. The one exception is a quick sampler estimate in Flow, labelled “Approximate preview”, which is
+  replaced by the server's numbers.
+
+**Contents:** [Quick start](#quick-start) · [Running and storage](#running) · [Model families and tool limits](#model-families-and-tool-limits) · [Development](#development) · [Flow](#flow-step-by-step-path) · [What each page shows and changes](#what-each-page-shows-and-changes) · [Guided tour and lessons](#guided-tour-and-lessons) · [Speculative decoding](#speculative-decoding) · [Constrained decoding](#constrained-decoding-and-local-mock-tool-exchange) · [Retrieval](#local-document-retrieval-and-promptcontext-experiments) · [Image to tokens](#tiny-local-vision-language-adapter) · [Memory, precision and speed](#runtime-measurement-cost-charts-and-precision) · [Virtual ranks and batching](#two-virtual-ranks-and-continuous-decode-batching) · [Sparse features](#sparse-features-and-linear-probes) · [Limits and defaults](#key-resource-limits-and-defaults) · [Troubleshooting](#troubleshooting)
+
+Commands on this page run from the repository root.
 
 ## Quick start
 
@@ -32,10 +37,10 @@ Existing `.venv/`, `models/`, `workspace-data/` owner saves/files and `notebook-
 
 ### Requirements
 
-- **Linux** (tested on Debian) **or macOS** (should work, not yet tested). It runs on the CPU, so no GPU is needed. Measured v1 end-to-end generation on the verification machine (`LAB_THREADS=4`, full sampler diagnostics) is about 5 tokens/s; see [measured limits](#measured-limits-and-verification-evidence).
-- **[uv](https://docs.astral.sh/uv/)** (recommended), or **Python 3.10+** with the `venv` module. On Debian or Ubuntu that means `sudo apt install python3-venv`. With uv, setup fetches Python 3.12 for you.
+- **Linux** (tested on Debian) **or macOS** (should work, not yet tested). It runs on the CPU, so no GPU is needed. Measured v1 end-to-end generation on the verification machine (`LAB_THREADS=4`, full sampler diagnostics) is about 5 tokens/s. That is one older laptop, not a promise for yours; see [measured limits](#measured-limits-and-verification-evidence).
+- **[uv](https://docs.astral.sh/uv/)** (recommended), or **Python 3.12+** with the `venv` module. On Debian or Ubuntu that means `sudo apt install python3-venv`. With uv, setup finds or fetches Python 3.12 for you. Without uv, `setup.sh` itself only checks for 3.10, but the pinned NumPy release needs 3.12, so an older Python stops at the dependency step.
 - **Node.js 20.19+ or 22.12+** to build the UI. It must be on `PATH` as `node` (with its `npm`) whenever `./setup.sh`/`./run.sh` rebuilds the UI. If Node is installed through nvm in a non-login shell, load it first (for example `source "$HOME/.nvm/nvm.sh" && nvm use 26.15.1`) or prepend its bin directory (`export PATH="$HOME/.nvm/versions/node/v26.15.1/bin:$PATH"`). The build-stamp helper itself only needs `.venv/bin/python`.
-- About **1.5 GB of disk** and **2 GB of free RAM**.
+- About **1.6 GB of disk** and **2 GB of free RAM** for one browser tab. Each open tab keeps its own copy of the model.
 
 ### What `setup.sh` does
 
@@ -44,7 +49,7 @@ Every step is skipped when it's already done, so re-running it is safe.
 1. Creates `.venv/` (with uv if it's installed, otherwise `python3 -m venv`).
 2. Installs PyTorch. On Linux it uses the CPU-only build: about 200 MB instead of about 2 GB.
 3. Installs `backend/requirements.txt`. Use `./setup.sh --dev` to add the test tools.
-4. Downloads [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) (about 260 MB) into `models/`.
+4. Downloads [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) (about 270 MB) into `models/`.
 5. Builds the UI into `frontend/dist/` when the directory is missing or its source stamp is stale (see upgrading above), using `frontend/node_modules/.bin/vite`.
 6. Checks that runtime imports, all backend modules and Python syntax load, and that the tokenizer matches the model config.
 
@@ -54,12 +59,29 @@ Every step is skipped when it's already done, so re-running it is safe.
     REBUILD=1 ./run.sh        # rebuild the UI first (after changing frontend code)
     REBUILD=1 ./setup.sh      # rebuild the UI without starting the server
     LAB_PORT=9000 ./run.sh    # another port
-    LAB_DIST=/tmp/ui ./run.sh # serve an alternate prebuilt UI directory
+    LAB_DIST=/tmp/ui ./run.sh # serve an alternate prebuilt UI directory (frontend/dist is still kept up to date)
 
 Private workflows default to **loopback only** (`127.0.0.1`). Private reads and mutations require same-origin authorization and CORS is not opened with a wildcard. State is split into two scopes:
 
-- **Live tab runtime** — each browser tab gets an opaque `X-Lab-Workspace` token (plus a cookie fallback for v1/curl) owning its own model copy, tokenizer, session/KV cache, edits, training, controls and in-flight jobs. Idle expiry (`LAB_WORKSPACE_TTL`, default 1 hour) releases that live model/cache/controls/jobs from memory; the next request rebuilds a fresh runtime. A new tab or unrelated client never sees another tab's live prompt, cache or weight changes. Each workspace can also swap to another compatible local checkpoint, cancel a pending load, or unload the live model from the **Local model registry** picker in Overview/Surgery. Swaps build a fresh runtime off to the side and activate it atomically at `model_revision + 1`; failures/cancellation keep the active revision intact. Traces, breakpoints, debug history, requested headers (`X-Lab-Model-Revision`), tours and background jobs are scoped to that model revision, and the last selection/unload state is persisted in the workspace's private store (durable records/files are never removed by swap/unload/expiry).
-- **Persistent owner saves** — deliberate saves (notebook records) and local files live in an owner-private store under `workspace-data/owners/` (or `LAB_WORKSPACE_DIR/owners/`) keyed by an opaque owner capability kept only in an HttpOnly `SameSite=Strict` cookie. It is never placed in URLs, response bodies or logs. The same owner recovers saved records and files after idle runtime expiry or a server restart; unrelated clients get their own owner store and cannot access it. Clearing browser cookies loses client access to that owner store (the data remains on disk until explicitly deleted). Notebook records persist until explicitly deleted; sweeps remain live per-tab jobs. Files keep the exact `expires_at` lifetime they were given (default `LAB_FILE_TTL_SECONDS`; `ttl_seconds: null` / “Keep” means forever) — idle runtime expiry never shortens it. Files also have explicit download/export/delete controls, opaque IDs, bounded uploads and atomic writes.
+- **Live tab runtime** (temporary) — each browser tab gets an opaque `X-Lab-Workspace` token (plus a cookie fallback for v1/curl) owning its own model copy, tokenizer, session/KV cache, edits, training, controls and in-flight jobs. Idle expiry (`LAB_WORKSPACE_TTL`, default 1 hour) releases that live model/cache/controls/jobs from memory; the next request rebuilds a fresh runtime. A new tab or unrelated client never sees another tab's live prompt, cache or weight changes. Each workspace can also swap to another compatible local checkpoint, cancel a pending load, or unload the live model from the **Local model registry** picker in Overview/Surgery. Swaps build a fresh runtime off to the side and activate it atomically at `model_revision + 1`; failures/cancellation keep the active revision intact. Traces, breakpoints, debug history, requested headers (`X-Lab-Model-Revision`), tours and background jobs are scoped to that model revision, and the last selection/unload state is persisted in the workspace's private store (durable records/files are never removed by swap/unload/expiry).
+- **Persistent saves** — deliberate saves (notebook records), local files, corpora, tokenizers, checkpoints, adapters and built models live on disk under `workspace-data/owners/` (or `LAB_WORKSPACE_DIR/owners/`). Reaching them takes two keys:
+  - The **owner capability**, an opaque value kept only in an HttpOnly `SameSite=Strict` cookie. It is never placed in URLs, response bodies or logs. Unrelated clients get their own owner store and cannot access yours. Clearing browser cookies loses access to that store (the data remains on disk until explicitly deleted).
+  - The **workspace** the save was made in. Inside the owner store each workspace has its own folder. The interface keeps the workspace token in the tab's `sessionStorage`, so the same tab finds its saves again after a reload, an idle expiry or a server restart. **A new tab opens a new workspace and does not list saves made in another tab**, even in the same browser. Closing a tab does not delete its saves, but the interface has no way to open them from a different tab. Export or download what you want to use elsewhere.
+
+  Notebook records persist until explicitly deleted; sweeps remain live per-tab jobs. Files keep the exact `expires_at` lifetime they were given (default `LAB_FILE_TTL_SECONDS`; `ttl_seconds: null` / “Keep” means forever) — idle runtime expiry never shortens it. Files also have explicit download/export/delete controls, opaque IDs, bounded uploads and atomic writes.
+
+API clients can send a workspace token in `X-Lab-Workspace`, or keep the cookies and stay in the same workspace. A request with neither opens a new workspace, which counts toward `LAB_MAX_WORKSPACES` until it expires.
+
+#### Undoing changes
+
+| Action | Puts back | Leaves alone |
+|---|---|---|
+| **✕** in Active edits | that one intervention | everything else |
+| **Reset this tensor** in Weights | one tensor, to its loaded values | other tensors, text, interventions |
+| **Reset all knobs** in Surgery | the Surgery switches | weights, text, interventions |
+| **Reset all weight changes** (Weights, Training, Active edits) | every weight, to its loaded values. This erases all training and all manual weight edits together | text, interventions, sampler and other model settings |
+| **Restore my workspace (Esc)** in a lesson | the text, interventions, vectors, cache, sampler and its random state, Surgery switches and weights from the moment the lesson started | saved records and files. It is not available after loading another model during the lesson |
+| Loading a model | starts that model fresh, with the default text and no edits | saved records and files |
 
 Existing legacy `notebook-data/` records and legacy local files are left untouched on disk and are **not** automatically assigned to a new client by a first cookie; unrelated clients cannot inherit them. Legacy v1 requests still work with a cookie jar (for example `curl -c /tmp/gb.cookies -b /tmp/gb.cookies ...`) or an explicit `X-Lab-Workspace` header. A pre-existing v1 `frontend/dist` has no build stamp, so the next `./run.sh`/`./setup.sh` rebuilds it from current sources instead of serving stale UI; `LAB_DIST` can still point at a separately built current UI directory.
 
@@ -69,11 +91,36 @@ For a **trusted LAN** you must opt in explicitly. There is still no login, so do
 
 Starting with a non-loopback `LAB_HOST` without `LAB_ALLOW_LAN=1` is refused. `LAB_ALLOWED_ORIGINS` (comma-separated) is only for explicit cross-origin setups; same-origin requests need no configuration.
 
-Other settings: `LAB_THREADS` (CPU threads, default one per real core), `LAB_MODEL` (path to another Llama-architecture model folder), `LAB_MODEL_ROOTS` (`:`-separated local checkpoint roots shown in the picker; `models/` and the `LAB_MODEL` folder are always included; no network downloads), `LAB_MODEL_MAX_ALLOC_BYTES` (default 2 GiB), `LAB_MODEL_MAX_PARAMS` (default 500,000,000), `LAB_MODEL_MAX_SHARD_BYTES` / `LAB_MODEL_MAX_TOTAL_BYTES` (default 2 GiB each), `LAB_MAX_TOKENIZER_BYTES` (default 64 MiB), `LAB_NOTEBOOK_DIR` (legacy local notebook directory, left untouched) / `LAB_WORKSPACE_DIR` (owner/runtime data root), `LAB_WORKSPACE_TTL` (idle live-runtime expiry seconds, default 3600, `0` disables; never deletes saved records/files), `LAB_MAX_WORKSPACES` (default 8 active tab runtimes), `LAB_MAX_FILE_BYTES` (default 5 MiB), `LAB_WORKSPACE_MAX_FILES` (default 64), `LAB_WORKSPACE_MAX_BYTES` (default 20 MiB), `LAB_FILE_TTL_SECONDS` (default file lifetime 24 h; overridden by explicit file retention) and `LAB_MAX_REQUEST_BYTES` (default 64 MiB).
+The main settings: `LAB_THREADS` (CPU threads, default one per real core), `LAB_MODEL` (path to another Llama-architecture model folder), `LAB_MODEL_ROOTS` (`:`-separated local checkpoint roots shown in the picker; `models/` and the `LAB_MODEL` folder are always included; no network downloads), `LAB_MODEL_MAX_ALLOC_BYTES` (default 2 GiB), `LAB_MODEL_MAX_PARAMS` (default 500,000,000), `LAB_MODEL_MAX_SHARD_BYTES` / `LAB_MODEL_MAX_TOTAL_BYTES` (default 2 GiB each), `LAB_MAX_TOKENIZER_BYTES` (default 64 MiB), `LAB_NOTEBOOK_DIR` (legacy local notebook directory, left untouched) / `LAB_WORKSPACE_DIR` (owner/runtime data root), `LAB_WORKSPACE_TTL` (idle live-runtime expiry seconds, default 3600, `0` disables; never deletes saved records/files), `LAB_MAX_WORKSPACES` (default 8 active tab runtimes), `LAB_MAX_FILE_BYTES` (default 5 MiB), `LAB_WORKSPACE_MAX_FILES` (default 64), `LAB_WORKSPACE_MAX_BYTES` (default 20 MiB), `LAB_FILE_TTL_SECONDS` (default file lifetime 24 h; overridden by explicit file retention) and `LAB_MAX_REQUEST_BYTES` (default 64 MiB).
 
 ### Local model registry (offline, inspect-before-load)
 
 The model picker lists only safe local checkpoint directories below the configured local roots and never accepts an arbitrary filesystem path or remote code. `backend/lab/registry.py` validates `config.json`, `tokenizer.json`, safetensors headers (or `model.safetensors.index.json` shard indexes), expected keys, shapes, dtypes, tie rules, special token IDs, context length, file sizes and bounded memory estimates *before* allocating tensors or tokenizer objects. Rejections (missing shards, conflicting shapes, unsupported family, excessive allocation, malformed/partial files, bad special IDs, unsafe symlinks) are reported with structured reasons in the picker/catalog and leave the active model revision untouched. `backend/lab/interfaces.py` defines the model/tokenizer/adapter contracts; the existing Llama/SmolLM implementation is the first checked-in adapter. Checkpoint directories are read-only: edits happen only on workspace-scoped copies in memory, and original files are never rewritten. Unloading releases live model memory while keeping durable owner records/files available. Displayed parameter counts, capability flags and memory estimates are derived metadata; authoritative logits, hooks, cache, edits, gradients and stop decisions remain in Python and are bound to the active `model_revision`.
+
+### Model families and tool limits
+
+The loader is chosen from `model_type` in `config.json`, never from the folder name.
+
+| Family (`model_type`) | Loads | Not supported |
+|---|---|---|
+| Llama style (`llama`, including SmolLM2) | RoPE decoders without projection biases, grouped-query attention, tied or untied output, linear position scaling | other RoPE scaling types, partial or interleaved RoPE, biases, quantized files, third-party mixture-of-experts files |
+| Qwen2 style (`qwen2`) | the same, with biased query, key and value projections and an optional sliding window | the same scaling, RoPE, quantization and expert limits |
+| Mistral style (`mistral`) | the same as Llama style, with an optional sliding window on every layer | the same |
+| GPT-2 style (`gpt2`) | learned positions, LayerNorm, plain GELU MLP, tied output. See [the adapter](#gpt-2-style-local-adapter) | RoPE and gate controls |
+| Made in **Model builder** | tiny versions of the families above, plus mixture of experts, encoder, encoder-decoder, state-space and hybrid models | |
+
+A model that loads may still not fit every tool. These limits were checked with the default model and the tiny presets from Model builder:
+
+| Tool | Llama, Qwen2, Mistral style | GPT-2 style | Mixture of experts | Encoder, encoder-decoder, state-space, hybrid |
+|---|---|---|---|---|
+| Flow | yes | yes | yes, without the neuron steps when the opened layer uses experts | its own workbench or a note instead of the walk |
+| Debug | yes | yes | yes | its own stepping workbench |
+| Overview, Tokens, Weights | yes | yes | yes | yes |
+| Embeddings, Attention, MLP, Residual, KV cache, Sampling | yes | yes, without RoPE and gate controls | yes. The MLP neuron view covers layers without experts | no. The page says so and links to the right workbench |
+| Quick training | yes | yes. Some choices of which weights to train need Llama-style names | yes | no |
+| Backward pass trace, Optimizer step, Fit a tiny model, Fine-tuning and LoRA, Preference learning, Distillation | yes, within the memory limits | no | no | no |
+
+Each workbench reports the reason in its own `state` response, for example `gpt2_backward_unsupported`. Models from Model builder start with random weights and write nonsense until trained.
 
 ### GPT-2-style local adapter
 
@@ -83,27 +130,75 @@ GPT-2 uses learned absolute positions (`wte[id] + wpe[position]`, integer positi
 
 ## Development
 
-    cd frontend && npm run dev                         # Vite on :5173, proxies /api to :8800
-    ./setup.sh --dev && .venv/bin/python -m pytest backend/tests
-    node scripts/check_glossary.mjs                   # every <Info term> has a glossary entry
-    .venv/bin/python scripts/frontend_build_stamp.py --check      # frontend/dist matches current sources
-    cd frontend && npx tsc --noEmit                   # typecheck without touching tsconfig.tsbuildinfo
-    cd frontend && ./node_modules/.bin/vite build --outDir /tmp/glassbox-dist --emptyOutDir
+Run everything from the repository root. The interface scripts are in `frontend/package.json`; `npm --prefix frontend run …` runs them without changing directory.
 
-## Sparse features and linear probes (V2 ticket 58)
+### Set up
+
+    ./setup.sh --dev          # the normal setup, plus pytest and httpx
+
+### Work on the interface with live reload
+
+This needs two terminals. Both commands keep running until you press `Ctrl+C`.
+
+    # Terminal 1: the server, told to accept requests from the development page
+    LAB_ALLOWED_ORIGINS=http://localhost:5173 ./run.sh
+
+    # Terminal 2: Vite, on http://localhost:5173
+    npm --prefix frontend run dev -- --host localhost
+
+- Vite passes `/api` to `http://127.0.0.1:8800`, which is set in `frontend/vite.config.ts`. A server on another port is not used.
+- Without `LAB_ALLOWED_ORIGINS` the server answers the page with 403 `invalid_origin`. If Vite picks another port because 5173 is taken, use the address it prints.
+- The `dev` script on its own (`vite --host`) listens on every network interface. `-- --host localhost` keeps it on this computer.
+
+### Checks that finish on their own
+
+They need `./setup.sh --dev`, and no running server.
+
+    npm --prefix frontend run typecheck                           # tsc -b
+    node --test --test-concurrency=1 frontend/tests/*.test.mjs    # interface unit tests
+    node scripts/check_glossary.mjs                               # every <Info term> has a glossary entry
+    .venv/bin/python -m pytest backend/tests                      # server tests; loads the default model
+    .venv/bin/python scripts/frontend_build_stamp.py --check      # is frontend/dist built from the current source?
+
+- `typecheck` and `build` can update `frontend/tsconfig.tsbuildinfo`, a tracked cache file. `git restore frontend/tsconfig.tsbuildinfo` undoes that.
+- Run the interface tests one file at a time the first time. In parallel, the test files can race to create Vite's cache in `frontend/node_modules/.vite` and fail with `ENOTEMPTY`. Once the cache exists, `node --test frontend/tests/*.test.mjs` is faster.
+- `test_v2_edit.py::test_q_edit_matches_direct_scores_parent_untouched_undo_and_retry` compares one value to within 1e-12. On some CPUs it differs by about 5e-7 and the test fails. That is a rounding difference, not a broken install.
+
+To build the interface without touching `frontend/dist`, for example while a server is using it:
+
+    npm --prefix frontend run build -- --outDir /tmp/glassbox-ui --emptyOutDir
+    LAB_DIST=/tmp/glassbox-ui LAB_PORT=8941 .venv/bin/python backend/server.py
+
+This starts the server directly, because `./run.sh` rebuilds `frontend/dist` whenever the source has changed.
+
+### Checks that need a server and a browser
+
+`frontend/scripts/check-flow.mjs` drives Flow in Chrome or Chromium. It needs Node 22 or newer, and refuses port 8800 unless told otherwise, so start a separate server for it.
+
+    # Terminal 1: a server of its own, with its own storage
+    LAB_PORT=8941 LAB_WORKSPACE_DIR="$HOME/.cache/glassbox-check" ./run.sh
+
+    # Terminal 2: one suite, or leave --suite out to run all of them
+    node frontend/scripts/check-flow.mjs http://127.0.0.1:8941 --suite=steps
+
+Suites: `still`, `edges`, `walk`, `steps`, `layout`, `prompts`, `speed`, `models`, `path`, `resilience`. Pass `--chrome=/path/to/chrome` if it does not find a browser. `speed` measures time, so run it alone. Each browser uses a workspace, so running several suites at once can reach `LAB_MAX_WORKSPACES`.
+
+`scripts/bench_v1.py` measures the default model on this machine: `.venv/bin/python scripts/bench_v1.py --trials 7`.
+
+## Sparse features and linear probes
 
 The **Experiments** tab includes **Inspect sparse features and probes** backed by `backend/lab/features.py` and additive `/api/features/*` routes. The workbench captures bounded activations at declared hook sites (or uses a deterministic separable synthetic fixture), fits a train-only binary linear probe and a tiny sparse autoencoder, and explores the learned directions in 3D; v1 inference, training, session/cache/RNG, tracing and all earlier feature state are untouched when unused. Collection and fitting trust only the train split, preserve the live model/session/RNG, and write no files; derived coordinates, labels and hypotheses are labelled as such.
 
 Routes: `GET /api/features/state` (active model binding, capture/fit/selection/steering/hypotheses/last result/events), `GET /api/features/definitions` (optional `?download=1`; formulas, bounds and labels), `POST /api/features/capture` (`source`: `synthetic` or `model`, dataset/site/layer/label rule/splits/row and token caps), `POST /api/features/fit` (SAE width/sparsity/steps/lr, probe steps/lr/l2, seed), `POST /api/features/select`, `POST /api/features/hypothesis`, `POST /api/features/steer` (ablation/steering of the selected decoded feature with reconstruction residual retained, compared with seeded random-feature and random-direction controls), `POST /api/features/reset` and `GET /api/features/export` (optional `?download=1`). A zero intervention is checked for clean-parity logits.
 
-Limits and labels: capture ≤512 samples (default 256), 32 rows/split, 64 tokens/row, 64 completions, 32 MiB capture budget, 20,000 chars/row; SAE width 1–32 (default 8), sparsity 0–10, 1–300 train steps, lr 1e-4–1.0; probe 1–500 steps, lr 1e-4–2.0, L2 0–1; synthetic fixture 2–256 samples per split (defaults 96/32/32), dim 4–128, strength 0.25–10, noise 0.05–5; steering strength ≤20, ≤4 random controls, 5 top activating spans; user interpretations are stored only as unverified ≤120-character hypotheses. Basis/capture/model fingerprints bind results; a stale basis or cross-binding request is refused with structured reasons rather than silently comparing incompatible spaces. Run `npx tsc --noEmit`, the temporary-output Vite build and `node scripts/check_glossary.mjs` for frontend checks; focused backend checks live in `backend/tests/test_v2_features.py`.
+Limits and labels: capture ≤512 samples (default 256), 32 rows/split, 64 tokens/row, 64 completions, 32 MiB capture budget, 20,000 chars/row; SAE width 1–32 (default 8), sparsity 0–10, 1–300 train steps, lr 1e-4–1.0; probe 1–500 steps, lr 1e-4–2.0, L2 0–1; synthetic fixture 2–256 samples per split (defaults 96/32/32), dim 4–128, strength 0.25–10, noise 0.05–5; steering strength ≤20, ≤4 random controls, 5 top activating spans; user interpretations are stored only as unverified ≤120-character hypotheses. Basis/capture/model fingerprints bind results; a stale basis or cross-binding request is refused with structured reasons rather than silently comparing incompatible spaces. For checks see [Development](#development); focused backend checks live in `backend/tests/test_v2_features.py`.
 
-## Guided tour and teachable lessons (V2 ticket 59)
+## Guided tour and lessons
 
 The **Guided tour** button (top right) opens 17 hands-on lessons (90 steps, about 88 minutes in all), with
 counts calculated dynamically from `LESSONS`: sampling, temperature, tokens and templates, attention heads,
 induction heads, the logit lens, steering, KV-cache memory, activation patching, breaking then retraining the
-weights, the ticket 55 image-token trace, the ticket 58 sparse-feature probe, and five ticket 59 lessons:
+weights, the image-token trace, the sparse-feature probe, and five lessons with checked exercises:
 **From prompt to next token**, **Change one attention head**, **Find a cache error**, **Build a tiny model** and
 **Trace a weight update**. A lesson card follows you across tabs, can dock/floating/resize, captures a Python
 pre-lesson workspace baseline, and ticks steps only from computed state. **Escape** restores the baseline and
@@ -122,7 +217,7 @@ for the active model show a reason and can be skipped explicitly. Lessons live i
   skips with reasons. `POST /api/lessons/challenge` runs live or input challenges and returns retryable computed
   feedback; wrong edits never count as success. `GET /api/lessons/definitions` exposes metadata.
 
-`frontend/src/tabs/Learn.tsx` indexes operations, all glossary entries, concepts and lessons with keyboard
+`frontend/src/tabs/Learn.tsx` indexes operations, tools, all glossary entries, concepts and lessons with keyboard
 filtering/search; `frontend/src/shell/` adds `Ctrl/⌘ K` command search, a discoverable shortcut dialog (`?`),
 and layout presets/docking/resizing/saved selections (`frontend/src/layout/store.ts`). Beginner, detailed and
 custom layouts change text scale, density, context-panel dock and lesson-panel dock; dock separators are
@@ -132,7 +227,7 @@ at narrow widths and high zoom. Six missing glossary references in `EvaluationWo
 `PreferenceWorkbench` were resolved with accurate entries (`eval_nll`, `bits_per_byte`, `calibration`,
 `policy_gradient`, `reward_model`, `evaluation`) without changing the checker.
 
-Verification (ticket 59): `node scripts/check_glossary.mjs` passes; `tsc --noEmit` passes; a temporary-output Vite
+Verification at the time (ticket 59): `node scripts/check_glossary.mjs` passes; `tsc --noEmit` passes; a temporary-output Vite
 build was served on an isolated port (`LAB_PORT=8899 LAB_DIST=/tmp/...` with temporary private workspace roots)
 and driven with WebGL-disabled Playwright using keyboard interactions: command search, Learn search and
 substituted equations, glossary, layout presets/resizer/saved selection, keyboard completion of all five new
@@ -143,16 +238,32 @@ unchanged when lesson/layout features are inactive.
 
 ## Flow (step-by-step path)
 
-Opening the **Flow** tab (`#flow`) starts a guided, step-by-step walk through one real prediction on the active model and prompt — from the task and tokens, through one layer's attention and MLP, across the rest of the layers, and out to sampling, appending, KV caching, stopping, and a one-sentence recap. Every number comes live from the server, each step shows *Why it is needed*, *What happens*, and an optional *The exact numbers* fold, and the path adapts automatically to the model (for example, learned positions instead of RoPE, non-gated activations, untied embeddings, or plain text without a chat template).
+Opening **Flow** (`#flow`) starts a guided, step-by-step walk through one real prediction on the active model and prompt — from the task and tokens, through one layer's attention and MLP, across the rest of the layers, and out to sampling, appending, KV caching, stopping, and a one-sentence recap. The numbers come from the server for your text, each step shows *Why it is needed*, *What happens*, and an optional *The exact numbers* fold.
+
+The walk has **47 possible steps** in 8 chapters (`frontend/src/flow/walk/plan.ts`) and shows the ones that apply. No model has all 47, because learned positions and RoPE each have their own step.
+
+| Loaded model and text | Steps shown |
+|---|---|
+| SmolLM2-135M-Instruct, default chat text | 46 |
+| SmolLM2-135M-Instruct, plain text | 45 (no chat format) |
+| SmolLM2-135M-Instruct, plain text of one token | 41 (nothing earlier to look at) |
+| Two-layer Llama, Qwen2, Mistral or GPT-2 style preset, plain text | 44 |
+| Two-layer mixture-of-experts preset, plain text | 41 (no single bank of neurons in the opened layer) |
+| Encoder, encoder-decoder, state-space or hybrid | no walk |
+
+The walk opens the layer with the clearest look at your text, so the count can also change with the text, and when you switch parts off in Surgery. A link to a step that does not apply opens the next one that does.
 
 From anywhere in the walk you can switch via the top bar to **Glass** (`#flow/glass`, the compact interactive view), open the **Map** (`#flow/transformer`), or click **Everything about … ›** on any step to open that part's full page and jump straight back to your exact step. Your last step is remembered in the URL (`#flow/walk/<step>`) and in local storage.
 
-## What's exposed
+## What each page shows and changes
 
-| Tab | You can see | You can change |
+The app has 17 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Learn and Guided tour are in the top bar, the pages from Overview to Sampling are under **Explore**, and those from Weights to Experiments are under **Tinker**. Some tools need a certain kind of model; see [Model families and tool limits](#model-families-and-tool-limits).
+
+| Page | You can see | You can change |
 |---|---|---|
 | Flow | step-by-step walk (`#flow`), Glass view (`#flow/glass`), transformer map (`#flow/transformer`), and full part pages (`#flow/a-z`) | prompt, layer/head to inspect, sampling settings, and step-specific live controls |
-| Overview | architecture, parameter counts, 3D activation skyline | — |
+| Debug | one run as a list of real operations, tensor slices and charts at each, before/after comparison of an edit | where to pause (step, run, breakpoints, bookmarks), and reversible edits in a side copy that leave the main run untouched. While a run is open, other pages cannot edit or generate |
+| Overview | architecture, parameter counts, 3D activation skyline, two models compared on the same input | the loaded model (load, swap, unload), files in your private workspace |
 | Tokens | tokenizer, BPE merges step by step, vocabulary, chat template | template, positions, attention masking, insert by id |
 | Embeddings | 3D embedding space, neighbours, vector arithmetic | soft tokens, swap embedding rows, embedding noise |
 | Attention | every head's pattern, head atlas (prev/sink/induction/entropy), RoPE frequency contributions | ablate heads (zero/mean/scale), attention temperature, block or force attention |
@@ -161,13 +272,30 @@ From anywhere in the walk you can switch via the top bar to **Glass** (`#flow/gl
 | KV cache | 3D cache, per-slot K/V vectors, stale-vs-fresh diff, hit/miss counters | stale-cache policy, evict, mask, scale, noise, copy slots, implant memories |
 | Sampling | every sampler stage, the random draw, history, beam tree, many samples, constrained parser state/allowed bytes/token masks/sampler-order normalization, local mock tool template/context trace | temperature, top-k/p, min-p, typical, penalties, n-gram, XTC, mirostat, seed, chain order, logit bias, manual token choice; step through speculative draft/verify/decide/bonus rounds with independent caches and RNG streams; literal/JSON-schema masks, mask timing, schema/arguments/result editing with undo |
 | Weights | heatmaps, histograms, singular values, diffs | set values, noise, scale, prune, quantize, low-rank, shuffle, reset |
-| Surgery | — | RoPE base/scale, norms, ε, attention scale, causal mask, activation fn, layer order (skip/repeat/reorder) |
-| Training | loss curve, gradient size, per-token loss before/after | gradient descent on any text, any parameter subset |
-| Experiments | with/without comparison, activation patching, input attribution, local document retrieval with lexical/embedding rankings, exact escaped prompt, paired with/without context generation, target score change, source-to-attention links, tiny local image→patch→vision encoder→connector→scratch decoder trace with patch mask, attention links, logit effects and connector training, bounded activation capture with train-only linear probes + tiny sparse autoencoders, 3D feature selection, residual-retaining ablation/steering with random controls | — |
-| Learn | searchable 5 computed operations with substituted equations/assumptions/misconceptions/challenges, 191 glossary entries, 46 concepts, 17 lessons | resettable computed challenges |
+| Surgery | what each switch does to the running model; exact, windowed and chunked long-context passes compared | RoPE base/scale, norms, ε, attention scale, causal mask, activation fn, layer order (skip/repeat/reorder), context window |
+| Model builder | parameter and memory estimates before you build, operation shapes, encoder and cross-attention, state-space and mixture-of-experts workbenches | the design of a tiny model; create, save and reload it |
+| Training | see the table below | the model's weights, from text |
+| Experiments | see the table below | mostly isolated runs that leave your workspace alone |
+| Learn | 5 worked examples with formulas, assumptions and common mistakes, each labelled “from the loaded model”, “preview” or “fixed example”; 191 glossary entries, concepts, and an index of tools and lessons | resettable challenges |
+| Guided tour | 17 lessons, with steps ticked from what the app measures | your workspace, until you press **Restore my workspace** |
 
+Training and Experiments start with links to their tools:
 
-## Speculative decoding (V2 ticket 52)
+| Page | Group | Tools |
+|---|---|---|
+| Training | Start here | Quick training (gradient descent on any text and a chosen set of weights, with loss curve and before/after loss per token); Check what it forgot; Evaluation and checkpoints |
+| Training | Prepare text | Training corpus; Train a tokenizer; Batches and masks |
+| Training | One update | Training loss; Backward pass; Optimizer step |
+| Training | Longer training | Fit a tiny model; Fine-tuning and LoRA; Preference learning; Distillation |
+| Experiments | Start here | Compare with and without edits; Activation patching; Which input tokens mattered |
+| Experiments | 3D views | Attention graph; Activation volume; Embedding geometry; Cache and parameters |
+| Experiments | Find causes | Patch and ablate a paused run; Branch search; [Sparse features and probes](#sparse-features-and-linear-probes) |
+| Experiments | Documents and images | [Retrieval (RAG)](#local-document-retrieval-and-promptcontext-experiments); [Image to tokens](#tiny-local-vision-language-adapter) |
+| Experiments | Cost and saved work | [Memory, precision and speed](#runtime-measurement-cost-charts-and-precision); Saved runs and sweeps |
+
+The Attention graph, Activation volume, Embedding geometry, Cache and parameters, and Patch and ablate a paused run read a paused run, so start one in Debug first. Opening a tool never runs anything.
+
+## Speculative decoding
 
 The **Sampling** tab includes a **Step through speculative decoding** workbench backed by
 `backend/lab/speculate.py` and additive `/api/speculate/*` routes (v1 generation, live session,
@@ -221,7 +349,7 @@ Math and behavior:
   rollback totals, memory estimates), sampled tokens/draws, measured wall-clock timings (excluding
   user pause time) and phase/isolated state. No speedup is guaranteed.
 
-## Constrained decoding and local mock tool exchange (V2 ticket 53)
+## Constrained decoding and local mock tool exchange
 
 The **Sampling** tab includes a **Constrain decoding and inspect tool messages** workbench backed by
 `backend/lab/structured.py` and additive `/api/structured/*` routes. v1 generation, training, live
@@ -309,7 +437,7 @@ Grammar and mask behavior:
   (common prefix, replaced suffix, appended tokens). The default test schema/fields use a closed
   object with string/integer bounds; no live external actions are supported.
 
-## Local document retrieval and prompt/context experiments (V2 ticket 54)
+## Local document retrieval and prompt/context experiments
 
 The **Experiments** tab includes a **Retrieve local documents into a prompt** workbench backed by
 `backend/lab/retrieval.py` and additive `/api/retrieval/*` routes. It indexes only explicitly selected
@@ -374,7 +502,7 @@ Routes:
   invalidate and release it (state shows the invalidation reason; retrieval returns 409
   `stale_index`). No hosted vector store or external service is used.
 
-## Tiny local vision-language adapter (V2 ticket 55)
+## Tiny local vision-language adapter
 
 The **Experiments** tab includes **Trace an image into language tokens** backed by
 `backend/lab/multimodal.py` and additive `/api/multimodal/*` routes. It wires a bounded local image
@@ -440,7 +568,7 @@ pause / save / reload controls with loss chart and checkpoint parity. Model revi
 changes, selected-file changes/deletion and workspace release invalidate and release volatile image/
 trace/training state and mark stale requests with 409 `stale_image`; saved checkpoints remain.
 
-## Runtime measurement, cost charts and precision (V2 ticket 56)
+## Runtime measurement, cost charts and precision
 
 The **Experiments** tab includes a **Measure memory, precision and execution cost** workbench backed by
 `backend/lab/runtime.py` and additive `/api/runtime/*` routes. When the workbench is not used, v1
@@ -534,7 +662,7 @@ medians before → after were: short-prompt forward 89.41 → 89.12 ms, 36-token
 ms, 8-token greedy generate total 1614.33 → 1615.00 ms, first prefill 92.99 → 93.01 ms and decode
 forward 59.26 → 60.03 ms (noise-level deltas; trace was never created in either run).
 
-## Two virtual ranks and continuous decode batching (V2 ticket 57)
+## Two virtual ranks and continuous decode batching
 
 The **Experiments** tab's runtime workbench includes sections 5–6 backed by `backend/lab/parallel.py`
 and additive `/api/runtime/parallel/*` + `/api/runtime/batch/*` routes stored in the existing
@@ -631,7 +759,7 @@ runtime-manager binding/invalidation). Frontend typecheck and a temporary-output
 run without touching `frontend/dist`. Browser smoke uses an isolated server port with a temporary
 `LAB_DIST` and private workspace roots; v1 default behavior is unchanged when these panels are unused.
 
-## Clean-start verification, limits and troubleshooting (V2 ticket 60)
+## Clean-start verification, limits and troubleshooting
 
 ### Supported capability map
 
@@ -646,11 +774,13 @@ The v1 manual Flow and the Explore/Tinker tabs remain the baseline. All v2 addit
 | 31–39 model workshop | Workspace isolation/files, picker, registry, GPT-2 adapter, rotary variants, **Model builder**, MoE/encoder-decoder/SSM routes, model compare | Loopback owner-private workspaces/files, inspect-before-load local checkpoints, GPT-2/Qwen2/Mistral-style documented subsets, trainable tiny builders, MoE routing, encoder/cross-attention/selective SSM experiments and cross-model comparison. |
 | 40–51 training | Corpus, Tokenizer, Batch, Loss, Backward, Optimizer, **Training**, checkpoints, **Evaluation**, **Adapt**, **Preference**, **Distillation** | Curated local datasets, byte-level BPE training, batch construction, loss/backward/optimizer inspection, controllable Fit jobs with pause/resume/checkpoints, held-out evaluation/compare, selective/LoRA adapters, DPO/reward/preference, teacher→student distillation and safe portable weights export. |
 | 52–59 experiments & teaching | Sampling, Experiments, Learn, Guided tour/lessons, layouts | Speculative decoding, constrained JSON/literal decoding and mock tool exchange, local document retrieval, tiny image→connector→decoder trace, runtime/precision cost profiling, two virtual ranks + continuous batching, sparse-feature probes/SAEs, teachable lessons/challenges, keyboard command search/layouts. |
-| 60 release | this README, `run.sh`, `setup.sh`, `scripts/frontend_build_stamp.py` | Stale-v1-dist upgrade detection, full import/syntax setup check, clean isolated CPU verification evidence, measured limits, troubleshooting and one focused regression test for resumed edit-child comparison. |
+| 60 release | `README.md`, `run.sh`, `setup.sh`, `scripts/frontend_build_stamp.py` | Stale-v1-dist upgrade detection, full import/syntax setup check, clean isolated CPU verification evidence, measured limits, troubleshooting and one focused regression test for resumed edit-child comparison. |
 
 Each workbench reports its active limits/bounds and definitions through its own `GET /api/<feature>/state` and `GET /api/<feature>/definitions` (most support `?download=1`), so the values below are defaults and the JSON definitions are authoritative for that build.
 
 ### Measured limits and verification evidence
+
+This is a record of one release check on one older laptop. File names, times, token rates and test counts below belong to that machine and that build. Expect different ones on yours.
 
 Verification machine: Debian Linux, CPU-only Intel Core i7-3615QM (4 cores / 8 threads, 2.30 GHz), 15 GiB RAM; Python 3.12.16, `torch 2.16.0+cpu`, Node v26.15.1. Default `SmolLM2-135M-Instruct` (30 layers, hidden 576, 9 query / 3 KV heads, vocabulary 49,152, context 8,192 tokens) was copied/local-only; no network model download was needed. A clean temporary working copy (all source + local `.venv`/`node_modules`/model assets, no repo private data) was used on isolated ports with temporary `LAB_WORKSPACE_DIR` roots.
 
@@ -694,6 +824,7 @@ The server reports live limits in each workbench `state` payload and the authori
   - Local model rejected: read the structured `error.details.reason` (missing files/shards, `shape_mismatch`, `transposed_weight`, unsupported flags/family, special-token mismatch, excessive allocation, unsafe path). Directories are read-only; the active revision is preserved on failure.
   - `429 workspace_quota_exceeded`: close idle tabs/runtimes, wait for `LAB_WORKSPACE_TTL`, restart the server (owner saves/checkpoints persist), or raise `LAB_MAX_WORKSPACES`.
   - `409 stale` / cursor or revision mismatch: another tab/model swap/control advanced the workspace; reload/read `/api/state` and retry with the current revision/cursor. Model swap/unload increments `model_revision` and invalidates traces/breakpoints/active jobs as labelled.
+  - Saved work is missing in a new tab: saves belong to the workspace of the tab that made them; see [Running](#running). Go back to that tab, or export from it.
   - Lost owner access: the HttpOnly owner cookie is the capability key; clearing browser cookies loses access to saved records/files on that browser (data remains under `workspace-data/owners/` until deleted). Legacy `notebook-data/` is intentionally not auto-assigned to a new cookie.
 - **Debug/edit and feature errors**
   - `423 busy`: one control owns the live session or a v1 generation stream is active; wait, pause/close/cancel, or let the 30 s lease expire. v1 generation is blocked while a control owns the session by design.
@@ -704,16 +835,16 @@ The server reports live limits in each workbench `state` payload and the authori
   - Ensure the split is ready (`/api/corpus/.../split`, train/validation rows) and the active model supports backward/optimizer (built dense causal decoders; check `/api/fit/state`). Only one paused/running fit job per workspace by default.
   - Non-finite loss/gradient stops or skips the update and reports the reason; checkpoint save writes only at a clean paused/completed boundary (partial accumulation is preserved explicitly), validates schema/checksums/shapes before replacement, and a corrupted/truncated snapshot is rejected without changing active weights. Resume/fork requires the saved corpus/split/batch-plan fingerprint; weights-only portable export intentionally cannot resume optimizer/cursor.
   - The tiny builder is randomly initialized (marked untrained) until training; tiny-model loss drops and continuations demonstrate mechanics, not general language quality.
-- **Quick health checks**
+- **Quick health checks.** Keep the cookies: without them each request opens another workspace, and the last command closes the one you used.
 
-    curl -s http://127.0.0.1:8800/api/model/status
-    curl -s http://127.0.0.1:8800/api/info
-    curl -s http://127.0.0.1:8800/api/state
+    curl -s -c /tmp/gb.cookies -b /tmp/gb.cookies http://127.0.0.1:8800/api/model/status
+    curl -s -b /tmp/gb.cookies http://127.0.0.1:8800/api/info
+    curl -s -b /tmp/gb.cookies http://127.0.0.1:8800/api/state
+    curl -s -b /tmp/gb.cookies -X POST http://127.0.0.1:8800/api/workspace/delete
     .venv/bin/python scripts/frontend_build_stamp.py --check
     node scripts/check_glossary.mjs
-    cd frontend && npx tsc --noEmit
 
-### Remaining limits / known constraints (not blockers for ticket 60)
+### Remaining limits / known constraints
 
 - Single-process CPU toy: virtual ranks, pipeline timelines, padded-batch costs, memory estimates and some 3D projections are explicitly labelled simulated/derived; no GPU kernels, distributed launch, hosted storage, network tools or deployment/monitoring.
 - Adapters cover documented subsets only (SmolLM/Llama-style, GPT-2 subset, selected Qwen2/Mistral-style flags, builder families); arbitrary remote checkpoints, pickle/torch.load, untrusted code or path traversal are rejected, and unsupported architecture capabilities are disabled with reasons rather than guessed.

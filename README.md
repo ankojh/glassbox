@@ -1,49 +1,21 @@
 # Glassbox
 
-**See inside a real language model — and change anything while it thinks.**
+**See inside a real language model, and change anything while it thinks.**
 
-Most LLM explainers rely on static diagrams and hand-wavy analogies. **Glassbox** runs a real transformer on your CPU through a from-scratch PyTorch forward pass with a hook at every single operation — so you can follow a live prediction step by step, inspect every tensor in 2D and 3D, edit activations or weights mid-flight, and watch the output change immediately.
+Glassbox runs a real transformer on your own computer. The forward pass is written from scratch in PyTorch, with a hook at every operation, so you can follow one prediction step by step, look at the numbers behind it, change them, and see what happens to the next token.
 
-No GPU. No API keys. One command to run locally.
+No GPU. No API keys. One command to run it.
 
----
+- [Quick start](#quick-start)
+- [Your first exercise](#your-first-exercise)
+- [Where everything is](#where-everything-is)
+- [Where the numbers come from](#where-the-numbers-come-from)
+- [What is kept and what is not](#what-is-kept-and-what-is-not)
+- [Which models work](#which-models-work)
+- [Development](#development)
+- [Technical reference](docs/technical-reference.md)
 
-## Why Glassbox?
-
-- **Real numbers, never cartoons.** Every token probability, attention weight, neuron spike, KV-cache slot, and gradient is computed live in Python/PyTorch on a real model (`SmolLM2-135M-Instruct` out of the box, plus local Llama and GPT-2 checkpoints or custom tiny models you build from scratch).
-- **Accessible on step one, bottomless when you dig.** Open the app to a plain-English, step-by-step walkthrough of a single prediction — then click straight into deep mechanistic interpretability, live model surgery, sampling sandboxes, and training workbenches.
-- **Interactive 2D & 3D visuals.** Explore 3D embedding neighborhoods, residual-stream skylines, attention patterns, MLP activations, and KV caches — with full 2D/table fallbacks when WebGL is unavailable.
-- **Private & local-first.** Runs on your laptop CPU (`~1.5 GB` disk, `~2 GB` RAM). Each browser tab gets its own isolated model copy, cache, and experiment state.
-
----
-
-## What You Can Do
-
-### 1. Walk through a prediction, step by step (`Flow`)
-Start at **Flow** (`#flow`) for an unbroken, newcomer-friendly tour of how an LLM predicts the next word — using your own prompt and live numbers from the server:
-- **Text into numbers:** chat templates, BPE tokenization, token IDs, and 3D embedding space.
-- **Attention built from scratch:** queries, keys, values, rotary positions (or learned positions on GPT-2), causal masking, softmax shares, and multi-head mixing.
-- **Thinking & depth:** MLP expansion, activation gates, residual additions, and stepping through all 30 layers.
-- **Choosing the next word:** final normalization, unembedding dot products, temperature/top-k/top-p sampling, KV caching, and stopping.
-
-Every step explains **why it's needed**, **what happens**, and hides **the exact numbers** behind a one-click fold. Jump anytime to **Glass** (`#flow/glass`), the **Transformer Map** (`#flow/transformer`), or click **Everything about … ›** on any step to open that part's full deep-dive and return right where you left off.
-
-### 2. Perform live model surgery
-Don't just read about how transformers behave — break them and see what happens:
-- **Attention:** zero, scale, or force individual heads; change attention temperature; inspect head roles (previous-token, sink, induction).
-- **MLP & Residual stream:** clamp or scale specific neurons; inject contrastive or activation-derived steering vectors; watch predictions evolve layer by layer with the logit lens.
-- **KV Cache:** inspect per-slot keys and values, evict or corrupt cached memory, copy slots, and compare stale vs. fresh caches.
-- **Architecture & Weights:** edit weights directly, quantize or prune tensors, tweak RoPE scaling, disable the causal mask, swap activation functions, or skip, repeat, and reorder layers.
-
-### 3. Explore modern LLM systems hands-on
-- **Sampling & decoding:** trace every stage of the sampler pipeline, build beam trees, step through **speculative decoding** (draft/verify/rollback), and test **constrained JSON-schema & tool-call decoding** byte by byte.
-- **Interpretability & experiments:** run activation patching, input attribution, sparse autoencoders & linear probes, local document RAG retrieval with source-to-attention links, and a tiny end-to-end vision-language patch tracer.
-- **Build & train tiny models:** assemble scratch Llama, GPT-2, or MoE micro-models, run gradient descent on your own text, and watch loss and weights update in real time.
-- **17 Guided Tours & Learn hub:** interactive lessons that follow you across tabs with live computed checks and one-key baseline restore (`Esc`).
-
----
-
-## Quick Start
+## Quick start
 
 ```bash
 git clone https://github.com/ankojh/glassbox.git
@@ -51,57 +23,158 @@ cd glassbox
 ./run.sh
 ```
 
-Then open **http://localhost:8800**.
+Leave that terminal open and go to **http://localhost:8800**. Press `Ctrl+C` in the terminal to stop.
 
-On first launch, `./run.sh` automatically sets up the Python virtual environment, installs CPU-only PyTorch, downloads `SmolLM2-135M-Instruct` (~260 MB), and builds the frontend. Subsequent launches start straight away (and automatically rebuild the UI if you edit frontend code).
+The first run creates `.venv/`, installs a CPU build of PyTorch, downloads `SmolLM2-135M-Instruct` (about 270 MB) and builds the interface. Later runs skip what is already done, and rebuild the interface only when its source has changed. If port 8800 is taken, use `LAB_PORT=9000 ./run.sh` and open that port instead.
 
-### Requirements
-- **OS:** Linux or macOS (runs on CPU — no GPU required)
-- **Python:** [uv](https://docs.astral.sh/uv/) (recommended) or Python 3.10+ with `venv`
-- **Node.js:** 20.19+ or 22.12+ (for building the UI)
-- **Resources:** ~1.5 GB disk, ~2 GB free RAM
+**You need:**
 
----
+- Linux or macOS. It is tested on Linux. macOS should work but has not been tested.
+- [uv](https://docs.astral.sh/uv/) (recommended, it finds or fetches Python 3.12 for you), or Python 3.12 or newer with the `venv` module.
+- Node.js 20.19+ or 22.12+, with `npm`, to build the interface.
+- About 1.6 GB of disk and 2 GB of free memory. Each open browser tab has its own copy of the model and needs more.
 
-## Inside the Workbench
+Something went wrong? See [Troubleshooting](docs/technical-reference.md#troubleshooting).
 
-| Tab | What you can explore & change |
+## Your first exercise
+
+This takes about five minutes. You will watch the model pick a token, then switch off a part of it and measure the difference. The numbers here are from the default model and text. Yours may differ slightly.
+
+1. Open Glassbox. It starts in **Flow** with the text “Write one short sentence about the ocean.” The list shows what could come next. “The” has the highest chance, about 83%.
+2. Press the blue button, or the right arrow key, to go through the steps. Each one says why it is needed and what happens. To skip ahead, press chapter 8, **Go round**.
+3. On that step, press **Add the token**. “The” joins the reply, and the model now guesses the token after it: “ocean”.
+4. Open **Explore → Attention**. Layer L10 is already chosen. Under **Intervene on attention**, keep **zero** selected and press **all 9 heads in layer**. This switches off everything that layer looks up. The change is now listed under **Active edits** in the side panel.
+5. Open **Tinker → Experiments**, choose **Compare with and without edits**, and press **Compare**. It runs the same text twice. The chance of “ocean” drops from about 80% to about 54%, and “vast” rises.
+6. Remove the change with **✕** under **Active edits**.
+
+One layer out of 30 mattered, but the model still got there. From here, go back to Flow for the steps you skipped, or press **Guided tour** for 17 short lessons.
+
+## Where everything is
+
+There are 17 places to go. **Search** (`Ctrl K`, or `⌘ K` on a Mac) finds any of them, and the tools inside them, by name.
+
+| Menu | Page | What it is for |
+| :--- | :--- | :--- |
+| Top bar | **Flow** | Follow one prediction from your text to the next token. Three views of it: **Step by step**, **Glass** and **Map**. [More](docs/technical-reference.md#flow-step-by-step-path) |
+| Top bar | **Debug** | Run the model one real operation at a time, pause, look at any tensor and edit it in a side copy |
+| Explore | **Overview** | The model’s design and size, the model picker, your private workspace and files, and **Compare two models** |
+| Explore | **Tokens** | How text is cut into tokens and numbered, the vocabulary and the chat template |
+| Explore | **Embeddings** | The vector each token starts as, its neighbours, and vector arithmetic |
+| Explore | **Attention** | Which tokens each token looks at, head by head. Switch heads off, or force and block a look |
+| Explore | **MLP** | The neurons in each layer: the most active ones, what they promote, and how to clamp or scale them |
+| Explore | **Residual** | The guess forming layer by layer (logit lens), who pushed for it, and steering vectors |
+| Explore | **KV cache** | The saved keys and values. Remove, corrupt or copy them, and compare a stale cache with a fresh one |
+| Explore | **Sampling** | How the next token is picked: sampler settings, [speculative decoding](docs/technical-reference.md#speculative-decoding), [constrained decoding](docs/technical-reference.md#constrained-decoding-and-local-mock-tool-exchange), many futures and beam search |
+| Tinker | **Weights** | See and edit the learned numbers: prune, quantize, add noise, and more |
+| Tinker | **Surgery** | Change the design of the running model: positions, norms, causal mask, activation, layer order. Also long context and sliding windows |
+| Tinker | **Model builder** | Make, save and reload a tiny model of your own. Also encoders and cross-attention, state-space models and mixture of experts |
+| Tinker | **Training** | Teach the model from text and check what changed. [Its 13 tools](#inside-training-and-experiments) |
+| Tinker | **Experiments** | Test what caused a prediction. [Its 14 tools](#inside-training-and-experiments) |
+| Top bar | **Learn** | Start from the beginning, or look up a term, a concept, a worked example or a tool |
+| Top bar | **Guided tour** | 17 hands-on lessons that lead you across the pages. [More](docs/technical-reference.md#guided-tour-and-lessons) |
+
+The reference lists [what each page shows and lets you change](docs/technical-reference.md#what-each-page-shows-and-changes).
+
+### Inside Training and Experiments
+
+These two pages are long. Each starts with a list of links to its tools. The 3D views, and Patch and ablate a paused run, read a run you have paused in **Debug**.
+
+| Training | |
 | :--- | :--- |
-| **Flow** | Guided 46-step walkthrough (`#flow`), compact Glass view (`#flow/glass`), Transformer Map, and full part pages (`#flow/a-z`) |
-| **Overview** | Live architecture summary, parameter breakdown, local model picker, and 3D activation skyline |
-| **Tokens** | Step-by-step BPE merges, vocabulary explorer, chat templates, custom positions, and masking |
-| **Embeddings** | 3D embedding space, nearest neighbors, vector arithmetic, soft tokens, and row swaps |
-| **Attention** | Per-head patterns, head atlas, RoPE frequencies, head ablation, and attention forcing |
-| **MLP** | Top activating neurons, sparsity, promoted tokens, neuron clamping, and steering |
-| **Residual** | Logit lens, direct logit attribution, layer norms, 3D token trajectories, and steering vectors |
-| **KV Cache** | 3D cache view, stale-vs-fresh diffs, eviction, scaling, slot copying, and memory implantation |
-| **Sampling** | Full sampler chain, beam search, speculative decoding, and constrained JSON / tool-call masks |
-| **Weights** | Weight heatmaps, histograms, singular values, pruning, quantization, low-rank edits, and diffs |
-| **Surgery** | Live architectural controls: RoPE base/scale, norms, causal mask, activations, and layer ordering |
-| **Training** | Live gradient descent on any text and parameter subset, loss curves, and scratch model builder |
-| **Experiments** | Activation patching, sparse autoencoders & probes, local RAG retrieval, vision-language trace, and runtime profiling |
-| **Learn** | 17 interactive guided tours, searchable equations with live substitutions, and a 190+ term glossary |
+| Start here | Quick training · Check what it forgot · Evaluation and checkpoints |
+| Prepare text | Training corpus · Train a tokenizer · Batches and masks |
+| One update | Training loss · Backward pass · Optimizer step |
+| Longer training | Fit a tiny model · Fine-tuning and LoRA · Preference learning · Distillation |
 
----
+| Experiments | |
+| :--- | :--- |
+| Start here | Compare with and without edits · Activation patching · Which input tokens mattered |
+| 3D views | Attention graph · Activation volume · Embedding geometry · Cache and parameters |
+| Find causes | Patch and ablate a paused run · Branch search · [Sparse features and probes](docs/technical-reference.md#sparse-features-and-linear-probes) |
+| Documents and images | [Retrieval (RAG)](docs/technical-reference.md#local-document-retrieval-and-promptcontext-experiments) · [Image to tokens](docs/technical-reference.md#tiny-local-vision-language-adapter) |
+| Cost and saved work | [Memory, precision and speed](docs/technical-reference.md#runtime-measurement-cost-charts-and-precision) · Saved runs and sweeps |
 
-## Architecture
+### How long is the walk in Flow?
 
-- **Backend (`backend/`, Python + PyTorch):** From-scratch transformer forward passes (`backend/lab/model.py`, `backend/lab/gpt2.py`) with hooks at every layer and sub-step, isolated per-tab workspaces, analysis endpoints, and weight editing.
-- **Frontend (`frontend/`, React + Three.js):** Pure visualization and interactive controls — all math stays authoritative on the server.
+There are 47 possible steps in 8 chapters, and you see the ones that fit your model and text. The default model with the default chat text shows 46. The same model with plain text shows 45, because there is no chat format to explain. Small or different models show fewer. See [the counts](docs/technical-reference.md#flow-step-by-step-path).
 
-### Development
+## Where the numbers come from
+
+Most of what you see is the real model at work, but not all of it. The four kinds have different uses:
+
+- **Live model data** comes from the loaded model, your text and your edits. Use it to say what this model did.
+- **Examples** use made-up or bundled data to explain an idea. The sums are real, but they say nothing about your model. The AdamW example in Learn, the shape pictures in Image to tokens and the synthetic data in Sparse features are like this. Learn labels each worked example “from the loaded model”, “preview” or “fixed example”.
+- **Previews** show what a choice would do before you make it, such as the next token waiting to be added in Flow, or a weight edit you have not applied. Flow labels an estimate made in your browser “Approximate preview” until the server’s numbers arrive.
+- **Projections** draw vectors with hundreds of numbers in two or three directions. They help you explore, but some distances are lost. Read exact values from the tables beside them.
+
+Some cost and timeline charts are simulated or estimated, and say so.
+
+## What is kept and what is not
+
+Your text, edits and training belong to the browser tab you made them in. Other tabs do not see them.
+
+| | What happens to it |
+| :--- | :--- |
+| Text, edits, sampler settings, cache, trained weights | Temporary. They survive a page reload, but are gone after about an hour without use, when the server restarts, or when you load another model. |
+| Saved runs, files, corpora, checkpoints, models you built | Written to disk, and still there after a server restart. They belong to **this tab**: reloading it brings them back, but a new tab starts with none of them. Uploaded files are deleted after 24 hours unless you press **Keep**. |
+| Layout, theme, lesson progress and your place in Flow | Kept by your browser. |
+
+Before you close a tab, export or download anything you want to use elsewhere. [More on storage](docs/technical-reference.md#running).
+
+Two buttons undo things, and they are not the same:
+
+- **Restore my workspace (Esc)** ends a guided lesson and puts back the text, edits, settings, cache and weights you had when you started it. It cannot do that if you loaded another model during the lesson.
+- **Reset all weight changes** puts every weight back to the value the model was loaded with. That erases all training and all weight edits together, because Glassbox cannot tell them apart. Your text, other edits and settings stay. To put back one tensor, use **Reset this tensor** in Weights.
+
+## Which models work
+
+You can load local checkpoints in the Llama, Qwen2, Mistral and GPT-2 families, within [documented limits](docs/technical-reference.md#model-families-and-tool-limits), or build a tiny one in Model builder. Put a checkpoint folder in `models/` and pick it in Overview. Glassbox checks it before loading and never changes the original files.
+
+A model that loads may still not fit every tool:
+
+- **Llama, Qwen2 and Mistral style** models work with the most tools.
+- **GPT-2 style and mixture-of-experts** models work in Flow and the Explore pages, but not in the training tools that need a full backward trace, such as Fit a tiny model and LoRA. Quick training works.
+- **Encoder, encoder-decoder and state-space** models have their own workbenches in Overview and Model builder. Most Explore pages cannot read them and say so.
+
+The [reference table](docs/technical-reference.md#model-families-and-tool-limits) has the details.
+
+## Development
+
+The server (`backend/`, Python and PyTorch) does all the model’s calculations. The interface (`frontend/`, React and Three.js) draws them. Run every command below from the repository root.
+
+**Set up once.** This does the normal setup and adds the test packages:
 
 ```bash
-cd frontend && npm run dev                   # Vite dev server on :5173 (proxies /api -> :8800)
-./setup.sh --dev && .venv/bin/python -m pytest backend/tests
-cd frontend && npx tsc --noEmit
-node --test frontend/tests/*.test.mjs
+./setup.sh --dev
 ```
 
----
+**Work on the interface with live reload.** You need two terminals, and both keep running.
 
-## Technical Reference
+```bash
+# Terminal 1: the server on port 8800, told to accept the development page
+LAB_ALLOWED_ORIGINS=http://localhost:5173 ./run.sh
+```
 
-Looking for environment variables (`LAB_*`), workspace/owner persistence rules, local model registry & GPT-2 adapter contracts, full API route specs, verification suites, or troubleshooting?
+```bash
+# Terminal 2: the development page
+npm --prefix frontend run dev -- --host localhost
+```
 
-See **[docs/technical-reference.md](docs/technical-reference.md)**.
+Open **http://localhost:5173**. Without `LAB_ALLOWED_ORIGINS`, the server refuses the page’s requests. The page always talks to port 8800.
+
+**Check your work.** These finish on their own and need no running server:
+
+```bash
+npm --prefix frontend run typecheck
+node --test --test-concurrency=1 frontend/tests/*.test.mjs
+node scripts/check_glossary.mjs
+.venv/bin/python -m pytest backend/tests
+```
+
+The type check may update `frontend/tsconfig.tsbuildinfo`, which is a tracked cache file. Undo that with `git restore frontend/tsconfig.tsbuildinfo` if you do not want to commit it.
+
+Browser checks, builds without touching `frontend/dist`, and a known test failure on some CPUs are in the [reference](docs/technical-reference.md#development).
+
+## Technical reference
+
+**[docs/technical-reference.md](docs/technical-reference.md)** covers environment variables (`LAB_*`), storage rules, the model registry and GPT-2 adapter, API routes, limits and troubleshooting.
