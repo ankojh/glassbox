@@ -1542,14 +1542,7 @@ async function suiteLayout(ctx) {
     const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/transformer`, VIEWPORTS[0]);
     try {
       await b.until(`document.querySelector('[data-part-view="transformer"]')`, 25000);
-      await b.ev(`(() => {
-        const want = ${JSON.stringify(theme)};
-        if (document.documentElement.dataset.theme !== want) {
-          const btn = document.querySelector('button[aria-label="Toggle theme"]');
-          if (btn) btn.click();
-          else document.documentElement.dataset.theme = want;
-        }
-      })()`);
+      await setTheme(b, theme);
       await wait(200);
 
       for (const vp of VIEWPORTS) {
@@ -2008,21 +2001,25 @@ const WALK_STILL_SCRIPT = `(doc) => {
   return { at: Math.round(main ? main.scrollTop : 0), focus, heights };
 }`;
 
+/** Changes the theme the way a reader does: the header button, or on a small screen the item under More. */
 async function setTheme(b, theme) {
-  const res = await b.ev(`(() => {
-    const want = ${JSON.stringify(theme)};
-    const cur = document.documentElement.dataset.theme || 'light';
-    if (cur === want) return { ok: true, clicked: false, now: cur };
-    const btn = document.querySelector('[aria-label="Toggle theme"]');
-    if (!btn) return { ok: false, reason: 'missing [aria-label="Toggle theme"] button', now: cur };
-    btn.click();
-    return { ok: true, clicked: true, before: cur };
-  })()`);
-  if (!res.ok) throw new Error(`setTheme(${theme}): ${res.reason}`);
-  if (res.clicked) {
-    await b.until(`document.documentElement.dataset.theme === ${JSON.stringify(theme)}`, 5000).catch(() => {
-      throw new Error(`setTheme(${theme}): clicking Toggle theme did not switch data-theme to "${theme}"`);
-    });
+  const want = JSON.stringify(theme);
+  const fail = (why) => { throw new Error(`setTheme(${theme}): ${why}`); };
+  if ((await b.ev(`document.documentElement.dataset.theme || 'light'`)) !== theme) {
+    const button = `document.querySelector('[aria-label="Toggle theme"]')`;
+    const more = `[...document.querySelectorAll('header.topbar [aria-haspopup="menu"]')].find((x) => x.textContent.trim().startsWith('More'))`;
+    const menu = `document.querySelector('[role="menu"][aria-label="More"]')`;
+    const item = `[...(${menu}?.querySelectorAll('[role="menuitem"]') ?? [])].find((x) => x.querySelector('.nav-dd-title')?.textContent.trim().toLowerCase() === ${want} + ' theme')`;
+    // The app redraws the header a moment after the window changes width, so wait for the one that belongs to this width.
+    const inMenu = await b.ev(`matchMedia('(max-width: 900px)').matches`);
+    await b.until(inMenu ? `!!(${more}) && !${button}` : `!!${button}`, 5000).catch(() => fail(`missing ${inMenu ? "More menu" : '[aria-label="Toggle theme"] button'}`));
+    if (inMenu) {
+      await b.ev(`(() => { const x = ${more}; if (x.getAttribute('aria-expanded') !== 'true') x.click(); })()`);
+      await b.until(`!!(${item})`, 5000).catch(() => fail(`the More menu has no "${theme} theme" item`));
+      await b.ev(`(${item}).click()`);
+    } else await b.ev(`${button}.click()`);
+    await b.until(`document.documentElement.dataset.theme === ${want}`, 5000).catch(() => fail(`${inMenu ? "the item under More" : "clicking Toggle theme"} did not switch data-theme to "${theme}"`));
+    if (inMenu) await b.until(`!${menu}`, 5000).catch(() => fail("the More menu stayed open"));
   }
   await wait(45);
   return b.ev(`getComputedStyle(document.body).backgroundColor`);
@@ -2095,6 +2092,8 @@ async function checkWalkStep(b, failures, label, viewports, themes, checkCanvase
 
   const themeBgs = {};
   for (const theme of themes) {
+    // Switch at the narrowest width, where the control is under More.
+    await b.size(viewports[0].w, viewports[0].h);
     themeBgs[theme] = await setTheme(b, theme);
     for (const vp of viewports) {
       await b.size(vp.w, vp.h);
