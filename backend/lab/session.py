@@ -562,8 +562,10 @@ class Session:
         if at != len(rendered[: len(text)].encode("utf-8")) or not own:
             return out
 
+        place = [0, *itertools.accumulate(len(ch.encode("utf-8")) for ch in rendered)]
+
         def span(seg):
-            a, b = (len(rendered[: seg[k]].encode("utf-8")) for k in ("start", "end"))
+            a, b = place[seg["start"]], place[seg["end"]]
             return bisect.bisect_right(ends, a), min(n, bisect.bisect_left(ends, b) + 1)
 
         out["own"] = list(span(own[-1])) if [m["content"] for m in messages if m["role"] == "user"][-1] else [0, 0]
@@ -733,6 +735,7 @@ class Session:
         return b
 
     def checkout(self, bid: int):
+        self._sync_branch()  # A branch made elsewhere may not have its own prompt yet.
         b = self.branches[bid]
         old_branch = self.branch
         self.branch = None

@@ -229,6 +229,17 @@ def test_each_branch_keeps_its_own_messages(client):
     assert again["prompt"]["holds"] and messages(again)[-1] == ("user", "More")
 
 
+def test_a_branch_made_elsewhere_keeps_the_prompt_it_was_left_with(client):
+    first = say(client, "Name the sea.")
+    second = ok(client.post("/api/branch/fork", json={"at": len(first["tokens"])})).json()
+    s = server.S
+    s.branches[s.branch].pop("compose")  # as one resumed from the history or from an old saved state
+    ok(client.post("/api/branch/checkout", json={"id": first["branch"]}))
+    compose(client, mode="raw", raw="The sea is")
+    there = ok(client.post("/api/branch/checkout", json={"id": second["branch"]})).json()
+    assert there["prompt"]["holds"] and messages(there)[-1] == ("user", "Name the sea.")
+
+
 def test_a_reply_is_refused_when_the_chat_cannot_be_read_back(client):
     """Better than a reply that the reader would not find in the prompt to edit."""
     say(client, "Hi")
