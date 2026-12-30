@@ -625,12 +625,6 @@ export function LayerTrend2D({
         </div>
       </div>
 
-      <ul className="w-trend-legend" aria-label="Trend chart key">
-        <li><i className="is-guess" aria-hidden="true" />Top guess if stopped here</li>
-        <li><i className="is-fav" aria-hidden="true" />Final favourite ({winnerText})</li>
-        {lo > 0 && <li><i className="is-out" aria-hidden="true" />Outside current range</li>}
-      </ul>
-
       <div className="w-trend-chart" role="group" aria-label="Intermediate guess and final favourite chance at each stop">
         {flow.layers.map((l, i) => {
           const inRange = i >= lo && i <= hi;
@@ -661,45 +655,81 @@ export function LayerTrend2D({
         {flow.layers.length > 1 && <span>{shortLbl(maxIdx)}</span>}
       </div>
 
-      <p className="w-note w-trend-explain">
-        {at === maxIdx ? (
-          <>This is the final stop ({lbl(at)}). The readout here matches the model’s actual prediction, {winnerText} ({pctExact(favP)}).</>
-        ) : sameAsFinal ? (
-          <>{winnerText} is already in first place at {lbl(at)} ({pctExact(favP)}), though later layers still adjust the notes before the real finish.</>
-        ) : (
-          <>Intermediate guess ({quotedWord(best.text)}) differs from the final winner ({winnerText}): reading notes early applies the final output head before the remaining layers run.</>
-        )}{" "}
-        {hasScale
-          ? `Bar height runs linearly from 0% to ${pctExact(rawMax)}.`
-          : "All recorded chances are 0%."}
-      </p>
+      <ul className="w-trend-legend" aria-label="Trend chart key">
+        <li><i className="is-guess" aria-hidden="true" />Top guess if stopped here</li>
+        <li><i className="is-fav" aria-hidden="true" />Final favourite ({winnerText})</li>
+        {lo > 0 && <li><i className="is-out" aria-hidden="true" />Outside current range</li>}
+      </ul>
+
+      {!compact && (
+        <p className="w-note w-trend-explain">
+          {at === maxIdx ? (
+            <>This is the final stop ({lbl(at)}). The readout here matches the model’s actual prediction, {winnerText} ({pctExact(favP)}).</>
+          ) : sameAsFinal ? (
+            <>{winnerText} is already in first place at {lbl(at)} ({pctExact(favP)}), though later layers still adjust the notes before the real finish.</>
+          ) : (
+            <>Intermediate guess ({quotedWord(best.text)}) differs from the final winner ({winnerText}): reading notes early applies the final output head before the remaining layers run.</>
+          )}{" "}
+          {hasScale
+            ? `Bar height runs linearly from 0% to ${pctExact(rawMax)}.`
+            : "All recorded chances are 0%."}
+        </p>
+      )}
 
       {showControls && lo < hi && (
-        <div className="w-trend-controls">
-          <Slider
-            label={customOrder ? "Execution stop" : "Read the notes at"}
-            value={at}
-            min={lo}
-            max={hi}
-            format={lbl}
-            onChange={onPickFlowIndex}
-          />
-          <div className="w-step-btns" role="group" aria-label="Step through stops">
-            <button type="button" className="w-quiet" disabled={at <= lo} onClick={() => onPickFlowIndex(lo)}>
-              ⏮ {lo === 0 ? "Embedding" : shortLbl(lo)}
-            </button>
-            <button type="button" className="w-quiet" disabled={at <= lo} onClick={() => onPickFlowIndex(at - 1)}>
-              ← Back
-            </button>
-            <button type="button" className="w-quiet" disabled={at >= hi} onClick={() => onPickFlowIndex(at + 1)}>
-              Next →
-            </button>
-            <button type="button" className="w-quiet" disabled={at >= hi} onClick={() => onPickFlowIndex(hi)}>
-              Last ⏭
-            </button>
-          </div>
-        </div>
+        <LayerTrendControls W={W} flowIndex={at} onPickFlowIndex={onPickFlowIndex} minFlowIndex={lo} maxFlowIndex={hi} />
       )}
+    </div>
+  );
+}
+
+/** Slider and step buttons synced with `LayerTrend2D`, kept separate so steps can fold them away. */
+export function LayerTrendControls({
+  W,
+  flowIndex,
+  onPickFlowIndex,
+  minFlowIndex = 0,
+  maxFlowIndex,
+}: {
+  W: Walk;
+  flowIndex: number;
+  onPickFlowIndex: (idx: number) => void;
+  minFlowIndex?: number;
+  maxFlowIndex?: number;
+}) {
+  const { flow } = W.j;
+  const maxIdx = Math.max(0, flow.layers.length - 1);
+  const lo = Math.max(0, Math.min(maxIdx, minFlowIndex));
+  const hi = Math.max(lo, Math.min(maxIdx, maxFlowIndex ?? maxIdx));
+  const at = Math.max(lo, Math.min(hi, flowIndex));
+  const customOrder = isCustomLayerOrder(flow.layers);
+  const lbl = (i: number) => stopLabel(flow.layers, i);
+  const shortLbl = (i: number) => shortStopLabel(flow.layers, i);
+  if (lo >= hi) return null;
+  return (
+    <div className="w-trend-controls">
+      <Slider
+        label={customOrder ? "Execution stop" : "Read the notes at"}
+        value={at}
+        min={lo}
+        max={hi}
+        format={lbl}
+        onChange={onPickFlowIndex}
+      />
+      <div className="w-step-btns" role="group" aria-label="Step through stops">
+        <button type="button" className="w-quiet" disabled={at <= lo} onClick={() => onPickFlowIndex(lo)}>
+          ⏮ {lo === 0 ? "Embedding" : shortLbl(lo)}
+        </button>
+        <button type="button" className="w-quiet" disabled={at <= lo} onClick={() => onPickFlowIndex(at - 1)}>
+          ← Back
+        </button>
+        <button type="button" className="w-quiet" disabled={at >= hi} onClick={() => onPickFlowIndex(at + 1)}>
+          Next →
+        </button>
+        <button type="button" className="w-quiet" disabled={at >= hi} onClick={() => onPickFlowIndex(hi)}>
+          Last ⏭
+        </button>
+      </div>
     </div>
   );
 }

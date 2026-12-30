@@ -204,7 +204,7 @@
   box-shadow: inset 0 0 0 1px var(--fi-edge);
   font-variant-numeric: tabular-nums;
 }
-.wc-trace-pills button small { color: var(--fi-mute); font-size: 11px; }
+.wc-trace-pills button small { color: var(--fi-mute); font-size: 12px; }
 .wc-trace-pills button.on {
   color: var(--fi-spark-ink);
   background: color-mix(in srgb, var(--fi-spark) 14%, transparent);
@@ -266,8 +266,8 @@
   box-shadow: inset 0 0 0 1px var(--fi-edge);
   font-variant-numeric: tabular-nums;
 }
-.wc-marker-chip code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fi-ink); }
-.wc-marker-chip small { color: var(--fi-mute); }
+.wc-marker-chip code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--fi-ink); }
+.wc-marker-chip small { font-size: 12px; color: var(--fi-mute); }
 
 .wc-pill.ghost {
   color: light-dark(#5b3f8c, #cdb8f6);
@@ -331,7 +331,7 @@
 .wc-store .wc-row-sel { background: var(--accent-soft); }
 .wc-store .wc-row-flag { background: color-mix(in srgb, var(--fi-spark) 6%, transparent); }
 .wc-store .wc-row-missing { color: var(--fi-mute); font-style: italic; }
-.wc-store td .wc-pill { font-size: 11px; padding: 2px 7px; white-space: nowrap; }
+.wc-store td .wc-pill { font-size: 12px; padding: 2px 7px; white-space: nowrap; }
 
 .wc-stop-wrap { display: grid; gap: 14px; }
 .wc-limit-bar {
@@ -346,8 +346,10 @@
 .wc-stop > div.hot .wc-limit-bar i { background: var(--fi-spark); }
 
 .wc-recap-path {
-  display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
 }
+.wc-path-item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.wc-path-arrow { color: var(--fi-mute); font-size: 13px; flex: none; }
 .wc-path-node {
   display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto;
   column-gap: 7px; align-items: center;
@@ -359,11 +361,11 @@
 .wc-path-node:hover { background: var(--accent-soft); color: var(--fi-link); text-decoration: none; }
 .wc-path-num {
   grid-row: 1 / 3;
-  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 10px;
-  font-size: 11px; font-weight: 600; background: var(--fi-fill); color: var(--fi-mute);
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 11px;
+  font-size: 12px; font-weight: 600; background: var(--fi-fill); color: var(--fi-ink);
 }
 .wc-path-node b { font-weight: 600; white-space: nowrap; }
-.wc-path-node small { color: var(--fi-mute); font-size: 11px; font-variant-numeric: tabular-nums; }
+.wc-path-node small { color: var(--fi-mute); font-size: 12px; font-variant-numeric: tabular-nums; }
 .wc-path-state {
   display: inline-flex; align-items: center; padding: 6px 11px; border-radius: 12px;
   font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
@@ -376,10 +378,29 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fi-spark) 45%, transparent);
 }
 
+/* Before/after settings bars, slot strip, and next places */
+.wc-last-strip { display: grid; gap: 6px; }
+.wc-before-after { display: grid; gap: 12px; }
+.wc-ba-row { display: grid; gap: 5px; }
+.wc-stage-list { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: 14px; color: var(--fi-ink); font-variant-numeric: tabular-nums; }
+.wc-slot-strip { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 12px; border-radius: 14px; background: var(--fi-tile); box-shadow: inset 0 0 0 1px var(--fi-edge); }
+.wc-slot-strip i { display: block; width: 14px; height: 22px; border-radius: 4px; }
+.wc-slot-strip i.is-saved { background: var(--fi-blue); }
+.wc-slot-strip i.is-flag { background: var(--fi-spark); }
+.wc-slot-strip i.is-miss { border: 1.5px dashed var(--fi-mute); background: transparent; }
+.wc-slot-strip i.is-new { border: 1.5px dashed var(--fi-spark); background: transparent; }
+.wc-next-places { display: grid; gap: 12px; }
+.wc-place-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+.wc-place-grid > div { display: grid; gap: 4px; align-content: start; padding: 10px 12px; border-radius: 14px; background: var(--fi-tile); box-shadow: inset 0 0 0 1px var(--fi-edge); }
+.wc-place-grid small { font-size: 12px; font-weight: 600; color: var(--fi-mute); }
+.wc-place-grid button { text-align: left; font-size: 14px; min-height: 28px; }
+
 @container sheet (max-width: 440px) {
   .wc-cache-controls { gap: 6px; }
   .wc-cache-select select { max-width: 170px; }
   .wc-store :is(th, td) { padding: 5px 5px; font-size: 13px; }
   .wc-recap-path { gap: 5px; }
-  .wc-path-node { flex: 1 1 calc(50% - 6px); }
+  .wc-path-item { flex: 1 1 calc(50% - 6px); }
+  .wc-path-node { flex: 1; }
+  .wc-path-arrow { display: none; }
 }

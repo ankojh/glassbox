@@ -6,8 +6,9 @@ import { namedWord, quotedWord } from "../glass/partShared";
 import type { Guess, OpenMlp } from "../journey/data";
 import { layerName } from "../layerOrder";
 import type { Walk, Views } from "./data";
-import { Switch, Waiting } from "./kit";
-import { fmtSigned } from "./math";
+import { Addition, Switch, Waiting } from "./kit";
+import { Extra, Key as Legend, Line } from "./StepFrame";
+import { fmtSigned, groupVector } from "./math";
 import { found } from "./plan";
 import {
   BeforeAfterField3D,
@@ -20,7 +21,7 @@ import {
   type ResolvedNeuron,
 } from "./think3d";
 import { TowerPicture, TowerControls, type TowerProps } from "./tower3d";
-import { checkSampleEquality, LayerTrend2D, ResidualAddition, stopLabel } from "./residual3d";
+import { checkSampleEquality, LayerTrend2D, LayerTrendControls, ResidualAddition, stopLabel } from "./residual3d";
 import "./think.css";
 
 type Props = { W: Walk };
@@ -226,7 +227,7 @@ function Think({ W }: Props) {
         <b>MLP</b>
         <span>Each uses its own notes</span>
       </div>
-      <svg viewBox="0 0 400 62" aria-hidden="true">
+      <svg viewBox="0 0 400 58" aria-hidden="true">
         {shown.map((k, i) => (
           <g
             key={k.i}
@@ -235,14 +236,48 @@ function Think({ W }: Props) {
             strokeWidth="2.5"
             strokeLinecap="round"
           >
-            <path d={`M${x(i)} 54 V7 m-5 5 5 -5 5 5`} />
-            <circle cx={x(i)} cy="32" r="5" fill="var(--fi-sheet)" />
+            <path d={`M${x(i)} 50 V7 m-5 5 5 -5 5 5`} />
+            <circle cx={x(i)} cy="28" r="5" fill="var(--fi-sheet)" />
           </g>
         ))}
       </svg>
       {labels}
+      <Line>
+        Attention gathers clues from other tokens; the <b>MLP</b> checks each token’s own notes separately.
+      </Line>
       {(ins.mlp.kind === "other" || W.mlpStatus === "unavailable") && <NoMlpNotice W={W} />}
     </div>
+  );
+}
+
+/** Flat signed overview of all neuron values, highlighting the selected neuron's group. */
+function WidenFlat({
+  values,
+  selected,
+  total,
+  label,
+}: {
+  values: Float32Array;
+  selected: number;
+  total: number;
+  label: string;
+}) {
+  const bins = Math.min(48, Math.max(1, values.length));
+  const series = groupVector(values, bins);
+  const grouped = series.values;
+  const peak = Math.max(1e-9, ...grouped.map(Math.abs));
+  const activeBin = Math.max(0, series.ranges.findIndex(([s, e]) => selected >= s && selected < e));
+  const w = 440, h = 112, mid = h / 2, step = w / Math.max(1, grouped.length);
+  return (
+    <svg className="wt-widen-flat" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label}>
+      <line x1="0" y1={mid} x2={w} y2={mid} stroke="var(--fi-line)" strokeWidth="1" />
+      {grouped.map((v, i) => {
+        const len = Math.max(v === 0 ? 0 : 2, (Math.abs(v) / peak) * (mid - 10));
+        const y = v >= 0 ? mid - len : mid;
+        const fill = i === activeBin ? "var(--fi-spark)" : v >= 0 ? "var(--fi-blue)" : "var(--fi-wire)";
+        return <rect key={i} x={i * step + 0.8} y={y} width={Math.max(1.5, step - 1.6)} height={len} rx="1.5" fill={fill} />;
+      })}
+    </svg>
   );
 }
 
@@ -255,37 +290,53 @@ function Widen({ W }: Props) {
   const activeWhich: FieldWhich = which === "content" && isGated ? "content" : "into";
   const active = resolveNeuron(m, dec, W.j.neuron);
   const shownVal = activeWhich === "content" ? active.up : active.gate;
+  const vec = activeWhich === "content" && dec.content ? dec.content : dec.into;
 
   return (
     <>
       <div className="wt-heading">
         <b>{count(m.d_model)} notes</b>→<b className="wt-blue">{count(m.width)} neurons</b>
       </div>
-      {isGated && (
-        <Switch
-          label="Widened table"
-          value={activeWhich}
-          onChange={setWhich}
-          options={[
-            { value: "into", label: "First sum (gate input)" },
-            { value: "content", label: "Second sum (content)" },
-          ]}
-        />
-      )}
-      <NeuronPicker W={W} m={m} active={active} />
-      <FieldPicture
-        m={m}
-        dec={dec}
-        which={activeWhich}
+      <WidenFlat
+        values={vec}
         selected={active.n}
-        onSelect={W.j.locked ? undefined : (id) => W.j.setNeuron(id, W.opened.slot)}
+        total={m.width}
+        label={`${count(m.width)} neurons grouped into bars. Neuron ${active.n} ${activeWhich === "content" ? "second sum" : "first sum"} is ${shownVal === null ? "missing" : short(shownVal)}.`}
       />
-      <p className="wt-readout" aria-live="polite">
-        Neuron <b>{active.n}</b>{" "}
+      <Line>
+        {count(m.d_model)} notes spread into <b>{count(m.width)} neurons</b>. Neuron <b>{active.n}</b>’s{" "}
         {activeWhich === "content" ? "second sum" : "first sum"} for {W.me} is{" "}
         <b>{shownVal === null ? "—" : short(shownVal)}</b>
         {shownVal === 0 && " (exact zero)"}.
-      </p>
+      </Line>
+      <Legend items={[
+        { color: "var(--fi-blue)", label: "Positive average" },
+        { color: "var(--fi-wire)", label: "Negative average" },
+        { color: "var(--fi-spark)", label: `Neuron ${active.n}’s group` },
+      ]} />
+      <Extra title="Pick another neuron">
+        {isGated && (
+          <Switch
+            label="Widened table"
+            value={activeWhich}
+            onChange={setWhich}
+            options={[
+              { value: "into", label: "First sum (gate input)" },
+              { value: "content", label: "Second sum (content)" },
+            ]}
+          />
+        )}
+        <NeuronPicker W={W} m={m} active={active} />
+      </Extra>
+      <Extra title="See it in 3D">
+        <FieldPicture
+          m={m}
+          dec={dec}
+          which={activeWhich}
+          selected={active.n}
+          onSelect={W.j.locked ? undefined : (id) => W.j.setNeuron(id, W.opened.slot)}
+        />
+      </Extra>
     </>
   );
 }
@@ -406,17 +457,16 @@ function Bend({ W }: Props) {
         <b>{name}</b>
         <span className="wt-blue">Neuron {active.n}</span>
       </div>
-      <NeuronPicker W={W} m={m} active={active} />
       <svg
         className="wt-curve"
         role="img"
-        viewBox="0 0 450 214"
+        viewBox="0 0 450 200"
         aria-label={`${name} maps ${num(gateVal)} to ${num(openedVal)}${isGated ? ` (gate value before multiplying by ${num(active.up!)})` : ""}`}
       >
         <path d={`M14 ${y(0)} H436 M225 10 V184`} stroke="var(--fi-line)" strokeWidth="1.5" />
         <text x="16" y="22">{isGated ? "Gate" : "Response"} ↑</text>
-        <text x="432" y="207" textAnchor="end">First sum →</text>
-        <text x="218" y={Math.min(198, y(0) + 20)} textAnchor="end">0</text>
+        <text x="432" y="196" textAnchor="end">First sum →</text>
+        <text x="218" y={Math.min(194, y(0) + 18)} textAnchor="end">0</text>
         {fn && (
           <polyline
             fill="none"
@@ -444,6 +494,11 @@ function Bend({ W }: Props) {
         />
       </svg>
       <Equation active={active} />
+      <Line>
+        {m.activation === "identity"
+          ? <>No curve is applied here: neuron <b>{active.n}</b> passes {short(gateVal)} straight through.</>
+          : <><b>{name}</b> turns neuron <b>{active.n}</b>’s {short(gateVal)} into <b>{short(openedVal)}</b>{isGated ? `, then multiplies by ${short(active.up!)}` : ""}.</>}
+      </Line>
       {(clippedToZero || active.isZeroAct || active.productOk === false) && (
         <p className="w-note wt-bend-note" role="status">
           {active.productOk === false &&
@@ -452,13 +507,18 @@ function Bend({ W }: Props) {
           {!clippedToZero && active.isZeroAct && "This neuron outputs exactly 0 for this token."}
         </p>
       )}
-      <BeforeAfterField3D
-        m={m}
-        dec={dec}
-        selected={active.n}
-        disabled={W.j.locked}
-        onSelect={(id) => W.j.setNeuron(id, W.opened.slot)}
-      />
+      <Extra title="Pick another neuron">
+        <NeuronPicker W={W} m={m} active={active} />
+      </Extra>
+      <Extra title="See it in 3D">
+        <BeforeAfterField3D
+          m={m}
+          dec={dec}
+          selected={active.n}
+          disabled={W.j.locked}
+          onSelect={(id) => W.j.setNeuron(id, W.opened.slot)}
+        />
+      </Extra>
     </>
   );
 }
@@ -470,17 +530,11 @@ function Answers({ W }: Props) {
   const active = resolveNeuron(m, dec, W.j.neuron);
   const inTop = m.top.some((t) => t.n === active.n);
   const topSlice = m.top.slice(0, Math.max(4, m.top.findIndex((t) => t.n === active.n) + 1));
+  const peakAct = Math.max(1e-9, m.peak || 0, Math.abs(active.act ?? 0), ...topSlice.map((t) => Math.abs(t.act)));
+  const top0 = m.top[0];
 
   return (
     <>
-      <NeuronPicker W={W} m={m} active={active} />
-      <FieldPicture
-        m={m}
-        dec={dec}
-        which="acts"
-        selected={active.n}
-        onSelect={W.j.locked ? undefined : (id) => W.j.setNeuron(id, W.opened.slot)}
-      />
       {m.top.length > 0 ? (
         <div className="wt-answers" role="group" aria-label="Strongest neuron responses">
           <div className="w-note">
@@ -496,7 +550,10 @@ function Answers({ W }: Props) {
               onClick={() => W.j.setNeuron(active.n, W.opened.slot)}
             >
               <span>N{active.n}</span>
-              <b>{active.act === null ? "—" : short(active.act)}</b>
+              <span className="wt-ans-meter">
+                <i style={{ width: `${(Math.abs(active.act ?? 0) / peakAct) * 100}%` }} aria-hidden="true" />
+                <b>{active.act === null ? "—" : short(active.act)}</b>
+              </span>
               <span className="w-note">
                 {active.isZeroAct
                   ? "Exact zero (no push)"
@@ -515,16 +572,36 @@ function Answers({ W }: Props) {
               onClick={() => W.j.setNeuron(t.n, W.opened.slot)}
             >
               <span>N{t.n}</span>
-              <b>{short(t.act)}</b>
+              <span className="wt-ans-meter">
+                <i style={{ width: `${(Math.abs(t.act) / peakAct) * 100}%` }} aria-hidden="true" />
+                <b>{short(t.act)}</b>
+              </span>
               <span>{t.words.length ? t.words.slice(0, 2).map(quotedWord).join(", ") : "—"}</span>
             </button>
           ))}
         </div>
       ) : (
         <p className="w-note" role="status">
-          Every neuron response is 0 here. You can still inspect any neuron index above or in the table view.
+          Every neuron response is 0 here. You can still inspect any neuron index below or in the table view.
         </p>
       )}
+      <Line>
+        {top0
+          ? <><b>{count(m.busy)} of {count(m.width)}</b> neurons respond clearly. Neuron <b>{top0.n}</b> leads ({short(top0.act)}){top0.words.length ? `, favouring ${quotedWord(top0.words[0])}` : ""}.</>
+          : <>Every neuron response is 0 for {W.me}.</>}
+      </Line>
+      <Extra title="Pick another neuron">
+        <NeuronPicker W={W} m={m} active={active} />
+      </Extra>
+      <Extra title="See it in 3D">
+        <FieldPicture
+          m={m}
+          dec={dec}
+          which="acts"
+          selected={active.n}
+          onSelect={W.j.locked ? undefined : (id) => W.j.setNeuron(id, W.opened.slot)}
+        />
+      </Extra>
     </>
   );
 }
@@ -553,51 +630,67 @@ function Fold({ W }: Props) {
 
   return (
     <>
-      {m && active ? (
-        <Writers3D
-          m={m}
-          selected={active.n}
-          disabled={W.j.locked}
-          onSelectNeuron={(id) => W.j.setNeuron(id, W.opened.slot)}
-          dim={W.dim}
-          tokenName={W.me}
-        />
-      ) : (
-        <NoMlpNotice W={W} />
-      )}
-      {triples.length > 0 ? (
-        <ResidualAddition
-          label={`Second residual addition for ${W.me} (MLP update)`}
-          before={{ label: "Before", strip: mid.strip, norm: mid.norm, top: mid.top }}
-          update={{ label: "Update", strip: mlp.strip, norm: mlp.norm, cos: mlp.cos, angle_deg: mlp.angle_deg }}
-          after={{ label: "After", strip: post.strip, norm: post.norm, top: post.top }}
-          sample={triples}
-          dim={W.dim}
-          tokenName={W.me}
-          selectedSample={sampleIdx}
-          onSelectSample={(idx) => setIdxState({ key: scope, n: idx })}
-          editNote={editNote}
-        >
-          {(mid.top[0] || post.top[0]) && (
-            <div className="wt-fold-guesses">
-              {mid.top[0] && (
-                <div>
-                  <small>Best guess before</small>
-                  <b>{guess(mid.top[0])}</b>
-                </div>
-              )}
-              {post.top[0] && (
-                <div>
-                  <small>Best guess after</small>
-                  <b>{guess(post.top[0])}</b>
-                </div>
-              )}
+      <Addition
+        before={{ label: "Before", values: mid.strip }}
+        update={{ label: "Update", values: mlp.strip }}
+        after={{ label: "After", values: post.strip }}
+      />
+      {(mid.top[0] || post.top[0]) && (
+        <div className="wt-fold-guesses">
+          {mid.top[0] && (
+            <div>
+              <small>Best guess before</small>
+              <b>{guess(mid.top[0])}</b>
             </div>
           )}
-        </ResidualAddition>
-      ) : (
-        <p className="w-note" role="status">Residual sample entries are unavailable for this run.</p>
+          {post.top[0] && (
+            <div>
+              <small>Best guess after</small>
+              <b>{guess(post.top[0])}</b>
+            </div>
+          )}
+        </div>
       )}
+      <Line>
+        {m ? <>All <b>{count(m.width)}</b> neuron responses combine into one update of <b>{count(W.dim)}</b> numbers, added to {W.me}’s notes.</>
+          : <>The MLP update of <b>{count(W.dim)}</b> numbers is added to {W.me}’s notes.</>}
+      </Line>
+      {editNote && <p className="w-note wt-bend-note" role="status">{editNote}</p>}
+      <Legend items={[
+        { color: "var(--fi-ink)", label: "Before & after notes" },
+        { color: "var(--fi-spark)", label: "MLP update" },
+      ]} />
+      {(!m || !active) && <NoMlpNotice W={W} />}
+      <Extra title="See it in 3D">
+        {m && active ? (
+          <Writers3D
+            m={m}
+            selected={active.n}
+            disabled={W.j.locked}
+            onSelectNeuron={(id) => W.j.setNeuron(id, W.opened.slot)}
+            dim={W.dim}
+            tokenName={W.me}
+          />
+        ) : (
+          <NoMlpNotice W={W} />
+        )}
+        {triples.length > 0 ? (
+          <ResidualAddition
+            label={`Second residual addition for ${W.me} (MLP update)`}
+            before={{ label: "Before", strip: mid.strip, norm: mid.norm, top: mid.top }}
+            update={{ label: "Update", strip: mlp.strip, norm: mlp.norm, cos: mlp.cos, angle_deg: mlp.angle_deg }}
+            after={{ label: "After", strip: post.strip, norm: post.norm, top: post.top }}
+            sample={triples}
+            dim={W.dim}
+            tokenName={W.me}
+            selectedSample={sampleIdx}
+            onSelectSample={(idx) => setIdxState({ key: scope, n: idx })}
+            editNote={editNote}
+          />
+        ) : (
+          <p className="w-note" role="status">Residual sample entries are unavailable for this run.</p>
+        )}
+      </Extra>
     </>
   );
 }
@@ -607,15 +700,30 @@ function Chances({ W }: Props) {
   const [state, setState] = useState<{ key: string; idx: number } | null>(null);
   const raw = state?.key === scope ? state.idx : W.opened.slot + 1;
   const at = Math.max(0, Math.min(W.layers, raw));
+  const row = W.j.flow.layers[at];
   return (
-    <LayerTrend2D
-      W={W}
-      flowIndex={at}
-      onPickFlowIndex={(idx) => setState({ key: scope, idx })}
-      minFlowIndex={0}
-      maxFlowIndex={W.layers}
-      showControls
-    />
+    <>
+      <LayerTrend2D
+        W={W}
+        flowIndex={at}
+        onPickFlowIndex={(idx) => setState({ key: scope, idx })}
+        minFlowIndex={0}
+        maxFlowIndex={W.layers}
+        compact
+      />
+      <Line>
+        At <b>{stopLabel(W.j.flow.layers, at)}</b>, the final favourite <b>{winner(W)}</b> has {chance(row.final_p)}.
+      </Line>
+      <Extra title="Check another layer">
+        <LayerTrendControls
+          W={W}
+          flowIndex={at}
+          onPickFlowIndex={(idx) => setState({ key: scope, idx })}
+          minFlowIndex={0}
+          maxFlowIndex={W.layers}
+        />
+      </Extra>
+    </>
   );
 }
 
@@ -629,8 +737,6 @@ function Rest({ W }: Props) {
   const props: TowerProps = { W, from, to, at: safeSlot, onPick: pickSlot };
   return (
     <>
-      <TowerPicture {...props} />
-      <TowerControls {...props} />
       <LayerTrend2D
         W={W}
         flowIndex={safeSlot + 1}
@@ -639,6 +745,15 @@ function Rest({ W }: Props) {
         maxFlowIndex={to + 1}
         compact
       />
+      <Line>
+        After layer {W.layer}, {W.me} runs through {to === from ? <>layer <b>{W.lastLayer}</b></> : <>layers <b>{layer(W, from)}</b> to <b>{W.lastLayer}</b></>}.
+      </Line>
+      <Extra title="Check another layer">
+        <TowerControls {...props} />
+      </Extra>
+      <Extra title="See it in 3D">
+        <TowerPicture {...props} />
+      </Extra>
     </>
   );
 }
@@ -651,10 +766,9 @@ function WholeWay({ W }: Props) {
   const safeSlot = Math.max(0, Math.min(Math.max(0, W.layers - 1), flowIdx === 0 ? 0 : flowIdx - 1));
   const pickSlot = (s: number) => setState({ key: scope, flowIdx: Math.max(1, Math.min(W.layers, s + 1)) });
   const props: TowerProps = { W, from: 0, to: Math.max(0, W.layers - 1), at: safeSlot, all: true, onPick: pickSlot };
+  const row = W.j.flow.layers[flowIdx];
   return (
     <>
-      <TowerPicture {...props} />
-      <TowerControls {...props} />
       <LayerTrend2D
         W={W}
         flowIndex={flowIdx}
@@ -663,6 +777,15 @@ function WholeWay({ W }: Props) {
         maxFlowIndex={W.layers}
         compact
       />
+      <Line>
+        After {W.layers === 1 ? "1 layer" : `${W.layers} layers`}, {W.me} carries {count(W.dim)} numbers. At <b>{stopLabel(W.j.flow.layers, flowIdx)}</b>, {winner(W)} is at {chance(row.final_p)}.
+      </Line>
+      <Extra title="Check another layer">
+        <TowerControls {...props} />
+      </Extra>
+      <Extra title="See it in 3D">
+        <TowerPicture {...props} />
+      </Extra>
     </>
   );
 }
@@ -722,6 +845,10 @@ function FoldExact({ W }: Props) {
         </>
       )}
       <p>
+        Sizes: {num(stream.mid.norm)} before, {num(stream.mlp.norm)} for the update, {num(stream.post.norm)} after.
+        Sizes don’t simply add up, because the lists point different ways.
+      </p>
+      <p>
         {adds
           ? "New note = old note + update. Here are the first four exact entries."
           : "The run changed the addition. Here are the recorded old notes, updates, and new notes."}
@@ -738,6 +865,8 @@ function FoldExact({ W }: Props) {
 export const views: Views = {
   think: {
     term: () => "MLP",
+    lead: true,
+    fold: "Why does each token think on its own?",
     head: () => ["After looking back,", "each token thinks on its own."],
     why: (W) =>
       W.best && W.best.i !== W.pos ? (
@@ -783,6 +912,8 @@ export const views: Views = {
   },
   widen: {
     term: (W) => (W.mlp ? `Widen to ${count(W.mlp.width)}` : "Widen"),
+    lead: true,
+    fold: "Why widen to so many neurons?",
     head: ({ mlp }) => [mlp ? `${count(mlp.width)} detectors.` : "Many detectors.", "Each checks for a pattern."],
     why: (W) => (
       <>
@@ -803,6 +934,8 @@ export const views: Views = {
   },
   bend: {
     term: (W) => (gated(W) ? "Gate" : curve(W).name),
+    lead: true,
+    fold: "Why bend the line?",
     head: (W) =>
       W.mlp?.activation === "identity"
         ? ["A straight line.", "The curve is off here."]
@@ -846,6 +979,8 @@ export const views: Views = {
   },
   answers: {
     term: () => "Neurons",
+    lead: true,
+    fold: "Why do only some neurons respond strongly?",
     head: ({ mlp }) => ["Who answered?", mlp ? `${count(mlp.busy)} of ${count(mlp.width)} respond clearly.` : ""],
     why: (W) => <>Many small changes can be hard to read. Start with the strongest responses to {W.me}.</>,
     what: (W) => {
@@ -891,6 +1026,8 @@ export const views: Views = {
   },
   fold: {
     term: () => "Narrow and add",
+    lead: true,
+    fold: "How do the neurons get back into the notes?",
     head: () => ["Back to size.", "Add the result to the notes."],
     why: ({ mlp, dim }) =>
       mlp ? (
@@ -920,6 +1057,8 @@ export const views: Views = {
   },
   "why-more": {
     term: (W) => `Why ${W.layers} layers`,
+    lead: true,
+    fold: "Why go through more than one layer?",
     head: () => ["Why repeat?", "New clues let the next layer ask new questions."],
     why: (W) => <>A layer can only ask about what’s already in the notes. To use the clues {W.me} just gathered in a new search takes another layer.</>,
     what: (W) => <>Each layer looks back, then thinks, using its own tables. Blue tracks the chance of <b>{winner(W)}</b>, the final favourite. Grey shows the best chance at each point.</>,
@@ -937,15 +1076,30 @@ export const views: Views = {
   },
   "the-rest": {
     term: (W) => W.opened.slot === W.layers - 2 ? `Layer ${W.lastLayer}` : `Layers ${layer(W, W.opened.slot + 1)} to ${W.lastLayer}`,
+    lead: true,
+    fold: "What happens in the remaining layers?",
     head: (W) => [W.opened.slot === W.layers - 2 ? "One layer left." : "Up through the rest.", `Pick up after layer ${W.layer}.`],
     why: (W) => <>Layer {W.layer} left new clues in the notes of {W.me}. The next layer can use them right away.</>,
     what: (W) => <>Follow {W.me} {W.opened.slot === W.layers - 2 ? "through the last layer" : `from layer ${layer(W, W.opened.slot + 1)} to layer ${W.lastLayer}`}. {W.has.several ? "Watch where it looks and what it would guess next." : "With just one token it can only look at itself, but its notes can still change."}</>,
     next: () => "What did it collect in all?",
     value: (W) => `${W.layers - W.opened.slot - 1} above`,
     picture: Rest,
+    exact: (W) => {
+      const from = W.opened.slot + 1, to = W.layers - 1;
+      const rows = W.j.flow.layers.slice(from + 1, to + 2);
+      return <>
+        <p>Remaining layers: {from === to ? layer(W, from) : `${layer(W, from)} to ${W.lastLayer}`} ({rows.length} {rows.length === 1 ? "layer" : "layers"}).</p>
+        {[0, rows.length - 1].filter((k, i, ks) => k >= 0 && ks.indexOf(k) === i).map((k) => {
+          const r = rows[k], idx = from + 1 + k;
+          return <p key={idx}>After <b>{stopLabel(W.j.flow.layers, idx)}</b>: top guess {quotedWord(r.guess.text)} ({num(100 * r.guess.p)}%), {winner(W)} = {num(100 * r.final_p)}%.</p>;
+        })}
+      </>;
+    },
   },
   "whole-way": {
     term: () => "The whole way",
+    lead: true,
+    fold: "How do the clues gather across all layers?",
     head: (W) => ["The whole way up.", `What ${W.me} collected.`],
     why: (W) => W.has.several ? "A single search only shows one part of the story. The notes carry updates from every search and every MLP." : "With one token there is nowhere else to look. Each layer can still build on the notes it gets.",
     what: (W) => {

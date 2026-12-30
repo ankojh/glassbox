@@ -1944,7 +1944,9 @@ const WALK_FLAT_STEPS = new Set([
 ]);
 // These lead with a flat picture. Their 3D view waits in a fold and must cost nothing until it is opened.
 const WALK_FOLDED_3D = new Set(["row", "space", "places", "notes", "alone", "needed", "plan", "up-to-here",
-  "level", "query", "key", "value", "tables", "position", "score", "reach", "scores", "shares", "take", "heads", "join", "add"]);
+  "level", "query", "key", "value", "tables", "position", "score", "reach", "scores", "shares", "take", "heads", "join", "add",
+  "widen", "bend", "answers", "fold", "the-rest", "whole-way",
+  "one-list", "compare", "chances", "settings", "draw", "append", "memory", "stop"]);
 const OPEN_3D = `(doc) => { const d = [...doc.querySelectorAll('.w-extra')].find((x) => /3D/.test(x.querySelector('summary')?.textContent || '')); if (d) d.open = true; return Boolean(d); }`;
 const expectedCanvasCount = (id) => (WALK_FLAT_STEPS.has(id) ? 0 : id === "fold" ? 2 : 1);
 

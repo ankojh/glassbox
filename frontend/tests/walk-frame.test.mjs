@@ -11,7 +11,7 @@ const F = await load("src/flow/walk/StepFrame.tsx");
 const D2 = await load("src/flow/walk/look2d.tsx");
 const P = await load("src/flow/walk/plan.ts");
 const L = await load("src/flow/walk/look.tsx");
-const all = Object.assign({}, ...(await Promise.all(["numbers", "problem", "look"].map((f) => load(`src/flow/walk/${f}.tsx`)))).map((m) => m.views));
+const all = Object.assign({}, ...(await Promise.all(["numbers", "problem", "look", "think", "choose"].map((f) => load(`src/flow/walk/${f}.tsx`)))).map((m) => m.views));
 const HAS = { chat: true, several: true, rope: true, learnedPlaces: true, norm: true, causal: true, neurons: true, attention: true, below: true, above: true, heads: true };
 const steps = P.stepsFor(HAS);
 const text = (html) => html.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ");
@@ -31,8 +31,8 @@ test("the top of every step is one line with the step, its chapter and one close
   }
 });
 
-test("every step of chapters 1 to 4 leads with its picture: Next comes before the folds, and the words have a question", () => {
-  for (const { id, ch } of steps.filter((s) => ["job", "numbers", "problem", "look"].includes(s.ch))) {
+test("every step of chapters 1 to 8 leads with its picture: Next comes before the folds, and the words have a question", () => {
+  for (const { id, ch } of steps) {
     const v = all[id];
     assert.ok(v.lead, id);
     assert.match(v.fold, /\?$/, id);
@@ -50,10 +50,10 @@ test("a fold beside a picture makes its content only once it is opened", () => {
   const html = renderToString(h(F.Extra, { title: "See it in 3D" }, h(() => { made++; return "scene"; })));
   assert.equal(made, 0);
   assert.match(html, /<summary>See it in 3D<\/summary>/);
-  for (const f of ["numbers", "problem", "look"]) {
+  for (const f of ["numbers", "problem", "look", "think", "choose"]) {
     const src = fs.readFileSync(new URL(`../src/flow/walk/${f}.tsx`, import.meta.url), "utf8");
     const outside = src.replace(/<Extra [\s\S]*?<\/Extra>/g, "").replace(/^import.*$/gm, "");
-    assert.doesNotMatch(outside, /<\w*(3D|SpacePicture|NotesPicture|TowerPicture|TurnPicture|ReachPicture|TakePicture|ResidualAddition)\b/, `${f}: 3D stays in its fold`);
+    assert.doesNotMatch(outside, /<\w*(3D|SpacePicture|NotesPicture|TowerPicture|TurnPicture|ReachPicture|TakePicture|ResidualAddition|FieldPicture)\b/, `${f}: 3D stays in its fold`);
   }
 });
 
@@ -162,4 +162,59 @@ test("with one head, the last table speaks of one head", () => {
   assert.match(lineOf("join", one), /^The head gave 64 numbers\./);
   for (const part of [renderToString(h(v.picture, { W: one })), renderToString(h("p", null, v.why(one))), renderToString(h("p", null, v.what(one)))])
     assert.doesNotMatch(text(part), /each head|heads|end to end/i);
+});
+
+test("recap links every chapter from text to next token, names next places, and folds the step list", () => {
+  const W = {
+    ...at("recap"),
+    T: 4, pos: 3, layers: 2, dim: 8, vocab: 100, prompt: "Hi", acts: { busy: false },
+    j: { full: null, written: 0, last: { id: 1, text: "!" }, flow: { tokens: [{ text: "Hi" }], run_end: null, top: [{ id: 2, text: " there", p: 0.6, logit: 1 }] }, model: { gated: true }, preview: { greedy: false, alive: 2, approximate: false, usingServer: true, rows: [] } },
+    openPart() {}, write() {},
+  };
+  const html = renderToString(h(all.recap.picture, { W }));
+  for (const c of P.chaptersOf(steps)) assert.ok(html.includes(`href="${P.walkHash(c.steps[0].id)}"`), c.name);
+  for (const phrase of ["Change something", "See how models are made", "Explore by topic", `All ${steps.length} steps`]) {
+    assert.ok(html.includes(phrase), phrase);
+  }
+  assert.doesNotMatch(html.match(/<details class="w-extra"[^>]*>/)?.[0] ?? "", /open/);
+});
+
+test("settings leads with before-and-after bars and folds the stages away", () => {
+  const top = { id: 1, text: " Paris", p: 0.6, logit: 2 };
+  const row2 = { id: 2, text: " London", p: 0.4, logit: 1.5 };
+  const W = {
+    ...at("settings"),
+    T: 3, pos: 2, vocab: 100, acts: { busy: false, loosen() {}, restore: null, drawAgain() {}, canAdd: true, playing: false, add() {}, play() {}, stop() {} },
+    j: {
+      cfg: { temperature: 0.8, top_k: 0, top_p: 1, min_p: 0 },
+      flow: { top: [top, row2], tokens: [{ text: "Capital" }] },
+      preview: { greedy: false, alive: 2, approximate: false, usingServer: true, rows: [{ ...top, p: 0.7 }, { ...row2, p: 0.3 }], stages: [{ stage: "raw", alive: 100, top: [top, row2] }, { stage: "temperature", alive: 2, top: [{ ...top, p: 0.7 }] }] },
+    },
+    openPart() {},
+  };
+  const html = renderToString(h(all.settings.picture, { W }));
+  assert.ok(html.includes("Before your settings") && html.includes("After your settings"));
+  assert.ok(html.indexOf("wc-before-after") < html.indexOf("See each setting stage by stage"));
+  assert.doesNotMatch(html.match(/<details class="w-extra"[^>]*>/)?.[0] ?? "", /open/);
+});
+
+test("fold keeps norm sizes out of the main picture and explains why they do not add up in exact numbers", () => {
+  const W = {
+    ...at("fold"),
+    T: 3, pos: 2, dim: 4, me: "“is”", mlp: null,
+    ins: {
+      slot: 0, head: 0, mlp: { kind: "other", experts: 4, top_k: 1 },
+      stream: {
+        mid: { strip: [1, 2], norm: 114, top: [{ id: 1, text: " a", p: 0.5 }] },
+        mlp: { strip: [0.5, -1], norm: 34.8, cos: 0, angle_deg: 90 },
+        post: { strip: [1.5, 1], norm: 129, top: [{ id: 1, text: " a", p: 0.6 }] },
+        sample: [[0, 0, 1, 0.5, 1.5]],
+      },
+    },
+  };
+  const pic = text(renderToString(h(all.fold.picture, { W })));
+  assert.doesNotMatch(pic, /114|34\.8|129/);
+  const exact = text(renderToString(h("div", null, all.fold.exact(W))));
+  assert.match(exact, /114.*34\.8.*129/);
+  assert.match(exact, /Sizes don’t simply add up, because the lists point different ways\./);
 });

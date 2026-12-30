@@ -103,8 +103,8 @@
 .wl-grid-scroll { overflow-x: auto; max-width: 100%; padding-bottom: 2px; }
 .wl-mask-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; list-style: none; padding: 0; margin: 0; font-size: 13px; color: var(--fi-mute); }
 .wl-mask-legend li { display: inline-flex; align-items: center; gap: 5px; }
-.wl-mask-legend .wl-cell { width: 18px; height: 18px; flex: none; font-size: 11px; }
-.wl-grid .wl-cell, .wl-mask-legend .wl-cell { display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-style: normal; font-size: 11px; font-weight: 600; line-height: 1; user-select: none; }
+.wl-mask-legend .wl-cell { width: 18px; height: 18px; flex: none; font-size: 12px; }
+.wl-grid .wl-cell, .wl-mask-legend .wl-cell { display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-style: normal; font-size: 12px; font-weight: 600; line-height: 1; user-select: none; }
 .wl-grid .wl-open-zero, .wl-mask-legend .wl-open-zero { background: var(--fi-tile); color: var(--fi-link); box-shadow: inset 0 0 0 1.5px var(--fi-blue); }
 .wl-grid button[aria-pressed=true] .wl-open-zero { box-shadow: inset 0 0 0 2px var(--fi-blue); background: var(--accent-soft); }
 .wl-grid .wl-blocked, .wl-mask-legend .wl-blocked-later, .wl-mask-legend .wl-blocked-hidden, .wl-mask-legend .wl-blocked-window, .wl-mask-legend .wl-blocked-ahead {
@@ -127,7 +127,7 @@
 .wl-heads button[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--fi-spark); background: light-dark(#fff4e6, #3a2b19); color: var(--fi-ink); }
 .wl-heads button[aria-pressed=true] > span:last-child { color: var(--fi-spark-ink); font-weight: 600; }
 .wl-heads i.wl-heat-zero { background: var(--fi-tile); box-shadow: inset 0 0 0 1px var(--fi-edge); }
-.wl-heads i.wl-heat-missing { display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 11px; color: var(--fi-mute); background: repeating-linear-gradient(-45deg, transparent 0 3px, color-mix(in srgb, var(--fi-mute) 20%, transparent) 3px 6px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fi-mute) 45%, transparent); }
+.wl-heads i.wl-heat-missing { display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-size: 12px; color: var(--fi-mute); background: repeating-linear-gradient(-45deg, transparent 0 3px, color-mix(in srgb, var(--fi-mute) 20%, transparent) 3px 6px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fi-mute) 45%, transparent); }
 
 :is([data-walk=scores],[data-walk=shares],[data-walk=heads]) .w-scene { --scene-height: clamp(235px, 60cqi, 360px); }
 

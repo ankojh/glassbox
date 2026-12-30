@@ -26,7 +26,8 @@ import type { OutData } from "../journey/data";
 import { cacheWarning } from "../journey/steps";
 import { chance, computeSamplerPreview, pickSlices } from "../samplerPreview";
 import type { Views, Walk } from "./data";
-import { Slider, Waiting } from "./kit";
+import { BidiStrip, Slider, Waiting } from "./kit";
+import { Extra, Key as Legend, Line } from "./StepFrame";
 import { GLASS_HASH, chaptersOf, walkHash, type StepId } from "./plan";
 import "./choose.css";
 import {
@@ -123,7 +124,9 @@ function useCandidateScore(W: Walk) {
 
 function LastList({ W }: Props) {
   const { before, after } = W.j.flow.final;
-  const count = W.out?.columns.values.length;
+  const cols = W.out?.columns.values;
+  const count = cols?.length;
+  const lastCol = count ? cols[count - 1] : null;
   const norm = W.out?.norm;
   return (
     <div className="wc-notes">
@@ -132,13 +135,18 @@ function LastList({ W }: Props) {
           The last step was missing, so these numbers come from a fresh run.
         </p>
       )}
-      {count && (
-        <p className="w-note">
-          {count < W.T ? `Last ${count} of ${many(W.T, "token")}` : many(W.T, "token")} · {W.dim.toLocaleString()} numbers each
-        </p>
-      )}
-      {W.out ? (
-        <NotesPicture W={W} end />
+      {lastCol ? (
+        <div className="wc-last-strip">
+          <div className="wc-label w-note">
+            <span>Final list for <b>{W.me}</b></span>
+            <span>{W.dim.toLocaleString()} numbers{count && count < W.T ? ` · last of ${many(W.T, "token")}` : ""}</span>
+          </div>
+          <BidiStrip
+            label={`Final list of ${W.dim.toLocaleString()} numbers for ${W.me}`}
+            values={lastCol}
+            color="var(--fi-blue)"
+          />
+        </div>
       ) : (
         !W.error && <Waiting forWhat="the final notes" />
       )}
@@ -153,9 +161,14 @@ function LastList({ W }: Props) {
           {num(after)}
         </div>
       </div>
-      <p className="w-note wc-handoff">
-        Only the highlighted final column for <b>{W.me}</b> carries into the score comparison next.
-      </p>
+      <Line>
+        Only <b>{W.me}</b>’s finished list of {W.dim.toLocaleString()} numbers goes on{norm?.enabled === false ? " unchanged." : ", levelled one last time."}
+      </Line>
+      {W.out && (
+        <Extra title="See it in 3D">
+          <NotesPicture W={W} end />
+        </Extra>
+      )}
     </div>
   );
 }
@@ -211,74 +224,9 @@ function Compare({ W }: Props) {
   const pairs = s ? topPairs(s) : [];
   const max = Math.max(...rows.map((r) => Math.abs(r.logit)), 1e-9);
   const signed = rows.some((r) => r.logit < 0);
+  const top = topRow(W);
   return (
     <div className="wc-compare">
-      {s && vectors ? (
-        <div className="wc-dot-echo" aria-live="polite">
-          <div className="wc-status-row">
-            <span className="wc-pill on">Candidate: {nameOf(word.text)} (#{word.id.toLocaleString()})</span>
-            <span className="wc-pill">Score (logit): {scoreFmt(s.logit)}</span>
-            {!s.matches && <span className="wc-pill warn">Mismatch with sum</span>}
-          </div>
-          <CompareScore3D
-            wordText={word.text}
-            wordId={word.id}
-            dim={W.dim}
-            scale={s.scale}
-            bias={s.bias}
-            sum={s.sum}
-            logit={s.logit}
-            matches={s.matches}
-            vectors={vectors}
-          />
-          <p className="w-note">
-            Same move as query × key in attention: line up {W.dim.toLocaleString()} numbers from {W.me}’s final column and the dictionary row, multiply in pairs, and add. Raw scores are not probabilities yet.
-          </p>
-          {pairs.length > 0 && (
-            <div className="wc-math">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Place</th>
-                    {pairs.map(({ i }) => <th key={i}>#{i + 1}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <th>Notes</th>
-                    {pairs.map(({ x, i }) => <td key={i}>{num(x, 3)}</td>)}
-                  </tr>
-                  <tr>
-                    <th>× Row</th>
-                    {pairs.map(({ y, i }) => <td key={i}>{num(y, 3)}</td>)}
-                  </tr>
-                  <tr>
-                    <th>{s.scale !== 1 ? "Scaled" : "Product"}</th>
-                    {pairs.map(({ product, i }) => <td key={i}>{num(product, 3)}</td>)}
-                  </tr>
-                </tbody>
-              </table>
-              {s.matches ? (
-                <p className="wc-sum-line">
-                  All {W.dim.toLocaleString()} products{s.bias !== null && " plus bias"} ≈{" "}
-                  <b className="wc-warm">{scoreFmt(s.logit)}</b>
-                </p>
-              ) : (
-                <p className="wc-warn" role="alert">
-                  An edit changed the score after this sum: products{s.bias !== null && " plus bias"} add up to{" "}
-                  <b>{scoreFmt(s.sum)}</b>, while the live score is <b>{scoreFmt(s.logit)}</b>.
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      ) : error ? (
-        <p role="alert" className="w-note">Couldn’t load that row. Choose another token.</p>
-      ) : (
-        <div className="wc-dot-wait">
-          <Waiting forWhat={`the row for ${quotedWord(word.text)}`} />
-        </div>
-      )}
       <div className="wc-ranks" role="group" aria-label="Highest-scoring next tokens">
         <div className="wc-label w-note">
           <span>Choose a token</span>
@@ -307,6 +255,86 @@ function Compare({ W }: Props) {
           </button>
         ))}
       </div>
+      <Line>
+        Each token gets a raw score (<b>logit</b>) by multiplying pairs and adding.{" "}
+        {top ? <><b>{spoken(top.text)}</b> leads with <b>{scoreFmt(top.logit)}</b>.</> : "Pick a token to inspect its match."}
+      </Line>
+      <Extra title="Inspect the pair-by-pair match">
+        {s && vectors ? (
+          <div className="wc-dot-echo" aria-live="polite">
+            <div className="wc-status-row">
+              <span className="wc-pill on">Candidate: {nameOf(word.text)} (#{word.id.toLocaleString()})</span>
+              <span className="wc-pill">Score (logit): {scoreFmt(s.logit)}</span>
+              {!s.matches && <span className="wc-pill warn">Mismatch with sum</span>}
+            </div>
+            <p className="w-note">
+              Same move as query × key in attention: line up {W.dim.toLocaleString()} numbers from {W.me}’s final column and the dictionary row, multiply in pairs, and add. Raw scores are not probabilities yet.
+            </p>
+            {pairs.length > 0 && (
+              <div className="wc-math">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Place</th>
+                      {pairs.map(({ i }) => <th key={i}>#{i + 1}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th>Notes</th>
+                      {pairs.map(({ x, i }) => <td key={i}>{num(x, 3)}</td>)}
+                    </tr>
+                    <tr>
+                      <th>× Row</th>
+                      {pairs.map(({ y, i }) => <td key={i}>{num(y, 3)}</td>)}
+                    </tr>
+                    <tr>
+                      <th>{s.scale !== 1 ? "Scaled" : "Product"}</th>
+                      {pairs.map(({ product, i }) => <td key={i}>{num(product, 3)}</td>)}
+                    </tr>
+                  </tbody>
+                </table>
+                {s.matches ? (
+                  <p className="wc-sum-line">
+                    All {W.dim.toLocaleString()} products{s.bias !== null && " plus bias"} ≈{" "}
+                    <b className="wc-warm">{scoreFmt(s.logit)}</b>
+                  </p>
+                ) : (
+                  <p className="wc-warn" role="alert">
+                    An edit changed the score after this sum: products{s.bias !== null && " plus bias"} add up to{" "}
+                    <b>{scoreFmt(s.sum)}</b>, while the live score is <b>{scoreFmt(s.logit)}</b>.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        ) : error ? (
+          <p role="alert" className="w-note">Couldn’t load that row. Choose another token.</p>
+        ) : (
+          <div className="wc-dot-wait">
+            <Waiting forWhat={`the row for ${quotedWord(word.text)}`} />
+          </div>
+        )}
+      </Extra>
+      <Extra title="See it in 3D">
+        {s && vectors ? (
+          <CompareScore3D
+            wordText={word.text}
+            wordId={word.id}
+            dim={W.dim}
+            scale={s.scale}
+            bias={s.bias}
+            sum={s.sum}
+            logit={s.logit}
+            matches={s.matches}
+            vectors={vectors}
+          />
+        ) : error ? (
+          <p role="alert" className="w-note">Couldn’t load that row. Choose another token.</p>
+        ) : (
+          <Waiting forWhat={`the row for ${quotedWord(word.text)}`} />
+        )}
+      </Extra>
     </div>
   );
 }
@@ -355,7 +383,7 @@ function Chances({ W, temperature }: Props & { temperature?: number }) {
   }, [flow, temperature, trial, W.vocab]);
   const first = rows[0];
   if (!first) return <p className="w-note">This run did not send enough scores to try that temperature.</p>;
-  const shown = rows.slice(0, trial ? 5 : 6);
+  const shown = rows.slice(0, trial ? 5 : 4);
   const shownSum = shown.reduce((sum, r) => sum + r.p, 0);
   const rest = Math.max(0, 1 - shownSum);
   const others = Math.max(0, W.vocab - shown.length);
@@ -378,12 +406,41 @@ function Chances({ W, temperature }: Props & { temperature?: number }) {
       )}
       {!trial ? (
         <>
-          <ScoreVsChance3D W={W} />
+          <div className="wc-odds">
+            <div className="w-note">
+              <span>Token</span>
+              <span>Chance</span>
+            </div>
+            {shown.map((r, i) => (
+              <div key={r.id} className={i === 0 ? "wc-lead-row" : ""}>
+                <b>{nameOf(r.text)}</b>
+                <span className="w-meter">
+                  <span><i style={{ width: r.p * 100 + "%" }} /></span>
+                  <b>{odds(r.p)}</b>
+                </span>
+              </div>
+            ))}
+            {others > 0 && (
+              <div className="w-other">
+                <span>Other {others.toLocaleString()}</span>
+                <span className="w-meter">
+                  <span><i style={{ width: rest * 100 + "%" }} /></span>
+                  <b>{odds(rest)}</b>
+                </span>
+              </div>
+            )}
+          </div>
           <div className="wc-total-bar" aria-label="True probability total">
             <span>Top {shown.length}: <b>{odds(shownSum)}</b></span>
             {others > 0 && <span>Other {others.toLocaleString()}: <b>{odds(rest)}</b></span>}
             <span>Together: <b>100%</b></span>
           </div>
+          <Line>
+            <b>Softmax</b> turns scores into chances that add up to 100%.{top && pay && <> <b>{spoken(top.text)}</b> gets <b>{pay.exact}</b>.</>}
+          </Line>
+          <Extra title="See it in 3D">
+            <ScoreVsChance3D W={W} />
+          </Extra>
         </>
       ) : (
         <div className="wc-odds">
@@ -466,13 +523,60 @@ function Settings({ W }: Props) {
   const stageList = stages(W);
   const active = stageList.slice(1);
   const hasUncertain = stageList.some((s) => s.uncertain);
+  const before = useMemo(() => lineOf(j.flow), [j.flow]);
+  const after = useMemo(() => lineOf({ top: preview.rows }), [preview.rows]);
   return (
     <div className="wc-settings-wrap">
-      <div className="wc-settings">
-        <div className="wc-label">
-          <b>Saved settings · stage by stage</b>
-          <button className="w-quiet" onClick={() => W.openPart("sampling")}>Change settings ›</button>
+      <div className="wc-before-after">
+        <div className="wc-ba-row">
+          <div className="wc-label w-note">
+            <span>Before your settings</span>
+            <span>{top ? `${quotedWord(top.text)} ${odds(top.p)}` : "Model’s own chances"}</span>
+          </div>
+          <ChanceLine
+            tall
+            slices={before}
+            hot={top?.id}
+            label={`Before your settings: ${before.slice(0, 4).map((r) => `${nameOf(r.text)} ${odds(r.p)}`).join(", ")}`}
+          />
         </div>
+        <div className="wc-ba-row">
+          <div className="wc-label w-note">
+            <span>{preview.approximate ? "After your settings (estimate)" : "After your settings"}</span>
+            <span>
+              {preview.greedy
+                ? "Highest score wins"
+                : preview.rows[0]
+                  ? `${many(preview.alive, "token")} left · ${quotedWord(preview.rows[0].text)} ${odds(preview.rows[0].p)}`
+                  : `${many(preview.alive, "token")} left`}
+            </span>
+          </div>
+          <ChanceLine
+            tall
+            slices={after}
+            hot={preview.rows[0]?.id}
+            label={`After your settings: ${after.slice(0, 4).map((r) => `${nameOf(r.text)} ${odds(r.p)}`).join(", ")}`}
+          />
+        </div>
+      </div>
+      <Line>
+        {preview.approximate
+          ? "Estimating your saved settings before the server confirms them."
+          : preview.greedy
+            ? <>Greedy mode is on, so <b>{top ? quotedWord(top.text) : "the favourite"}</b> always wins without a random draw.</>
+            : active.length
+              ? <>Your settings ({active.map((s) => s.label).join(" · ")}) leave <b>{many(preview.alive, "token")}</b> in play.</>
+              : <>Your settings keep the model’s own chances across <b>{many(preview.alive, "token")}</b>.</>}
+      </Line>
+      <Legend items={[
+        { color: "var(--fi-spark)", label: "Leading token" },
+        { color: "light-dark(#b9c3d6, #55617a)", label: "Other tokens" },
+      ]} />
+      <div className="w-lead-tools">
+        <DrawButtons j={j} acts={acts} />
+        <button className="w-quiet" onClick={() => W.openPart("sampling")}>Change settings ›</button>
+      </div>
+      <Extra title="See each setting stage by stage">
         <div className="wc-status-row" aria-label="Preview status">
           <span className={preview.usingServer ? "wc-pill on" : "wc-pill warn"}>
             {preview.usingServer ? "Server snapshot" : "Approximate preview"}
@@ -486,52 +590,38 @@ function Settings({ W }: Props) {
         {preview.serverWarning && (
           <p className="wc-warn" role="status">{preview.serverWarning}</p>
         )}
-        <p className="w-note">
-          {preview.approximate
-            ? "Pending confirmation: showing the approximate or previous distribution."
-            : preview.greedy
-              ? "Greedy · take the highest score"
-              : active.map((s) => s.label).join(" · ") || "Use the model’s own chances"}
-        </p>
-        <SamplingStages3D W={W} stageList={stageList} />
-        {!preview.approximate && (
-          <p className="wc-settings-result">
-            {top && <>Before: {quotedWord(top.text)} <b>{odds(top.p)}</b> → </>}
-            {preview.greedy ? (
-              "No draw · highest score wins"
-            ) : (
-              <>
-                <b>{many(preview.alive, "token")} left</b>
-                {preview.rows[0] && (
-                  <>
-                    {" "}
-                    · {quotedWord(preview.rows[0].text)} at <b>{odds(preview.rows[0].p)}</b>
-                  </>
-                )}
-              </>
-            )}
-          </p>
-        )}
-        <DrawButtons j={j} acts={acts} />
-      </div>
-
-      <div className="wc-trial">
-        <div className="wc-label">
-          <b>Try a temperature</b>
-          <span className="wc-pill">Separate preview</span>
+        <ol className="wc-stage-list">
+          {stageList.map((s) => (
+            <li key={s.stage}>
+              <b>{s.label}</b> · {many(s.alive, "token")}
+              {s.top[0] && <> · led by {quotedWord(s.top[0].text)} at {odds(s.top[0].p)}</>}
+              {s.uncertain && " (estimate)"}
+            </li>
+          ))}
+        </ol>
+      </Extra>
+      <Extra title="Try a temperature">
+        <div className="wc-trial">
+          <div className="wc-label">
+            <b>Try a temperature</b>
+            <span className="wc-pill">Separate preview</span>
+          </div>
+          <Slider
+            label="Preview temperature"
+            min={0.1}
+            max={2}
+            step={0.1}
+            value={temperature}
+            format={(n) => n.toFixed(1)}
+            onChange={setTemperature}
+          />
+          <p className="w-note">Preview only · 1 keeps the model’s own chances. Nothing in your saved settings or run changes.</p>
+          <Chances W={W} temperature={temperature} />
         </div>
-        <Slider
-          label="Preview temperature"
-          min={0.1}
-          max={2}
-          step={0.1}
-          value={temperature}
-          format={(n) => n.toFixed(1)}
-          onChange={setTemperature}
-        />
-        <p className="w-note">Preview only · 1 keeps the model’s own chances. Nothing in your saved settings or run changes.</p>
-        <Chances W={W} temperature={temperature} />
-      </div>
+      </Extra>
+      <Extra title="See it in 3D">
+        <SamplingStages3D W={W} stageList={stageList} />
+      </Extra>
     </div>
   );
 }
@@ -610,31 +700,14 @@ function Draw({ W }: Props) {
             </>
           )}
         </p>
-        <div className="wc-status-row wc-center" aria-label="Draw status">
-          <span className={p.usingServer ? "wc-pill on" : "wc-pill warn"}>
-            {p.usingServer ? "Server snapshot" : "Local estimate"}
-          </span>
-          {p.greedy && <span className="wc-pill on">Greedy · no random draw</span>}
-          {one && <span className="wc-pill on">Only 1 survivor left</span>}
-          {missingU && <span className="wc-pill warn">Random point missing</span>}
-        </div>
       </div>
       <div className="wc-draw-block">
-        {cut && u !== null && would && (
-          <p className="w-note">
-            Without your settings, point <b>{num(u)}</b> would land on{" "}
-            {would.id === undefined ? "one of the other tokens not listed by name" : <><b>{quotedWord(would.text)}</b> ({chance(would.p)})</>}.
-          </p>
-        )}
-        <DrawInterval3D
-          preview={p}
-          before={before}
+        <ChanceLine
+          tall
           slices={slices}
-          u={u}
-          cut={cut}
-          chosenId={chosen.id}
-          chosenText={chosen.text}
-          would={would}
+          hot={chosen.id}
+          point={u}
+          label={`The line of chances. ${p.greedy ? "Taken" : "Picked"}: ${nameOf(chosen.text)}, ${odds(chosen.p)} of the line${u !== null ? `, random point ${num(u)}` : ""}.`}
         />
         <div className="wc-label w-note">
           <span>0</span>
@@ -647,14 +720,49 @@ function Draw({ W }: Props) {
           </b>
           <span>1</span>
         </div>
+      </div>
+      <Line>
+        {p.greedy
+          ? <>Greedy mode skips the random draw and takes <b>{nameOf(chosen.text)}</b>.</>
+          : one
+            ? <>Only <b>{nameOf(chosen.text)}</b> is left on the line, so it wins wherever the point lands.</>
+            : <>Every remaining token gets a stretch as wide as its chance. The random point lands on <b>{nameOf(chosen.text)}</b>.</>}
+      </Line>
+      <DrawButtons j={j} acts={acts} again />
+      <Extra title="Draw details and close-up">
+        <div className="wc-status-row wc-center" aria-label="Draw status">
+          <span className={p.usingServer ? "wc-pill on" : "wc-pill warn"}>
+            {p.usingServer ? "Server snapshot" : "Local estimate"}
+          </span>
+          {p.greedy && <span className="wc-pill on">Greedy · no random draw</span>}
+          {one && <span className="wc-pill on">Only 1 survivor left</span>}
+          {missingU && <span className="wc-pill warn">Random point missing</span>}
+        </div>
+        {cut && u !== null && would && (
+          <p className="w-note">
+            Without your settings, point <b>{num(u)}</b> would land on{" "}
+            {would.id === undefined ? "one of the other tokens not listed by name" : <><b>{quotedWord(would.text)}</b> ({chance(would.p)})</>}.
+          </p>
+        )}
         {zoom && (
           <>
             <ChanceLine tall slices={slices} hot={chosen.id} from={zoom[0]} to={zoom[1]} point={u} label="Enlarged around the chosen token" />
             <p className="w-note">Close up around the point</p>
           </>
         )}
-      </div>
-      <DrawButtons j={j} acts={acts} again />
+      </Extra>
+      <Extra title="See it in 3D">
+        <DrawInterval3D
+          preview={p}
+          before={before}
+          slices={slices}
+          u={u}
+          cut={cut}
+          chosenId={chosen.id}
+          chosenText={chosen.text}
+          would={would}
+        />
+      </Extra>
     </div>
   );
 }
@@ -700,32 +808,10 @@ function Append({ W }: Props) {
   const full = fullAt !== null;
   return (
     <div className="wc-append">
-      {asked !== null && (
-        <div>
-          <p className="w-note">Your message</p>
-          <p className="wc-asked" dir="auto">{tail(asked, 90)}</p>
-        </div>
-      )}
       <div className="wc-append-head">
         <div className="wc-label w-note">
           <span>{asked === null ? "Text so far" : "Reply"}</span>
           <span>{many(W.T, "token")} committed</span>
-        </div>
-        <div className="wc-status-row" aria-label="Append status">
-          <span className="wc-pill">Committed: <b>{W.T.toLocaleString()}</b></span>
-          <span className="wc-pill on">Asking: <b>#{W.T.toLocaleString()}</b></span>
-          {j.written > 0 && <span className="wc-pill">Written: <b>{j.written.toLocaleString()}</b></span>}
-          {closed ? (
-            <span className="wc-pill warn">Closed · end marker</span>
-          ) : full ? (
-            <span className="wc-pill warn">Context full</span>
-          ) : about && c ? (
-            <span className="wc-pill warn">Pending end marker</span>
-          ) : c ? (
-            <span className="wc-pill warn">Pending · #{(W.T + 1).toLocaleString()}</span>
-          ) : (
-            <span className="wc-pill">Pending: waiting</span>
-          )}
         </div>
         <p className="wc-text" dir="auto">
           {tail(said, 110)}
@@ -750,17 +836,7 @@ function Append({ W }: Props) {
             )
           )}
         </p>
-        <p className="w-note" role="status">
-          {closed
-            ? <>Finished with end marker <code className="wc-marker-inline">{j.last.text}</code> (ID {j.last.id.toLocaleString()}) — kept separate from reply text.</>
-            : full
-              ? <>All {fullAt!.toLocaleString()} places are full, so nothing more can be added.</>
-              : c
-                ? <>Preview only · next to add: <b>{pickLabel(W)}</b> (becomes position #{(W.T + 1).toLocaleString()})</>
-                : "Waiting for the next token…"}
-        </p>
       </div>
-      <AppendBoundary3D W={W} pending={c} closed={closed} full={fullAt} />
       {!done(W) && (
         <div className="wc-loop-pill" aria-hidden="true">
           <span>{many(W.T, "token")}</span>
@@ -771,11 +847,47 @@ function Append({ W }: Props) {
           <span>↺</span>
         </div>
       )}
+      <Line>
+        {closed
+          ? <>Finished with end marker <code className="wc-marker-inline">{j.last.text}</code> (ID {j.last.id.toLocaleString()}) — kept separate from reply text.</>
+          : full
+            ? <>All {fullAt!.toLocaleString()} places are full, so nothing more can be added.</>
+            : c
+              ? <>Add <b>{pickLabel(W)}</b> at position #{(W.T + 1).toLocaleString()} and run again. (Preview only — not added yet.)</>
+              : "Waiting for the next token…"}
+      </Line>
       {done(W) && !acts.playing ? (
         <a className="wc-restart" href={walkHash("job")}>Try another text ›</a>
       ) : (
         <WriteButtons acts={acts} j={j} />
       )}
+      <Extra title="Status and message details">
+        {asked !== null && (
+          <div>
+            <p className="w-note">Your message</p>
+            <p className="wc-asked" dir="auto">{tail(asked, 90)}</p>
+          </div>
+        )}
+        <div className="wc-status-row" aria-label="Append status">
+          <span className="wc-pill">Committed: <b>{W.T.toLocaleString()}</b></span>
+          <span className="wc-pill on">Asking: <b>#{W.T.toLocaleString()}</b></span>
+          {j.written > 0 && <span className="wc-pill">Written: <b>{j.written.toLocaleString()}</b></span>}
+          {closed ? (
+            <span className="wc-pill warn">Closed · end marker</span>
+          ) : full ? (
+            <span className="wc-pill warn">Context full</span>
+          ) : about && c ? (
+            <span className="wc-pill warn">Pending end marker</span>
+          ) : c ? (
+            <span className="wc-pill warn">Pending · #{(W.T + 1).toLocaleString()}</span>
+          ) : (
+            <span className="wc-pill">Pending: waiting</span>
+          )}
+        </div>
+      </Extra>
+      <Extra title="See it in 3D">
+        <AppendBoundary3D W={W} pending={c} closed={closed} full={fullAt} />
+      </Extra>
     </div>
   );
 }
@@ -923,226 +1035,15 @@ function Memory({ W }: Props) {
 
   return (
     <div className="wc-memory">
-      <div className="wc-status-row" aria-label="Cache summary">
-        <span className="wc-pill on">Reusable: <b>{counts.reusable}</b></span>
-        {counts.stale > 0 && <span className="wc-pill warn">Stale: <b>{counts.stale}</b></span>}
-        {counts.edited > 0 && <span className="wc-pill warn">Edited: <b>{counts.edited}</b></span>}
-        {counts.ghost > 0 && <span className="wc-pill ghost">Ghost: <b>{counts.ghost}</b></span>}
-        {counts.disabled > 0 && <span className="wc-pill muted">Disabled: <b>{counts.disabled}</b></span>}
-        {counts.hidden > 0 && <span className="wc-pill muted">Hidden: <b>{counts.hidden}</b></span>}
-        {missing.length > 0 && <span className="wc-pill warn">Missing: <b>{missing.length}</b></span>}
-        {bytes !== undefined && <span className="wc-pill">{size(bytes)}</span>}
-        {(hits !== undefined || misses !== undefined) && (
-          <span className="wc-pill">Hits {hits ?? 0} · Misses {misses ?? 0}</span>
-        )}
+      <div className="wc-slot-strip" aria-label={`Saved slots: ${counts.reusable} reusable${missing.length ? `, ${missing.length} missing` : ""}`}>
+        {slots.slice(-18).map((s) => {
+          const cls = classifyCacheSlot(s);
+          return <i key={s.slot} className={cls.reusable ? "is-saved" : "is-flag"} title={`Slot ${s.slot}: ${nameOf(s.text)} (${cls.label})`} aria-hidden="true" />;
+        })}
+        {missing.slice(-4).map((m) => <i key={`m-${m.i}`} className="is-miss" title={`Missing: ${nameOf(m.text)}`} aria-hidden="true" />)}
+        {pendingPiece && <i className="is-new" title={`Next: ${nameOf(pendingPiece.text)}`} aria-hidden="true" />}
       </div>
-
-      {warning && <p className="wc-warn" role="status">{warning}</p>}
-      {!warning && hasAnyFlag && (
-        <p className="wc-warn" role="status">
-          {[
-            counts.stale > 0 ? `${counts.stale} stale` : "",
-            counts.ghost > 0 ? `${counts.ghost} ghost` : "",
-            counts.edited > 0 ? `${counts.edited} edited` : "",
-            counts.disabled > 0 ? `${counts.disabled} disabled` : "",
-            missing.length > 0 ? `${missing.length} missing` : "",
-          ].filter(Boolean).join(" · ")} — flagged entries stay separate from reusable slots.
-        </p>
-      )}
-
-      {/* Local read-only slice selectors — never mutate run or model state */}
-      <div className="wc-cache-controls" role="group" aria-label="Inspect KV cache slice">
-        <div className="wc-seg" role="group" aria-label="Metric">
-          {(["both", "k", "v"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={metric === m ? "on" : ""}
-              aria-pressed={metric === m}
-              onClick={() => setMetric(m)}
-            >
-              {m === "both" ? "K & V" : m === "k" ? "Key" : "Value"}
-            </button>
-          ))}
-        </div>
-
-        <label className="wc-cache-select">
-          <span>Layer</span>
-          <select
-            aria-label="Cache layer slot"
-            value={layerSlot}
-            onChange={(e) => setLayerOverride(Number(e.target.value))}
-          >
-            {layerInfos.map((info) => (
-              <option key={info.slot} value={info.slot}>
-                {info.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <div className="wc-seg" role="group" aria-label="KV set">
-          {kvInfos.map((info) => (
-            <button
-              key={info.kvSet}
-              type="button"
-              className={kvSet === info.kvSet ? "on" : ""}
-              aria-pressed={kvSet === info.kvSet}
-              title={
-                info.source === "heads"
-                  ? "Mapped from actual head metadata"
-                  : info.source === "ratio"
-                    ? "Grouped by Q/KV head ratio"
-                    : "KV set index"
-              }
-              onClick={() => setSetOverride(info.kvSet)}
-            >
-              {info.label}
-            </button>
-          ))}
-        </div>
-
-        {(layerOverride !== null || setOverride !== null) && (
-          <button
-            type="button"
-            className="w-quiet wc-sync-btn"
-            onClick={() => {
-              setLayerOverride(null);
-              setSetOverride(null);
-            }}
-          >
-            Sync to opened
-          </button>
-        )}
-      </div>
-
-      <CacheSlice3D
-        W={W}
-        slots={slots}
-        norms={decoded}
-        layerSlot={layerSlot}
-        layerLabel={activeLayerInfo.label}
-        kvSet={kvSet}
-        kvSetLabel={activeKvInfo.label}
-        metric={metric}
-        selectedSlot={selectedMeta.slot}
-        onSelectSlot={setPickedSlot}
-        missing={missing}
-        pending={pendingPiece}
-        isDark={isDark}
-      />
-
-      {/* Selected slot readout */}
-      <div className="wc-trace-readout" aria-live="polite">
-        <b>Slot {selectedMeta.slot}</b> · {nameOf(selectedMeta.text)}
-        {selectedMeta.ctx !== null ? ` (text token #${selectedMeta.ctx + 1}` : " (not in text"}
-        {selectedMeta.pos !== undefined && selectedMeta.pos !== selectedMeta.slot
-          ? `, position ${selectedMeta.pos})`
-          : ")"} ·{" "}
-        <span className={STATUS_CLASS[selectedCls.primary]}>{selectedCls.label}</span> ·{" "}
-        Key <b>{selK !== null ? num(selK) : "—"}</b> · Value <b>{selV !== null ? num(selV) : "—"}</b>
-      </div>
-
-      {/* Exact table */}
-      <div className="wc-store">
-        <div className="wc-label w-note">
-          <span>Saved for {many(slots.length, "slot")}</span>
-          <span>
-            {activeLayerInfo.label} · {activeKvInfo.label}
-            {activeLayerInfo.moved && " (reordered)"}
-          </span>
-        </div>
-        <div className="wc-table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Slot</th>
-                <th>Token</th>
-                <th>Status</th>
-                <th>Key</th>
-                <th>Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tableSlots.map((s) => {
-                const cls = classifyCacheSlot(s);
-                const k = decoded.kAt(layerSlot, kvSet, s.slot);
-                const v = decoded.vAt(layerSlot, kvSet, s.slot);
-                const isSel = s.slot === selectedMeta.slot;
-                return (
-                  <tr
-                    key={s.slot}
-                    className={isSel ? "wc-row-sel" : cls.reusable ? "" : "wc-row-flag"}
-                    onClick={() => setPickedSlot(s.slot)}
-                  >
-                    <td className="wc-slot-col">
-                      <button
-                        type="button"
-                        className="wc-slot-pick"
-                        aria-pressed={isSel}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPickedSlot(s.slot);
-                        }}
-                      >
-                        Slot {s.slot}
-                        {s.pos !== undefined && s.pos !== s.slot && <small> pos {s.pos}</small>}
-                      </button>
-                    </td>
-                    <th>{nameOf(s.text)}</th>
-                    <td>
-                      <span className={STATUS_CLASS[cls.primary]}>{cls.label}</span>
-                    </td>
-                    <td>{k !== null ? num(k) : "—"}</td>
-                    <td>{v !== null ? num(v) : "—"}</td>
-                  </tr>
-                );
-              })}
-              {missingShown.map((m) => (
-                <tr key={`missing-${m.i}`} className="wc-row-missing">
-                  <td className="wc-slot-col">Token #{m.i + 1}</td>
-                  <th>{nameOf(m.text)}</th>
-                  <td>
-                    <span className="wc-pill warn">Missing</span>
-                  </td>
-                  <td>—</td>
-                  <td>—</td>
-                </tr>
-              ))}
-              {!showAllRows && missing.length > missingShown.length && (
-                <tr className="wc-row-missing">
-                  <td colSpan={5} className="w-note">
-                    + {missing.length - missingShown.length} more missing tokens not in cache
-                  </td>
-                </tr>
-              )}
-              {pendingPiece && (
-                <tr className="wc-new">
-                  <td className="wc-slot-col">Next</td>
-                  <th>{nameOf(pendingPiece.text)}</th>
-                  <td>
-                    <span className="wc-pill warn">Pending</span>
-                  </td>
-                  <td>New</td>
-                  <td>New</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="wc-label w-note">
-          <span>
-            Each number is the length (L2 norm) of one saved list ({activeKvInfo.source === "heads" ? "from head metadata" : "grouped by head ratio"}). Queries aren’t saved.
-          </span>
-          {slots.length > compactRows.length && (
-            <button type="button" className="w-quiet" onClick={() => setShowAllRows((v) => !v)}>
-              {showAllRows ? "Show compact" : `Show all ${slots.length}`}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {!warning && !hasAnyFlag && slots.length === W.T && !done(W) && (
+      {!warning && !hasAnyFlag && slots.length === W.T && !done(W) ? (
         <div className="wc-pair">
           <div>
             <small>With no memory</small>
@@ -1154,7 +1055,258 @@ function Memory({ W }: Props) {
             <em className="wc-blue">1 token</em>
           </div>
         </div>
+      ) : (
+        <div className="wc-pair">
+          <div>
+            <small>Saved reusable</small>
+            {many(counts.reusable, "slot")}
+          </div>
+          <span aria-hidden="true">·</span>
+          <div>
+            <small>{missing.length > 0 ? "Missing" : "Total saved"}</small>
+            <em className={missing.length > 0 ? "wc-warm" : "wc-blue"}>
+              {missing.length > 0 ? many(missing.length, "token") : many(slots.length, "slot")}
+            </em>
+          </div>
+        </div>
       )}
+      <Line>
+        {counts.reusable} saved {counts.reusable === 1 ? "slot stays" : "slots stay"} in the <b>KV cache</b>
+        {warning || hasAnyFlag
+          ? " — check the flagged entries below."
+          : !done(W)
+            ? ", so only the newest token goes through."
+            : "."}
+      </Line>
+      {warning && <p className="wc-warn" role="status">{warning}</p>}
+      <Legend items={[
+        { color: "var(--fi-blue)", label: "Saved (reusable)" },
+        (counts.stale > 0 || counts.edited > 0 || counts.ghost > 0 || counts.disabled > 0) && { color: "var(--fi-spark)", label: "Flagged" },
+        missing.length > 0 && { color: "var(--fi-mute)", label: "Missing", shape: "hollow" },
+        !!pendingPiece && { color: "var(--fi-spark)", label: "New next token", shape: "hollow" },
+      ]} />
+
+      <Extra title="Inspect saved slots and table">
+        <div className="wc-status-row" aria-label="Cache summary">
+          <span className="wc-pill on">Reusable: <b>{counts.reusable}</b></span>
+          {counts.stale > 0 && <span className="wc-pill warn">Stale: <b>{counts.stale}</b></span>}
+          {counts.edited > 0 && <span className="wc-pill warn">Edited: <b>{counts.edited}</b></span>}
+          {counts.ghost > 0 && <span className="wc-pill ghost">Ghost: <b>{counts.ghost}</b></span>}
+          {counts.disabled > 0 && <span className="wc-pill muted">Disabled: <b>{counts.disabled}</b></span>}
+          {counts.hidden > 0 && <span className="wc-pill muted">Hidden: <b>{counts.hidden}</b></span>}
+          {missing.length > 0 && <span className="wc-pill warn">Missing: <b>{missing.length}</b></span>}
+          {bytes !== undefined && <span className="wc-pill">{size(bytes)}</span>}
+          {(hits !== undefined || misses !== undefined) && (
+            <span className="wc-pill">Hits {hits ?? 0} · Misses {misses ?? 0}</span>
+          )}
+        </div>
+
+        {!warning && hasAnyFlag && (
+          <p className="wc-warn" role="status">
+            {[
+              counts.stale > 0 ? `${counts.stale} stale` : "",
+              counts.ghost > 0 ? `${counts.ghost} ghost` : "",
+              counts.edited > 0 ? `${counts.edited} edited` : "",
+              counts.disabled > 0 ? `${counts.disabled} disabled` : "",
+              missing.length > 0 ? `${missing.length} missing` : "",
+            ].filter(Boolean).join(" · ")} — flagged entries stay separate from reusable slots.
+          </p>
+        )}
+
+        {/* Local read-only slice selectors — never mutate run or model state */}
+        <div className="wc-cache-controls" role="group" aria-label="Inspect KV cache slice">
+          <div className="wc-seg" role="group" aria-label="Metric">
+            {(["both", "k", "v"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={metric === m ? "on" : ""}
+                aria-pressed={metric === m}
+                onClick={() => setMetric(m)}
+              >
+                {m === "both" ? "K & V" : m === "k" ? "Key" : "Value"}
+              </button>
+            ))}
+          </div>
+
+          <label className="wc-cache-select">
+            <span>Layer</span>
+            <select
+              aria-label="Cache layer slot"
+              value={layerSlot}
+              onChange={(e) => setLayerOverride(Number(e.target.value))}
+            >
+              {layerInfos.map((info) => (
+                <option key={info.slot} value={info.slot}>
+                  {info.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="wc-seg" role="group" aria-label="KV set">
+            {kvInfos.map((info) => (
+              <button
+                key={info.kvSet}
+                type="button"
+                className={kvSet === info.kvSet ? "on" : ""}
+                aria-pressed={kvSet === info.kvSet}
+                title={
+                  info.source === "heads"
+                    ? "Mapped from actual head metadata"
+                    : info.source === "ratio"
+                      ? "Grouped by Q/KV head ratio"
+                      : "KV set index"
+                }
+                onClick={() => setSetOverride(info.kvSet)}
+              >
+                {info.label}
+              </button>
+            ))}
+          </div>
+
+          {(layerOverride !== null || setOverride !== null) && (
+            <button
+              type="button"
+              className="w-quiet wc-sync-btn"
+              onClick={() => {
+                setLayerOverride(null);
+                setSetOverride(null);
+              }}
+            >
+              Sync to opened
+            </button>
+          )}
+        </div>
+
+        {/* Selected slot readout */}
+        <div className="wc-trace-readout" aria-live="polite">
+          <b>Slot {selectedMeta.slot}</b> · {nameOf(selectedMeta.text)}
+          {selectedMeta.ctx !== null ? ` (text token #${selectedMeta.ctx + 1}` : " (not in text"}
+          {selectedMeta.pos !== undefined && selectedMeta.pos !== selectedMeta.slot
+            ? `, position ${selectedMeta.pos})`
+            : ")"} ·{" "}
+          <span className={STATUS_CLASS[selectedCls.primary]}>{selectedCls.label}</span> ·{" "}
+          Key <b>{selK !== null ? num(selK) : "—"}</b> · Value <b>{selV !== null ? num(selV) : "—"}</b>
+        </div>
+
+        {/* Exact table */}
+        <div className="wc-store">
+          <div className="wc-label w-note">
+            <span>Saved for {many(slots.length, "slot")}</span>
+            <span>
+              {activeLayerInfo.label} · {activeKvInfo.label}
+              {activeLayerInfo.moved && " (reordered)"}
+            </span>
+          </div>
+          <div className="wc-table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Slot</th>
+                  <th>Token</th>
+                  <th>Status</th>
+                  <th>Key</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableSlots.map((s) => {
+                  const cls = classifyCacheSlot(s);
+                  const k = decoded.kAt(layerSlot, kvSet, s.slot);
+                  const v = decoded.vAt(layerSlot, kvSet, s.slot);
+                  const isSel = s.slot === selectedMeta.slot;
+                  return (
+                    <tr
+                      key={s.slot}
+                      className={isSel ? "wc-row-sel" : cls.reusable ? "" : "wc-row-flag"}
+                      onClick={() => setPickedSlot(s.slot)}
+                    >
+                      <td className="wc-slot-col">
+                        <button
+                          type="button"
+                          className="wc-slot-pick"
+                          aria-pressed={isSel}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPickedSlot(s.slot);
+                          }}
+                        >
+                          Slot {s.slot}
+                          {s.pos !== undefined && s.pos !== s.slot && <small> pos {s.pos}</small>}
+                        </button>
+                      </td>
+                      <th>{nameOf(s.text)}</th>
+                      <td>
+                        <span className={STATUS_CLASS[cls.primary]}>{cls.label}</span>
+                      </td>
+                      <td>{k !== null ? num(k) : "—"}</td>
+                      <td>{v !== null ? num(v) : "—"}</td>
+                    </tr>
+                  );
+                })}
+                {missingShown.map((m) => (
+                  <tr key={`missing-${m.i}`} className="wc-row-missing">
+                    <td className="wc-slot-col">Token #{m.i + 1}</td>
+                    <th>{nameOf(m.text)}</th>
+                    <td>
+                      <span className="wc-pill warn">Missing</span>
+                    </td>
+                    <td>—</td>
+                    <td>—</td>
+                  </tr>
+                ))}
+                {!showAllRows && missing.length > missingShown.length && (
+                  <tr className="wc-row-missing">
+                    <td colSpan={5} className="w-note">
+                      + {missing.length - missingShown.length} more missing tokens not in cache
+                    </td>
+                  </tr>
+                )}
+                {pendingPiece && (
+                  <tr className="wc-new">
+                    <td className="wc-slot-col">Next</td>
+                    <th>{nameOf(pendingPiece.text)}</th>
+                    <td>
+                      <span className="wc-pill warn">Pending</span>
+                    </td>
+                    <td>New</td>
+                    <td>New</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="wc-label w-note">
+            <span>
+              Each number is the length (L2 norm) of one saved list ({activeKvInfo.source === "heads" ? "from head metadata" : "grouped by head ratio"}). Queries aren’t saved.
+            </span>
+            {slots.length > compactRows.length && (
+              <button type="button" className="w-quiet" onClick={() => setShowAllRows((v) => !v)}>
+                {showAllRows ? "Show compact" : `Show all ${slots.length}`}
+              </button>
+            )}
+          </div>
+        </div>
+      </Extra>
+
+      <Extra title="See it in 3D">
+        <CacheSlice3D
+          W={W}
+          slots={slots}
+          norms={decoded}
+          layerSlot={layerSlot}
+          layerLabel={activeLayerInfo.label}
+          kvSet={kvSet}
+          kvSetLabel={activeKvInfo.label}
+          metric={metric}
+          selectedSlot={selectedMeta.slot}
+          onSelectSlot={setPickedSlot}
+          missing={missing}
+          pending={pendingPiece}
+          isDark={isDark}
+        />
+      </Extra>
     </div>
   );
 }
@@ -1270,31 +1422,6 @@ function Stop({ W }: Props) {
 
   return (
     <div className="wc-stop-wrap">
-      <div className="wc-status-row" aria-label="Stop decision status">
-        <span className={reason.halted || reason.kind === "about_eos" ? "wc-pill warn" : "wc-pill on"}>
-          Status: <b>{reason.label}</b>
-        </span>
-        {end === "closed" && (
-          <span className="wc-marker" title={`End marker token ID ${j.last.id}`}>{j.last.text}</span>
-        )}
-        <span className="wc-pill">
-          Latest: <b>{latestIsGenerated ? `generated #${W.T.toLocaleString()}` : `prompt #${W.T.toLocaleString()}`}</b>
-        </span>
-        {room > 0 && (
-          <span className="wc-pill">
-            Places used: <b>{W.T.toLocaleString()} / {room.toLocaleString()}</b>
-          </span>
-        )}
-      </div>
-
-      <StopPath3D
-        W={W}
-        reason={reason}
-        room={room}
-        stopChanceLabel={stopChanceLabel}
-        latestIsGenerated={latestIsGenerated}
-      />
-
       <div className="wc-stop">
         <div className={end === "closed" || end === "about" ? "hot" : ""}>
           <p className="w-note">The model can write an end marker</p>
@@ -1310,16 +1437,6 @@ function Stop({ W }: Props) {
                     ? "The next pick ends the reply."
                     : "Chance of stopping on this pick, with your settings."}
           </p>
-          {stops.length > 0 && (
-            <div className="wc-marker-list" aria-label="Known end markers">
-              {stops.map((e) => (
-                <span key={e.id} className="wc-marker-chip" title={`Token ID ${e.id}`}>
-                  <code>{e.text}</code>
-                  <small>ID {e.id}</small>
-                </span>
-              ))}
-            </div>
-          )}
         </div>
         <div className={reason.kind === "context_limit" ? "hot" : ""}>
           <p className="w-note">A run can reach its limit</p>
@@ -1345,6 +1462,49 @@ function Stop({ W }: Props) {
           {acts.playing && <button className="w-button" onClick={acts.stop}>Stop</button>}
         </div>
       </div>
+
+      <Line>
+        <b>{reason.label}:</b> {reason.detail}
+      </Line>
+
+      <Extra title="See stop markers and status">
+        <div className="wc-status-row" aria-label="Stop decision status">
+          <span className={reason.halted || reason.kind === "about_eos" ? "wc-pill warn" : "wc-pill on"}>
+            Status: <b>{reason.label}</b>
+          </span>
+          {end === "closed" && (
+            <span className="wc-marker" title={`End marker token ID ${j.last.id}`}>{j.last.text}</span>
+          )}
+          <span className="wc-pill">
+            Latest: <b>{latestIsGenerated ? `generated #${W.T.toLocaleString()}` : `prompt #${W.T.toLocaleString()}`}</b>
+          </span>
+          {room > 0 && (
+            <span className="wc-pill">
+              Places used: <b>{W.T.toLocaleString()} / {room.toLocaleString()}</b>
+            </span>
+          )}
+        </div>
+        {stops.length > 0 && (
+          <div className="wc-marker-list" aria-label="Known end markers">
+            {stops.map((e) => (
+              <span key={e.id} className="wc-marker-chip" title={`Token ID ${e.id}`}>
+                <code>{e.text}</code>
+                <small>ID {e.id}</small>
+              </span>
+            ))}
+          </div>
+        )}
+      </Extra>
+
+      <Extra title="See it in 3D">
+        <StopPath3D
+          W={W}
+          reason={reason}
+          room={room}
+          stopChanceLabel={stopChanceLabel}
+          latestIsGenerated={latestIsGenerated}
+        />
+      </Extra>
     </div>
   );
 }
@@ -1453,7 +1613,6 @@ function story(W: Walk): Record<Exclude<StepId, "recap">, string> {
 
 function Recap({ W }: Props) {
   const lines = story(W);
-  const phrases: string[] = useLab((s) => s.state?.sampler?.stop_strings) ?? [];
   const reason = resolveStopReason(W.j, W.contextLimit ?? 0, W.T);
   const recapStatus =
     reason.kind === "eos"
@@ -1467,58 +1626,58 @@ function Recap({ W }: Props) {
             : `${many(W.T, "token")} · Open`;
   const [draft, setDraft] = useState<string | null>(null);
   const [allOpen, setAllOpen] = useState(false);
+  const goTab = (tab: Parameters<ReturnType<typeof useLab.getState>["setTab"]>[0]) => {
+    useLab.getState().setTab(tab);
+  };
   return (
     <div className="wc-recap-wrap">
-      <nav className="wc-recap-path" aria-label="Path overview">
-        {chaptersOf(W.steps).map(({ id, name, n, steps }) => {
-          return (
-            <a key={id} className="wc-path-node" href={walkHash(steps[0].id)}>
+      <nav className="wc-recap-path" aria-label="Whole journey from text to next token">
+        {chaptersOf(W.steps).map(({ id, name, n, steps }, idx) => (
+          <div key={id} className="wc-path-item">
+            {idx > 0 && <span className="wc-path-arrow" aria-hidden="true">→</span>}
+            <a className="wc-path-node" href={walkHash(steps[0].id)}>
               <span className="wc-path-num">{n}</span>
               <b>{name}</b>
               <small>{steps.length} {steps.length === 1 ? "step" : "steps"}</small>
             </a>
-          );
-        })}
-        <span className={`wc-path-state ${reason.halted ? "done" : ""}`}>
-          {recapStatus}
-        </span>
+          </div>
+        ))}
+        <div className="wc-path-item">
+          <span className="wc-path-arrow" aria-hidden="true">→</span>
+          <span className={`wc-path-state ${reason.halted ? "done" : ""}`}>
+            {recapStatus}
+          </span>
+        </div>
       </nav>
-      <div className="wc-label">
-        <span className="w-note">{W.steps.length} steps for this model and text, counting this one</span>
-        <button className="w-quiet" onClick={() => setAllOpen(!allOpen)}>
-          {allOpen ? "Collapse chapters" : "Expand all"}
-        </button>
-      </div>
-      <div className="wc-recap">
-        {chaptersOf(W.steps).map(({ id, name, n, steps }) => {
-          return (
-            <details key={`${id}-${allOpen}`} open={allOpen || id === "job"}>
-              <summary>
-                <span>{n}</span>
-                {name}
-                <small>{steps.length}</small>
-              </summary>
-              <div className="wc-recap-links">
-                {steps.map(
-                  (s) =>
-                    s.id !== "recap" && (
-                      <a key={s.id} href={walkHash(s.id)}>
-                        {lines[s.id]}
-                      </a>
-                    ),
-                )}
-              </div>
-            </details>
-          );
-        })}
-      </div>
+      <Line>
+        From your text to the next token in <b>{W.steps.length} steps</b>. Select any part above to jump straight back to it.
+      </Line>
       {draft === null ? (
-        <div className="wc-links">
-          <button className="w-button" disabled={W.acts.busy} onClick={() => setDraft(W.prompt)}>
-            Write your own
-          </button>
-          <button className="w-quiet" onClick={() => W.openPart("transformer")}>Open the map</button>
-          <a href={GLASS_HASH}>Open the glass</a>
+        <div className="wc-next-places" aria-label="Where to go next">
+          <div className="wc-links">
+            <button className="w-button" disabled={W.acts.busy} onClick={() => setDraft(W.prompt)}>
+              Write your own
+            </button>
+            <button className="w-quiet" onClick={() => W.openPart("transformer")}>Open the map</button>
+            <a href={GLASS_HASH}>Open the glass</a>
+          </div>
+          <div className="wc-place-grid">
+            <div>
+              <small>Change something</small>
+              <button type="button" className="w-quiet" onClick={() => goTab("surgery")}>Surgery ›</button>
+              <button type="button" className="w-quiet" onClick={() => goTab("experiments")}>Experiments ›</button>
+            </div>
+            <div>
+              <small>See how models are made</small>
+              <button type="button" className="w-quiet" onClick={() => goTab("training")}>Training ›</button>
+              <button type="button" className="w-quiet" onClick={() => goTab("builder")}>Model builder ›</button>
+            </div>
+            <div>
+              <small>Explore by topic</small>
+              <button type="button" className="w-quiet" onClick={() => goTab("learn")}>Learn ›</button>
+              <button type="button" className="w-quiet" onClick={() => goTab("tour")}>Guided tour ›</button>
+            </div>
+          </div>
         </div>
       ) : (
         <form
@@ -1549,6 +1708,35 @@ function Recap({ W }: Props) {
           </div>
         </form>
       )}
+      <Extra title={`All ${W.steps.length} steps, one sentence each`}>
+        <div className="wc-label">
+          <span className="w-note">{W.steps.length} steps for this model and text, counting this one</span>
+          <button className="w-quiet" onClick={() => setAllOpen(!allOpen)}>
+            {allOpen ? "Collapse chapters" : "Expand all"}
+          </button>
+        </div>
+        <div className="wc-recap">
+          {chaptersOf(W.steps).map(({ id, name, n, steps }) => (
+            <details key={`${id}-${allOpen}`} open={allOpen || id === "job"}>
+              <summary>
+                <span>{n}</span>
+                {name}
+                <small>{steps.length}</small>
+              </summary>
+              <div className="wc-recap-links">
+                {steps.map(
+                  (s) =>
+                    s.id !== "recap" && (
+                      <a key={s.id} href={walkHash(s.id)}>
+                        {lines[s.id]}
+                      </a>
+                    ),
+                )}
+              </div>
+            </details>
+          ))}
+        </div>
+      </Extra>
     </div>
   );
 }
@@ -1563,6 +1751,8 @@ export const views: Views = {
         : W.out
           ? `Final ${W.out.norm.kind === "layernorm" ? "LayerNorm" : "RMSNorm"}`
           : `Final ${W.j.model.norm}`,
+    lead: true,
+    fold: "Why does only the newest token go on?",
     head: () => ["Only one list goes on.", "The newest token’s."],
     why: (W) =>
       W.has.several
@@ -1587,6 +1777,8 @@ export const views: Views = {
   },
   compare: {
     term: () => "Unembedding",
+    lead: true,
+    fold: "How do we compare a list with every token?",
     head: () => ["Hold it against every token.", "The same move as question and label."],
     why: (W) => <>We have {W.dim.toLocaleString()} numbers and need a token. The dictionary gives every token a list of its own, so compare.</>,
     what: (W) => {
@@ -1606,6 +1798,8 @@ export const views: Views = {
   },
   chances: {
     term: () => "Softmax, again",
+    lead: true,
+    fold: "How do scores become chances?",
     head: () => ["From scores to chances.", "The same move as the shares."],
     why: (W) => <>Scores can be negative and have no fixed total. We need chances above zero that add up to 100% across all {W.vocab.toLocaleString()} tokens.</>,
     what: (W) => {
@@ -1627,6 +1821,8 @@ export const views: Views = {
   },
   settings: {
     term: () => "Sampling settings",
+    lead: true,
+    fold: "Why change the chances before picking?",
     head: () => ["How daring may it be?", "Your settings decide."],
     why: () => "Always taking the favourite can make text stiff and repetitive. Taking anything can make it nonsense. Settings choose something in between. They change how a token is picked, not what the model knows.",
     what: (W) => {
@@ -1656,6 +1852,8 @@ export const views: Views = {
   },
   draw: {
     term: () => "The draw",
+    lead: true,
+    fold: "How does it pick one token?",
     head: (W) =>
       W.j.preview.greedy
         ? ["Skip the draw.", "Take the highest score."]
@@ -1696,6 +1894,8 @@ export const views: Views = {
   },
   append: {
     term: () => "Append",
+    lead: true,
+    fold: "Why add the new token to the text?",
     head: () => ["Add it,", "and begin again."],
     why: () => "One token is rarely a full reply. To write the next one, the model needs the token it just chose at the end of the text.",
     what: (W) => {
@@ -1728,6 +1928,8 @@ export const views: Views = {
   },
   memory: {
     term: () => "KV cache",
+    lead: true,
+    fold: "Why keep earlier keys and values?",
     head: () => ["It does not start from nothing.", "Earlier keys and values stay."],
     why: (W) => <>Re-reading all {many(W.T, "token")} from scratch for every new token would repeat the same work again and again.</>,
     what: (W) =>
@@ -1746,6 +1948,8 @@ export const views: Views = {
   },
   stop: {
     term: () => "Stopping",
+    lead: true,
+    fold: "What can stop the reply?",
     head: () => ["When is it finished?", "End marker, limit, or you."],
     why: () => "Left alone, the loop would keep adding one token forever. Something has to decide when the reply is done.",
     what: (W) => {
@@ -1787,10 +1991,19 @@ export const views: Views = {
   },
   recap: {
     term: () => "The whole path",
+    lead: true,
+    fold: "How do all these steps fit together?",
     head: () => ["Now you can say it back.", "Every step, in one sentence."],
     why: () => "Zooming into dozens of steps can hide the whole picture. Putting them side by side turns the details into a story.",
     what: (W) => <>Here are the {W.steps.length} steps for this model and text, counting this one, grouped by chapter. Tap any line to jump straight back to it.</>,
     next: () => "Start again from the first step",
     picture: Recap,
+    exact: (W) => (
+      <p>
+        {W.steps.length} steps across {chaptersOf(W.steps).length} chapters for this run: {many(W.T, "token")},{" "}
+        {many(W.layers, "layer")}, {W.dim.toLocaleString()} numbers per token, and {W.vocab.toLocaleString()} tokens in
+        the dictionary.
+      </p>
+    ),
   },
 };

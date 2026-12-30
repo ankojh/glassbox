@@ -3,7 +3,7 @@
   --fi-page: light-dark(#f5f5f7, #08090b);
   --fi-ink: light-dark(#1d1d1f, #f5f5f7);
   --fi-mute: light-dark(#636368, #a1a1a6);
-  --fi-dim: light-dark(#6b6b73, #8e8e96);
+  --fi-dim: light-dark(#595962, #9898a0);
   --fi-line: light-dark(#b4c0d8, #7589ad);
   --fi-wire: light-dark(#6c7f9e, #8ea4cc);
   --fi-blue: light-dark(#0066cc, #2b8cf0);
@@ -601,7 +601,7 @@
 .fi-off-pill {
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: .04em;
@@ -1225,7 +1225,7 @@
   word-break: break-word;
   text-align: center;
   line-height: 1.15;
-  font-size: 11.5px;
+  font-size: 12px;
   letter-spacing: -0.02em;
   padding: 2px 3px;
 }
@@ -1252,7 +1252,7 @@
 }
 .fi-lane-tag {
   font-style: normal;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--fi-link);
   text-align: center;
@@ -1383,7 +1383,7 @@
   flex-direction: column;
   justify-content: space-between;
   padding: 8px 0 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--fi-mute);
   text-align: right;
   user-select: none;
@@ -1420,7 +1420,7 @@
 }
 .fi-lens-cell small {
   font-size: 12px;
-  opacity: .8;
+  color: var(--fi-mute);
   font-variant-numeric: tabular-nums;
 }
 .fi-lens-cell b {
@@ -1433,7 +1433,7 @@
 .fi-lens-cell em {
   font-style: normal;
   font-size: 12px;
-  opacity: .85;
+  color: var(--fi-mute);
 }
 .fi-conf-track i {
   display: block;
@@ -2593,6 +2593,7 @@
 }
 .fa-tri .on .yes {
   background: var(--fi-blue);
+  color: light-dark(#fff, #111);
 }
 .fa-tri .no {
   color: var(--fi-dim);
@@ -3147,7 +3148,7 @@
   font-size: max(.82em, 11px);
 }
 .fi-root .flow-lc :is(b, em) {
-  font-size: 11px;
+  font-size: 12px;
 }
 .fi-root .jr-dials small {
   font-size: 12px;
