@@ -363,7 +363,7 @@ function LegacyDebug() {
       {!debug.ownershipLost && !hasPending && (debug.transport === "offline" || debug.transport === "lost") && (
         <div className="dbg-alert dbg-alert-error" role="alert">
           <strong>Transport interrupted</strong>
-          <span>{debug.transportError || "A control request could not reach the backend."}</span>
+          <span>{debug.transportError || "This step did not reach the server."}</span>
           <div className="row">
             <button
               type="button"

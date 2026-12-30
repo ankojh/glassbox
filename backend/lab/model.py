@@ -33,6 +33,7 @@ from safetensors.torch import load_file
 
 from . import moe as MOEMOD
 from .events import EventEmitter, dtype_name, tensor_metrics
+from .memory import model_weights
 from .runner import ForwardContinuation, ForwardStep
 
 ACTIVATIONS = {
@@ -238,8 +239,9 @@ class Model:
                         sd[k] = v
         else:
             sd = dict(state_dict)
-        self.original = {k: v.clone() for k, v in sd.items()}  # pristine copy (bf16)
-        self.W = {k: v.float().contiguous() for k, v in sd.items()}
+        # original: as stored, never edited. W: the live float32 weights. Untouched parts of both are shared between
+        # workspaces, and any write, from anywhere, gives this model its own copy of what it changes.
+        self.original, self.W, self.weights_shared = model_weights(sd)
         self.modified: set[str] = set()
         self.norm_eps_overrides: dict[str, float] = {}
         self.version = 0  # bumps whenever weights or knobs change

@@ -28,6 +28,50 @@ export class ApiError extends Error {
   }
 }
 
+/** Why nothing answers: every place is taken, no server can be reached, or the server itself failed. */
+export type Trouble = "full" | "unreachable" | "failed";
+const UNREACHABLE = "Glassbox can’t be reached right now.";
+export function troubleOf(e: unknown): Trouble {
+  const { status, data } = e instanceof ApiError ? e : new ApiError("");
+  if (status === 429 && data?.error?.details?.reason === "workspace_quota_exceeded") return "full";
+  // Without a status no answer came at all; 502 and up come from what stands in front of a server that is down.
+  return status === undefined || status >= 502 ? "unreachable" : "failed";
+}
+
+const troubleReaders = new Set<(trouble: Trouble) => void>();
+/** Hear at once when a request finds the server full or gone, instead of at the next regular check. */
+export function onTrouble(listener: (trouble: Trouble) => void) {
+  troubleReaders.add(listener);
+  return () => { troubleReaders.delete(listener); };
+}
+function report(e: ApiError): ApiError {
+  const trouble = troubleOf(e);
+  if (trouble !== "failed") troubleReaders.forEach((reader) => reader(trouble));
+  return e;
+}
+
+/** fetch, with a plain sentence instead of the browser's own when no answer comes. A cancelled request stays cancelled. */
+async function reach(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (e: any) {
+    if (init.signal?.aborted || e?.name === "AbortError") throw e;
+    throw report(new ApiError(UNREACHABLE));
+  }
+}
+
+async function refused(r: Response): Promise<ApiError> {
+  let data: any = undefined;
+  try {
+    data = await r.json();
+    rememberModelRevisionFrom(data);
+  } catch {}
+  const said = data?.detail || data?.error?.message;
+  const msg = said || (r.status >= 502 ? UNREACHABLE : r.status >= 500 ? "Something went wrong on the server. Please try again."
+    : `The server refused this request (${r.status}).`);
+  return report(new ApiError(typeof msg === "string" ? refusal(r.status, msg) : msg, r.status, data));
+}
+
 // ---------------------------------------------------------------- workspace
 // Each browser tab gets its own opaque volatile workspace token kept in
 // sessionStorage and sent in X-Lab-Workspace (the cookie fallback keeps v1/curl
@@ -89,25 +133,19 @@ export async function ensureWorkspace(forceNew = false): Promise<string> {
     workspacePromise = (async () => {
       let r: Response;
       try {
-        r = await fetch("/api/workspace/open", {
+        r = await reach("/api/workspace/open", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Lab-New-Workspace": "1" },
           body: JSON.stringify({}),
           credentials: "same-origin",
         });
-      } catch (e: any) {
+      } catch (e) {
         workspacePromise = null;
-        throw new ApiError(`workspace open failed: ${e?.message || e}`);
+        throw e;
       }
       if (!r.ok) {
-        let msg = `${r.status} ${r.statusText}`;
-        let data: any = undefined;
-        try {
-          data = await r.json();
-          msg = data?.detail || data?.error?.message || msg;
-        } catch {}
         workspacePromise = null;
-        throw new ApiError(msg, r.status, data);
+        throw await refused(r);
       }
       const data = await r.json();
       rememberModelRevisionFrom(data);
@@ -139,7 +177,7 @@ function withWorkspaceHeaders(token: string, headers?: HeadersInit): Headers {
 export async function workspaceFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const url = path.startsWith("/api") ? path : `/api${path}`;
   let token = await ensureWorkspace();
-  let r = await fetch(url, {
+  let r = await reach(url, {
     ...init,
     headers: withWorkspaceHeaders(token, init.headers),
     credentials: "same-origin",
@@ -156,7 +194,7 @@ export async function workspaceFetch(path: string, init: RequestInit = {}): Prom
       clearTabWorkspace();
       token = await ensureWorkspace(true);
       if (new Headers(init.headers).has("X-Flow-Version")) return r;
-      r = await fetch(url, {
+      r = await reach(url, {
         ...init,
         headers: withWorkspaceHeaders(token, init.headers),
         credentials: "same-origin",
@@ -183,16 +221,7 @@ export const refusal = (status: number, msg: string) =>
     : msg;
 
 async function handle(r: Response) {
-  if (!r.ok) {
-    let msg = `${r.status} ${r.statusText}`;
-    let data: any = undefined;
-    try {
-      data = await r.json();
-      rememberModelRevisionFrom(data);
-      msg = data?.detail || data?.error?.message || msg;
-    } catch {}
-    throw new ApiError(refusal(r.status, msg), r.status, data);
-  }
+  if (!r.ok) throw await refused(r);
   const data = await r.json();
   rememberModelRevisionFrom(data);
   return data;
@@ -244,7 +273,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!r.ok || !r.body) throw new ApiError(`${r.status}`);
+    if (!r.ok || !r.body) throw await refused(r);
     const reader = r.body.getReader();
     const dec = new TextDecoder();
     let buf = "";

@@ -5,6 +5,7 @@ import { FlowChange, useLab } from "../store";
 import { Info } from "../components/Info";
 import { Narrator } from "../components/Narrator";
 import { Check, NoPrompt, ErrorBox, Loading, Skeleton, Slider } from "../components/ui";
+import { Opening } from "../shell/Connection";
 import { css, fmt, pct, vis as visRaw } from "../lib/color";
 import { FormattedNumber } from "../components/FormattedNumber";
 import { TokenPicker } from "../panels/ContextPanel";
@@ -129,6 +130,7 @@ export function Flow() {
     flowDetailed,
     setFlowDetailed,
   } = useLab();
+  const trouble = useLab((s) => s.trouble);
   const { flow, before, staleFrom, changes, flowInterventions, flowSamplerCfg } = flowState;
 
   const [loading, setLoading] = useState(false);
@@ -1341,10 +1343,10 @@ export function Flow() {
 
   return (
     <div className={rootCls}>
-      {(loading || rerunning || samplerPending > 0 || !matchesServerCfg(localSampler, flowSamplerCfg ?? undefined)) && (
+      {state && !trouble && (loading || rerunning || samplerPending > 0 || !matchesServerCfg(localSampler, flowSamplerCfg ?? undefined)) && (
         <div className="row flow-controls" role="status">
           <Loading on={loading || rerunning} label={rerunning ? "Running your change…" : "Reading your text…"} />
-          {!loading && !rerunning && <span className="faint">Waiting for the confirmed sampler result…</span>}
+          {!loading && !rerunning && <span className="faint">Working out the new chances…</span>}
         </div>
       )}
 
@@ -1366,12 +1368,12 @@ export function Flow() {
         <Narrator stepLabel="Rerun done" caption={station6Summary ?? station7Summary} progress={1} />
       )}
 
-      <ErrorBox error={error} />
-      {walking && error && staleFrom === null && (
+      {!trouble && <ErrorBox error={error} />}
+      {walking && error && !trouble && staleFrom === null && (
         <button className="btn" disabled={loading} onClick={() => void fetchFlow({ keepChanges: true })}>Try again</button>
       )}
 
-      {!state && <Loading on kind="bars" rows={4} label="connecting to the backend…" />}
+      {!state && <Opening tab="flow" />}
 
       {state && flow?.empty && (
         <NoPrompt />

@@ -127,7 +127,7 @@ test("a lost reply counts as success only when the server shows no changed weigh
     reset.askToResetWeights();
     assert.equal(await reset.resetAllWeights(), false, name);
     assert.deepEqual(sent, [EDIT, READ], name);
-    assertFailed(/connection lost/);
+    assertFailed(/Glassbox can’t be reached right now/);
   }
 });
 

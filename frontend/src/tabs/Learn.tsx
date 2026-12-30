@@ -32,6 +32,7 @@ export function Learn() {
   const setTab = useLab((s) => s.setTab);
   const lessonsData = useLessons((s) => s.data);
   const lessonError = useLessons((s) => s.error);
+  const trouble = useLab((s) => s.trouble);
   const learnFocus = useUi((s) => s.learnFocus);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -257,7 +258,7 @@ export function Learn() {
         </div>
       </div>
 
-      {lessonError && <div className="error">Lesson backend error: {lessonError}</div>}
+      {lessonError && !trouble && <div className="error">The lessons could not be read. {lessonError}</div>}
 
       {(searching ? found.order : (["operations", "lessons", "glossary", "concepts"] as LearnKind[]))
         .filter((k) => show(k) || (k === "operations" && lessonsData)).map((k) => <Fragment key={k}>{sections[k]}</Fragment>)}

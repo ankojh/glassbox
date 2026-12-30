@@ -23,14 +23,14 @@ globalThis.localStorage = {
   removeItem: (key) => saved.delete(key),
 };
 
-let placeMenu, panelFolded, useLab, App, Skeleton;
+let placeMenu, panelFolded, useLab, App, Opening;
 
 before(async () => {
   ({ placeMenu } = await load("/src/shell/placeMenu.ts"));
   ({ panelFolded } = await load("/src/layout/narrow.ts"));
   ({ useLab } = await load("/src/store.ts"));
   ({ default: App } = await load("/src/App.tsx"));
-  ({ Skeleton } = await load("/src/components/ui.tsx"));
+  ({ Opening } = await load("/src/shell/Connection.tsx"));
 });
 after(() => { Object.assign(globalThis, originals); return close(); });
 
@@ -151,7 +151,6 @@ function renderTab(tab) {
 }
 
 test("every tab renders before the session arrives, and those that read it wait", () => {
-  const stage = `<div class="tab-stage">${renderToString(createElement(Skeleton, { kind: "three" }))}</div>`;
   const ids = Object.keys(TABS);
   assert.equal(ids.length, 17);
   const pages = new Set();
@@ -159,7 +158,7 @@ test("every tab renders before the session arrives, and those that read it wait"
     let html;
     assert.doesNotThrow(() => { html = renderTab(tab); }, tab);
     // Embeddings loads its own code first, so server rendering always shows a placeholder there.
-    if (tab !== "embeddings") assert.equal(html.includes(stage), WAITING.includes(tab), `${tab} skeleton`);
+    if (tab !== "embeddings") assert.equal(html.includes(renderToString(createElement(Opening, { tab }))), tab === "flow" || WAITING.includes(tab), `${tab} says it is opening`);
     pages.add(html.replaceAll("<!-- -->", ""));
     // A menu holding the open page names its group and the page, with the group apart so phones can hide it.
     const named = [...html.replaceAll("<!-- -->", "").matchAll(/<span class="nav-group">([^<]*)<\/span>([^<]+)</g)];

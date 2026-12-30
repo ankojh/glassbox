@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, troubleOf, type Trouble } from "./api";
 import { isNarrow, panelFolded } from "./layout/narrow";
 import type { FlowData, SamplerPreview } from "./flow/samplerPreview";
 import type {
@@ -697,7 +697,8 @@ type Store = {
   selLayer: number; // layer *slot* in the current layer order
   selHead: number;
   generating: boolean;
-  online: boolean;
+  /** Why the server does not answer, or null while it does. */
+  trouble: Trouble | null;
   lastStep: any | null;
   genLog: any[];
   error: string | null;
@@ -804,7 +805,7 @@ export const useLab = create<Store>((set, get) => ({
   selLayer: 0, // set to startLayer() once the server has described the model
   selHead: 0,
   generating: false,
-  online: true,
+  trouble: null,
   lastStep: null,
   genLog: [],
   error: null,
@@ -873,10 +874,10 @@ export const useLab = create<Store>((set, get) => ({
       const s = await api.get<LabState>("/state", undefined, options);
       if (stale()) return;
       get().setState(s);
-      set({ online: true });
+      set({ trouble: null });
     } catch (e: any) {
       if (stale()) return;
-      set({ online: false, error: String(e.message || e) });
+      set({ trouble: troubleOf(e) });
     }
   },
   act: async (path, body) => {

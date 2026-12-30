@@ -430,7 +430,7 @@ function Branches() {
 
 export function ContextPanel({ onCollapse }: { onCollapse?: () => void }) {
   const state = useLab((s) => s.state);
-  if (!state) return <div className="side-section faint">Connecting to the backend…</div>;
+  if (!state) return <div className="side-section faint">Your text appears here once the model is ready.</div>;
   return (
     <>
       <Compose onCollapse={onCollapse} />

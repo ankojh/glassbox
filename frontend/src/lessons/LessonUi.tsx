@@ -17,9 +17,10 @@ export function useLessonsSync() {
   const onLessonPage = useLab((s) => s.lesson !== null || s.tab === "learn" || s.tab === "tour");
   const searching = useUi((s) => s.paletteOpen);
   const shown = onLessonPage || searching;
+  const answers = useLab((s) => !s.trouble);
   useEffect(() => {
-    if (shown) void useLessons.getState().fetch();
-  }, [shown, rev, modelRevision]);
+    if (shown && answers) void useLessons.getState().fetch();
+  }, [shown, answers, rev, modelRevision]);
 }
 
 function fmtVal(v: any): string {

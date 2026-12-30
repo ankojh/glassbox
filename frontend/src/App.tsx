@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, lazy, Suspense } from "react";
-import { api } from "./api";
+import { api, onTrouble, troubleOf } from "./api";
 import { useLab, TabId } from "./store";
 import { ContextPanel } from "./panels/ContextPanel";
 import { ModelPicker } from "./model/ModelPicker";
@@ -28,6 +28,7 @@ import { useLayout } from "./layout/store";
 import { panelFolded, useNarrow, usePhone } from "./layout/narrow";
 import { useLessonsSync } from "./lessons/LessonUi";
 import { SectionJump } from "./shell/SectionNavigation";
+import { ConnectionTrouble, Opening } from "./shell/Connection";
 import { DebugBanner } from "./shell/DebugBanner";
 import { DESTINATIONS } from "./shell/sections";
 import { useUi } from "./shell/store";
@@ -51,6 +52,9 @@ const TINKER_ITEMS = menuItems(["weights", "surgery", "builder", "training", "ex
 
 /** Tabs that read the session as soon as they open. Until it arrives they wait. */
 const READS_SESSION = new Set<TabId>(["tokens", "cache", "sampling", "surgery", "experiments"]);
+
+/** Tabs that are mostly words. They can be read while the server does not answer. */
+const JUST_WORDS = new Set<TabId>(["learn", "tour"]);
 
 /** Tabs whose picks (a neuron, a tensor, a cache cell) only mean something on the model they were made on. */
 const READS_MODEL = new Set<TabId>(["embeddings", "attention", "mlp", "residual", "cache", "weights"]);
@@ -81,10 +85,12 @@ function StartAtHeading({ tab }: { tab: TabId }) {
 
 export default function App() {
   const {
-    tab, setTab, refresh, set, theme, online, generating, error, lastStep,
+    tab, setTab, refresh, set, theme, trouble, generating, error, lastStep,
     state, railCollapsed, setRailCollapsed, debug, info,
   } = useLab();
   const modelUnloaded = !!info && (info.model_state === "unloaded" || info.model?.loaded === false);
+  // Nothing arrived yet and nothing answers: the reason takes the place of a page that could only stay empty.
+  const shut = !!trouble && !state && !modelUnloaded && !JUST_WORDS.has(tab);
   const layout = useLayout((s) => s.config);
   const updateLayout = useLayout((s) => s.update);
   const paletteOpen = useUi((s) => s.paletteOpen);
@@ -244,15 +250,28 @@ export default function App() {
       }
     };
     void refresh();
-    api.get("/info").then(applyBackendInfo).catch(() => set({ online: false }));
+    api.get("/info").then(applyBackendInfo).catch(() => {});
     api.get("/last_step").then((d) => d.step && set({ lastStep: d.step, genLog: d.log })).catch(() => {});
-    const h = setInterval(() => {
-      api.get("/info").then((nextInfo) => {
-        applyBackendInfo(nextInfo);
-        if (!useLab.getState().online) void refresh();
-      }).catch(() => set({ online: false }));
-    }, 15000);
-    return () => clearInterval(h);
+    const forget = onTrouble((found) => set({ trouble: found }));
+    // Ask now and then, and more often while nothing answers, so the page opens soon after it can.
+    let h = 0, left = false;
+    const later = () => {
+      window.clearTimeout(h);
+      h = window.setTimeout(async () => {
+        try {
+          applyBackendInfo(await api.get("/info"));
+          if (useLab.getState().trouble) await refresh();
+        } catch (e) {
+          set({ trouble: troubleOf(e) });
+        }
+        if (!left) later();
+      }, useLab.getState().trouble ? 5000 : 15000);
+    };
+    const hurry = useLab.subscribe((s, was) => {
+      if (s.trouble && !was.trouble) later();
+    });
+    later();
+    return () => { left = true; window.clearTimeout(h); hurry(); forget(); };
   }, []);
 
   // State can report a new model before its description is refetched; don't wait for the next poll.
@@ -364,7 +383,7 @@ export default function App() {
     >
       <header className="topbar">
         <div className="brand">
-          <span className={`brand-dot ${!online ? "off" : generating ? "busy" : ""}`} title={online ? "backend connected" : "backend offline"} />
+          <span className={`brand-dot ${trouble ? "off" : generating ? "busy" : ""}`} title={trouble ? "Glassbox does not answer right now" : "Glassbox is connected"} />
           <span title={info?.model?.loaded ? `${info.model.name || info.model.model_id} · model revision ${info.model_revision ?? info.model?.model_revision ?? ""} (local Python)` : "no model loaded · choose a local checkpoint"}>glassbox</span>
         </div>
         {phone ? [tools, nav] : [nav, tools]}
@@ -446,8 +465,8 @@ export default function App() {
                 </div>
               )}
               {tab !== "debug" && debugActive && debug.snapshot && <DebugBanner snapshot={debug.snapshot} open={() => setTab("debug")} />}
-              {!online && <div className="error">The backend isn't reachable. Start it with <code>./run.sh</code>.</div>}
-              {modelUnloaded && tab !== "builder" ? (
+              {trouble && <ConnectionTrouble trouble={trouble} page={shut} retry={() => refresh()} />}
+              {shut ? null : modelUnloaded && tab !== "builder" ? (
                 <div className="tab-stage">
                   <div className="tab-head">
                     <div className="row">
@@ -461,7 +480,7 @@ export default function App() {
                 </div>
               ) : (
                 <div key={READS_MODEL.has(tab) ? `${tab}@${modelRevision}` : tab} className="tab-stage">
-                  {!state && READS_SESSION.has(tab) ? <Skeleton kind="three" /> : view}
+                  {!state && READS_SESSION.has(tab) ? <Opening tab={tab} /> : view}
                 </div>
               )}
               <SectionJump />

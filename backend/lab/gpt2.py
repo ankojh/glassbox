@@ -72,6 +72,7 @@ import torch.nn.functional as F
 from safetensors.torch import load_file
 
 from .events import EventEmitter, dtype_name, tensor_metrics
+from .memory import model_weights
 from .model import ACTIVATIONS, ForwardOut, Model, apply_dropout_state, effective_dropout_prob, make_dropout_state, no_hook
 from .runner import ForwardStep
 
@@ -1019,8 +1020,9 @@ class GPT2Model(Model):
             if actual != tuple(shape):
                 hint = " (looks transposed: expected Conv1D [in, out])" if _transposed_hint(key, actual, shape) else ""
                 raise ValueError(f"tensor {key} has shape {list(actual)} but GPT-2 requires {list(shape)}{hint}")
-        self.original = {k: v.clone() for k, v in sd.items()}
-        self.W = {k: v.float().contiguous() for k, v in sd.items()}
+        # original: as stored, never edited. W: the live float32 weights. Untouched parts of both are shared between
+        # workspaces, and any write, from anywhere, gives this model its own copy of what it changes.
+        self.original, self.W, self.weights_shared = model_weights(sd)
         self.modified: set[str] = set()
         self.norm_eps_overrides: dict[str, float] = {}
         self.version = 0

@@ -822,3 +822,12 @@ table.t tr.click:hover td { background: var(--surface-2); }
 .build-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 12px; }
 .build-form .field { min-width: 0; }
 .build-form .field .input { width: 100%; }
+
+/* ---------- when the server does not answer ---------- */
+.conn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.conn-words { display: grid; gap: 4px; flex: 1 1 260px; min-width: 0; }
+.conn h1 { font-size: 21px; }
+.conn h2 { font-size: 15.5px; font-weight: 600; }
+.conn p { color: var(--text-2); max-width: 64ch; text-wrap: pretty; }
+.conn-page { flex-direction: column; align-items: flex-start; padding: 24px; gap: 14px; }
+.conn-page .conn-words { flex: none; gap: 8px; }

@@ -123,7 +123,7 @@ test("a lost start reply counts only if the server shows that lesson with a save
     reply.start = () => { Object.assign(server, held); lose(); };
     assert.equal(await actions.openLesson(0), opens);
     assert.equal(lesson(), opens ? 0 : null);
-    assert.equal(change()?.error ?? null, opens ? null : "connection lost");
+    assert.equal(change()?.error ?? null, opens ? null : "Glassbox can’t be reached right now.");
   }
 });
 

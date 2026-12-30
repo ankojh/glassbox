@@ -5,6 +5,8 @@ import asyncio
 import base64
 import contextvars
 import copy
+import functools
+import gc
 import hashlib
 import json
 import math
@@ -21,6 +23,7 @@ from urllib.parse import unquote, urlparse
 
 import torch
 from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -149,6 +152,7 @@ from lab import multimodal as MULTIMODALMOD  # noqa: E402
 from lab import runtime as RUNTIMEMOD  # noqa: E402
 from lab import features as FEATURESMOD  # noqa: E402
 from lab import lessons as LESSONSMOD  # noqa: E402
+from lab import memory as MEMMOD  # noqa: E402
 from lab.model import ACTIVATIONS, Model  # noqa: E402
 from lab.sampler import DEFAULT_SAMPLER, STAGES  # noqa: E402
 from lab.session import Session  # noqa: E402
@@ -174,6 +178,13 @@ WORKSPACE_COOKIE = "glassbox_workspace"
 WORKSPACE_HEADER = "x-lab-workspace"
 WORKSPACE_TTL = WSMOD.env_float("LAB_WORKSPACE_TTL", 3600.0, minimum=0.0)
 MAX_WORKSPACES = WSMOD.env_int("LAB_MAX_WORKSPACES", 8, minimum=1)
+# An open page asks for something every 15 seconds, and a hidden one about once a minute. A workspace silent for this
+# long belongs to a page that is gone or asleep, so its place may go to somebody else.
+WORKSPACE_SILENCE = WSMOD.env_float("LAB_WORKSPACE_SILENCE", 300.0, minimum=0.0)
+# Silent workspaces with unsaved changes stay in memory beside the open places, up to this many.
+MAX_KEPT_WORKSPACES = WSMOD.env_int("LAB_MAX_KEPT_WORKSPACES", 8, minimum=0)
+KEEP_FREE_BYTES = WSMOD.env_int("LAB_KEEP_FREE_BYTES", 2 * 1024 * 1024 * 1024, minimum=0)
+FULL_RETRY_SECONDS = 15
 MAX_REQUEST_BYTES = WSMOD.env_int("LAB_MAX_REQUEST_BYTES", 64 * 1024 * 1024, minimum=1024)
 LEGACY_NOTEBOOK_DIR = Path(os.environ.get("LAB_NOTEBOOK_DIR") or (ROOT / "notebook-data"))
 
@@ -866,10 +877,38 @@ class WorkspaceState:
         self.created_at = time.time()
         self.last_used = self.created_at
         self.closed = False
+        self.requests = 0  # being answered now
+        self.unsaved = False  # may hold something that exists nowhere else
+        self.use_lock = threading.Lock()
         self.model_lock = threading.RLock()
         self.model_swap: dict[str, Any] | None = None
         self.last_model_recovery: dict[str, Any] | None = None
         self.model_revision_log: list[dict[str, Any]] = []
+
+    def enter(self, writes: bool = False) -> bool:
+        """Start answering a request here. False if the workspace was closed in the meantime."""
+        with self.use_lock:
+            if self.closed:
+                return False
+            self.requests += 1
+            self.unsaved = self.unsaved or writes
+        return True
+
+    def leave(self) -> None:
+        with self.use_lock:
+            self.requests -= 1
+            self.last_used = time.time()
+
+    def silent(self, now: float, seconds: float) -> bool:
+        return self.requests == 0 and now - self.last_used >= seconds
+
+    def close_if_silent(self, now: float, seconds: float, *, saved_only: bool) -> bool:
+        """Close unless a request is being answered or, with ``saved_only``, something unsaved may be in here."""
+        with self.use_lock:
+            if self.closed or not self.silent(now, seconds) or (saved_only and self.unsaved):
+                return False
+            self.closed = True
+            return True
 
     def touch(self, now: float | None = None) -> None:
         self.last_used = time.time() if now is None else float(now)
@@ -880,10 +919,15 @@ class WorkspaceState:
             pass
 
 
+# Code and libraries never become garbage. Leaving them out keeps the collection after a workspace closes short.
+# This must come before the first model is loaded, or that one could never be collected.
+gc.collect()
+gc.freeze()
 _PREBUILT_RUNTIME: Runtime | None = _build_prebuilt_runtime()
 _DEFAULT_RUNTIME: Runtime | None = _PREBUILT_RUNTIME
 _WORKSPACES: dict[str, WorkspaceState] = {}
 _WORKSPACES_LOCK = threading.RLock()
+TRIMMER = MEMMOD.Trimmer()
 _MODEL_DELETE_LOCK = threading.Lock()
 _CURRENT_RT: contextvars.ContextVar[Runtime | None] = contextvars.ContextVar("lab_workspace_runtime", default=None)
 _CURRENT_WS: contextvars.ContextVar["WorkspaceState | None"] = contextvars.ContextVar("lab_workspace_state", default=None)
@@ -1365,6 +1409,52 @@ def _cleanup_workspace(ws: WorkspaceState) -> None:
     # untouched: only live/volatile runtime state is released on idle expiry.
 
 
+def _make_room(now: float, *, release: bool = True) -> None:
+    """Find a place for one more workspace, or say that Glassbox is full. Call with ``_WORKSPACES_LOCK`` held.
+
+    When every place is taken, the workspaces silent longest are released first, but only those where nothing unsaved
+    can be lost. A silent workspace that may hold unsaved changes stays as it is, running jobs included, and stops
+    counting as a taken place while there is memory for it.
+    """
+    def held() -> list[WorkspaceState]:
+        return [ws for ws in _WORKSPACES.values() if not ws.closed]
+
+    def full() -> WSMOD.WorkspaceError:
+        return WSMOD.WorkspaceError(
+            "quota_exceeded", "Glassbox is full right now. A place opens up when somebody leaves.",
+            status=429, reason="workspace_quota_exceeded", max_workspaces=MAX_WORKSPACES,
+            retry_after_seconds=FULL_RETRY_SECONDS,
+        )
+
+    if len(held()) < MAX_WORKSPACES:
+        return
+    if sum(not ws.silent(now, WORKSPACE_SILENCE) for ws in held()) >= MAX_WORKSPACES:
+        raise full()
+    can_go = sorted((ws for ws in held() if not ws.unsaved and ws.silent(now, WORKSPACE_SILENCE)), key=lambda ws: ws.last_used)
+    if not release:
+        if can_go:
+            return
+    else:
+        for ws in can_go:
+            if len(held()) < MAX_WORKSPACES:
+                break
+            if ws.close_if_silent(now, WORKSPACE_SILENCE, saved_only=True):
+                _WORKSPACES.pop(ws.id, None)
+                TRIMMER.released(functools.partial(_cleanup_workspace, ws))
+    count = len(held())
+    if count < MAX_WORKSPACES:
+        return
+    free = MEMMOD.free_bytes()
+    if count >= MAX_WORKSPACES + MAX_KEPT_WORKSPACES or (free is not None and free < KEEP_FREE_BYTES):
+        raise full()
+
+
+def _check_room() -> None:
+    """Refuse a new visitor before anything is written for them, so waiting for a place leaves nothing behind."""
+    with _WORKSPACES_LOCK:
+        _make_room(time.time(), release=False)
+
+
 def _create_workspace(
     owner_hash: str,
     owner_dir: Path,
@@ -1376,12 +1466,10 @@ def _create_workspace(
     now = time.time() if now is None else float(now)
     _expire_stale_workspaces(now)
     with _WORKSPACES_LOCK:
-        active = [ws for ws in _WORKSPACES.values() if not ws.closed]
-        if len(active) >= MAX_WORKSPACES:
-            raise WSMOD.WorkspaceError(
-                "quota_exceeded", f"workspace quota reached ({MAX_WORKSPACES} active workspaces)",
-                status=429, reason="workspace_quota_exceeded", max_workspaces=MAX_WORKSPACES,
-            )
+        same = _WORKSPACES.get(workspace_id) if workspace_id else None
+        if same is not None and not same.closed and same.owner_hash == owner_hash:
+            return same  # Two requests of one returning page: the first already opened it.
+        _make_room(now)
         token = workspace_id
         if token is None:
             token = WSMOD.new_workspace_id()
@@ -1420,13 +1508,12 @@ def _expire_stale_workspaces(now: float | None = None) -> list[str]:
     with _WORKSPACES_LOCK:
         expired = [
             ws for ws in list(_WORKSPACES.values())
-            if not ws.closed and now - ws.last_used > WORKSPACE_TTL
+            if ws.close_if_silent(now, WORKSPACE_TTL, saved_only=False)
         ]
         for ws in expired:
-            ws.closed = True
             _WORKSPACES.pop(ws.id, None)
     for ws in expired:
-        _cleanup_workspace(ws)
+        TRIMMER.released(functools.partial(_cleanup_workspace, ws))
     return [ws.id for ws in expired]
 
 
@@ -1479,6 +1566,7 @@ def _reaper_loop() -> None:
 
 
 threading.Thread(target=_reaper_loop, name="workspace-reaper", daemon=True).start()
+TRIMMER.start()
 
 
 def _scope_headers(scope: dict[str, Any]) -> dict[str, str]:
@@ -1521,13 +1609,38 @@ def _origin_allowed(scope: dict[str, Any], headers: dict[str, str]) -> bool:
     return True
 
 
+def _is_open_already(headers: dict[str, str]) -> bool:
+    """Whether the request names a workspace that is live, so finding it takes no time."""
+    if _legacy_globals_patched():
+        return True
+    token = headers.get(WORKSPACE_HEADER) or _cookie_value(headers, WORKSPACE_COOKIE)
+    ws = _WORKSPACES.get(token.strip()) if token else None
+    return ws is not None and not ws.closed
+
+
+# These requests only read, or write to the visitor's saved files. Every other one may leave something behind that
+# exists nowhere else: a changed weight, a prompt, a lesson, a running job. A new route counts as such until listed here.
+_KEEPS_NOTHING = {
+    "/api/tokenize", "/api/bpe", "/api/text/inspect", "/api/compose/preview", "/api/builder/preview",
+    "/api/positions/table", "/api/neighbors", "/api/embeddings/values", "/api/embeddings/neighbors",
+    *(f"/api/{part}/inspect" for part in (
+        "embeddings", "norms", "qkv", "positions", "scores", "mix", "mlp", "readout", "sampling", "cache", "weights")),
+}
+_SAVED_FILES = ("/api/files", "/api/workspace/files")
+
+
+def _may_leave_unsaved(method: str, path: str) -> bool:
+    if method in ("GET", "HEAD", "OPTIONS") or path in _KEEPS_NOTHING:
+        return False
+    return not any(path == root or path.startswith(root + "/") for root in _SAVED_FILES)
+
+
 def _resolve_workspace(headers: dict[str, str]) -> tuple[WorkspaceState, str | None, str | None]:
     now = time.time()
     if _legacy_globals_patched():
         ws = _patched_workspace()
         ws.touch(now)
         return ws, None, None
-    _expire_stale_workspaces(now)
     owner_token, owner_hash, owner_dir = _owner_from_headers(headers)
     owner_valid = owner_token is not None and owner_hash is not None and owner_dir is not None
     header_tok = headers.get(WORKSPACE_HEADER)
@@ -1572,10 +1685,18 @@ def _resolve_workspace(headers: dict[str, str]) -> tuple[WorkspaceState, str | N
         return ws, ws.id, None
     # No valid owner capability: create a fresh owner + runtime workspace.  Legacy
     # local records are never inherited by a first cookie/client.
+    _check_room()
     owner_token, owner_dir = _create_owner(now)
     owner_hash = WSMOD.owner_storage_id(owner_token)
     ws = _create_workspace(owner_hash, owner_dir, now=now)
     return ws, ws.id, owner_token
+
+
+def _workspace_error_headers(exc: WSMOD.WorkspaceError) -> dict[str, str]:
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if "retry_after_seconds" in exc.details:
+        headers["Retry-After"] = str(int(exc.details["retry_after_seconds"]))
+    return headers
 
 
 def _workspace_error_body(exc: WSMOD.WorkspaceError) -> dict[str, Any]:
@@ -1591,7 +1712,7 @@ def _workspace_error_body(exc: WSMOD.WorkspaceError) -> dict[str, Any]:
             "status": int(exc.status),
             "details": details,
             "recovery": {
-                "action": "fix_request" if exc.status < 500 else "refresh_and_retry",
+                "action": "fix_request" if exc.status < 500 and exc.status != 429 else "refresh_and_retry",
                 "reason": str(details.get("reason") or exc.code),
                 "retryable": bool(exc.status >= 500 or exc.status == 429),
                 "message": exc.message,
@@ -1756,14 +1877,26 @@ class LabIsolationMiddleware:
             # sets both HttpOnly cookies on its own response.
             await _send_security_wrapped(lambda sw: self.app(scope, receive, sw))
             return
+        TRIMMER.used()
         try:
-            ws, set_ws_cookie, set_owner_cookie = _resolve_workspace(headers)
-            rt = ws.runtime
+            while True:
+                if _is_open_already(headers):
+                    found = _resolve_workspace(headers)
+                else:  # Opening one loads a model. The other visitors' requests go on meanwhile.
+                    found = await run_in_threadpool(_resolve_workspace, headers)
+                if found[0].enter(_may_leave_unsaved(method, path)) or _legacy_globals_patched():
+                    break
         except WSMOD.WorkspaceError as exc:
-            await JSONResponse(status_code=exc.status, content=_workspace_error_body(exc), headers={
-                "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-            })(scope, receive, send)
+            await JSONResponse(status_code=exc.status, content=_workspace_error_body(exc),
+                               headers=_workspace_error_headers(exc))(scope, receive, send)
             return
+        try:
+            await self._answer(scope, receive, send, headers, path, *found)
+        finally:
+            found[0].leave()
+
+    async def _answer(self, scope, receive, send, headers, path, ws, set_ws_cookie, set_owner_cookie):
+        rt = ws.runtime
         if path not in _MODEL_STALE_EXEMPT_EXACT and not path.startswith("/api/corpus") and not path.startswith("/api/vocab") and not path.startswith("/api/batch") and not path.startswith("/api/eval"):
             raw_rev = headers.get("x-lab-model-revision")
             if raw_rev is not None:
@@ -1831,7 +1964,7 @@ app.add_middleware(LabIsolationMiddleware)
 
 @app.exception_handler(WSMOD.WorkspaceError)
 async def workspace_error_handler(request: Request, exc: WSMOD.WorkspaceError):
-    return JSONResponse(status_code=exc.status, content=_workspace_error_body(exc))
+    return JSONResponse(status_code=exc.status, content=_workspace_error_body(exc), headers=_workspace_error_headers(exc))
 
 
 @app.exception_handler(REGMOD.RegistryError)
@@ -3272,6 +3405,7 @@ def _swap_workspace_model(ws: WorkspaceState, model_id: str, *, expected: int | 
         old.shutdown()
     except Exception:
         pass
+    TRIMMER.released()
     return {
         **payload,
         "ok": True,
@@ -6819,6 +6953,7 @@ def model_unload(body: dict = Body(default={})):
         old.shutdown()
     except Exception:
         pass
+    TRIMMER.released()
     return {
         **payload,
         "ok": True,
@@ -6850,6 +6985,7 @@ def workspace_open(request: Request, body: dict = Body(default={})):
         owner_token = owner_cookie
         owner_dir = _owner_dir(owner_token)
     else:
+        _check_room()
         owner_token, owner_dir = _create_owner()
     owner_hash = WSMOD.owner_storage_id(owner_token)
     force_new = str(request.headers.get("x-lab-new-workspace", "")).strip().lower() in ("1", "true", "yes")
@@ -6881,7 +7017,7 @@ def workspace_delete():
     with _WORKSPACES_LOCK:
         ws.closed = True
         _WORKSPACES.pop(ws.id, None)
-    _cleanup_workspace(ws)
+    TRIMMER.released(functools.partial(_cleanup_workspace, ws))
     resp = JSONResponse(content={
         "ok": True, "deleted": True, "workspace_id": ws.id, "legacy": False,
         "persistent_saved_data_deleted": False,
