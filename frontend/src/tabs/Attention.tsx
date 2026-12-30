@@ -115,7 +115,7 @@ function SentenceAttention() {
         </button>
       )}
       <figcaption className="faint">
-        A head is one of several small searches in each layer. Darker shading and a higher percentage mean this head looks at that token more. The outlined token is the one looking. Click any token to see where it looks. Layers and heads are counted from 0.
+        A head is one of several small searches in each layer. Darker shading and a higher percentage mean this head looks at that token more. The outlined token is the one looking. Click any token to see where it looks. Layers, heads and tokens are counted from 0 here, so token #{qPos} is token {qPos + 1} in Flow.
       </figcaption>
     </figure>
   );

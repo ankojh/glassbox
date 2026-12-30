@@ -516,6 +516,16 @@ function stages(W: Walk) {
   return stagesOn(preview, cfg).map((s) => ({ ...s, label: names[s.stage] ?? s.stage.replaceAll("_", " ") }));
 }
 
+/** The common settings in a few words, for a reader who has not met them. */
+function meaningOf(stage: string, cfg: Walk["j"]["cfg"]): string | null {
+  switch (stage) {
+    case "temperature": return cfg.temperature < 1 ? "A temperature below 1 favours the leader." : cfg.temperature > 1 ? "A temperature above 1 gives the others more chance." : null;
+    case "top_k": return `Top-k keeps only the ${cfg.top_k} likeliest.`;
+    case "top_p": return `Top-p keeps the likeliest until they reach ${chance(cfg.top_p)} together.`;
+    default: return null;
+  }
+}
+
 function Settings({ W }: Props) {
   const [temperature, setTemperature] = useState(1);
   const { j, acts } = W, { preview } = j;
@@ -523,6 +533,7 @@ function Settings({ W }: Props) {
   const stageList = stages(W);
   const active = stageList.slice(1);
   const hasUncertain = stageList.some((s) => s.uncertain);
+  const meanings = preview.approximate || preview.greedy ? [] : active.flatMap((s) => meaningOf(s.stage, W.j.cfg) ?? []);
   const before = useMemo(() => lineOf(j.flow), [j.flow]);
   const after = useMemo(() => lineOf({ top: preview.rows }), [preview.rows]);
   return (
@@ -568,6 +579,7 @@ function Settings({ W }: Props) {
               ? <>Your settings ({active.map((s) => s.label).join(" · ")}) leave <b>{many(preview.alive, "token")}</b> in play.</>
               : <>Your settings keep the model’s own chances across <b>{many(preview.alive, "token")}</b>.</>}
       </Line>
+      {meanings.length > 0 && <p className="w-note">{meanings.join(" ")}</p>}
       <Legend items={[
         { color: "var(--fi-spark)", label: "Leading token" },
         { color: "light-dark(#b9c3d6, #55617a)", label: "Other tokens" },

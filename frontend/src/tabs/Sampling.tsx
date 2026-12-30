@@ -435,6 +435,7 @@ function ChancesPicture({ rec, loading, error, retry, temp, setTemp, onCommitTem
         <figcaption className="faint">
           {rest >= 0.0005 && <>All the other tokens share the remaining <strong>{pct(rest)}</strong>. </>}
           Filters, penalties and bans can still change this before a token is drawn.
+          {!greedy && Math.abs(temp - 1) > 0.001 && <> Flow shows the model’s own chances first, before temperature, so they differ.</>}
         </figcaption>
       )}
     </figure>

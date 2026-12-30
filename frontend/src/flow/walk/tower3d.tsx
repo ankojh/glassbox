@@ -124,7 +124,7 @@ export function TowerControls({ W, from, to, at, onPick }: TowerProps) {
       </div>
       {guess && guess.id !== finalFav.id && (
         <p className="w-note">
-          Intermediate guess ({quotedWord(guess.text)}) is a readout after {slotCaption}, before the remaining layers refine the notes toward {quotedWord(finalFav.text)}.
+          Intermediate guess ({quotedWord(guess.text)}) is what the model would say if it stopped after {slotCaption}. The remaining layers still change the notes, and end at {quotedWord(finalFav.text)}.
         </p>
       )}
       {lo < hi && onPick && (

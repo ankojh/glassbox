@@ -304,7 +304,7 @@ function Widen({ W }: Props) {
         label={`${count(m.width)} neurons grouped into bars. Neuron ${active.n} ${activeWhich === "content" ? "second sum" : "first sum"} is ${shownVal === null ? "missing" : short(shownVal)}.`}
       />
       <Line>
-        {count(m.d_model)} notes spread into <b>{count(m.width)} neurons</b>. Neuron <b>{active.n}</b>’s{" "}
+        Each of <b>{count(m.width)} neurons</b> mixes all {count(m.d_model)} notes into one sum, with its own learned weights. Neuron <b>{active.n}</b>’s{" "}
         {activeWhich === "content" ? "second sum" : "first sum"} for {W.me} is{" "}
         <b>{shownVal === null ? "—" : short(shownVal)}</b>
         {shownVal === 0 && " (exact zero)"}.
@@ -497,7 +497,7 @@ function Bend({ W }: Props) {
       <Line>
         {m.activation === "identity"
           ? <>No curve is applied here: neuron <b>{active.n}</b> passes {short(gateVal)} straight through.</>
-          : <><b>{name}</b> turns neuron <b>{active.n}</b>’s {short(gateVal)} into <b>{short(openedVal)}</b>{isGated ? `, then multiplies by ${short(active.up!)}` : ""}.</>}
+          : <><b>{name}</b> turns neuron <b>{active.n}</b>’s {short(gateVal)} into <b>{short(openedVal)}</b>{isGated ? `. That is how far it opens. The neuron’s second sum, ${short(active.up!)}, is multiplied by it` : ""}.</>}
       </Line>
       {(clippedToZero || active.isZeroAct || active.productOk === false) && (
         <p className="w-note wt-bend-note" role="status">

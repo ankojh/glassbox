@@ -365,7 +365,7 @@ const LESSON_LIST: Lesson[] = [
         challenge: "prompt_next_token_challenge",
       },
     ],
-    takeaway: "Softmax raises e to each score (logit) and divides by the total, so the chances add up to 1. Greedy sampling takes the largest (the argmax). All these numbers were computed by the loaded model.",
+    takeaway: "Softmax raises e (about 2.718) to each score (logit) and divides by the total, so the chances add up to 1. Greedy sampling takes the largest (the argmax). All these numbers were computed by the loaded model.",
   },
   {
     id: "change-head", title: "Change one attention head", tab: "attention", minutes: 5,
