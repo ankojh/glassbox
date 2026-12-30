@@ -48,6 +48,41 @@ test("another limit is not mistaken for a full server, and keeps its own words",
   assert.equal(e.message, "file quota reached");
 });
 
+test("an opening that fails in any way can be tried again", async () => {
+  for (const bad of [answer(200, "<html>hello</html>"), answer(200, {}), answer(503, "down")]) {
+    globalThis.fetch = bad;
+    await caught(api.ensureWorkspace(true));
+    globalThis.fetch = answer(200, { workspace_id: "again" });
+    assert.equal(await api.ensureWorkspace(), "again");
+    globalThis.fetch = bad;
+  }
+});
+
+test("an answer that never comes is given up and asked for again, also while opening", async () => {
+  const usual = api.patience.ms;
+  api.patience.ms = 30;
+  const keep = setTimeout(() => {}, 5000); // The limit alone does not keep Node running.
+  const never = (url, { signal }) => new Promise((_, no) => {
+    if (signal.aborted) no(signal.reason);
+    else signal.addEventListener("abort", () => no(signal.reason));
+  });
+  try {
+    globalThis.fetch = never;
+    assert.equal(api.troubleOf(await caught(api.ensureWorkspace(true))), "unreachable");
+    globalThis.fetch = answer(200, { workspace_id: "w2" });
+    assert.equal(await api.ensureWorkspace(), "w2");
+    globalThis.fetch = never;
+    for (const path of ["/info", "/state"]) assert.equal(api.troubleOf(await caught(api.api.get(path))), "unreachable");
+    const stop = new AbortController();
+    const asked = caught(api.api.get("/state", undefined, { signal: stop.signal }));
+    stop.abort();
+    assert.equal((await asked).name, "AbortError");
+  } finally {
+    clearTimeout(keep);
+    api.patience.ms = usual;
+  }
+});
+
 test("a cancelled request is not trouble", async () => {
   const heard = [];
   const stop = api.onTrouble((t) => heard.push(t));

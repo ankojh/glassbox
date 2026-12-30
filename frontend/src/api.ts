@@ -50,10 +50,20 @@ function report(e: ApiError): ApiError {
   return e;
 }
 
+/** The page can't go on without these, so an answer that never comes is given up, and asked for again. */
+const NEEDED = ["/api/workspace/open", "/api/info", "/api/state"];
+export const patience = { ms: 30000 };
+function limited(url: string, signal?: AbortSignal | null): AbortSignal | null | undefined {
+  if (!NEEDED.includes(url) || !AbortSignal.timeout) return signal;
+  const limit = AbortSignal.timeout(patience.ms);
+  if (!signal) return limit;
+  return AbortSignal.any ? AbortSignal.any([signal, limit]) : signal;
+}
+
 /** fetch, with a plain sentence instead of the browser's own when no answer comes. A cancelled request stays cancelled. */
 async function reach(url: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init);
+    return await fetch(url, { ...init, signal: limited(url, init.signal) });
   } catch (e: any) {
     if (init.signal?.aborted || e?.name === "AbortError") throw e;
     throw report(new ApiError(UNREACHABLE));
@@ -130,33 +140,24 @@ export async function ensureWorkspace(forceNew = false): Promise<string> {
   }
   if (forceNew) clearTabWorkspace();
   if (!workspacePromise) {
-    workspacePromise = (async () => {
-      let r: Response;
-      try {
-        r = await reach("/api/workspace/open", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Lab-New-Workspace": "1" },
-          body: JSON.stringify({}),
-          credentials: "same-origin",
-        });
-      } catch (e) {
-        workspacePromise = null;
-        throw e;
-      }
-      if (!r.ok) {
-        workspacePromise = null;
-        throw await refused(r);
-      }
+    const opening = (async () => {
+      const r = await reach("/api/workspace/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Lab-New-Workspace": "1" },
+        body: JSON.stringify({}),
+        credentials: "same-origin",
+      });
+      if (!r.ok) throw await refused(r);
       const data = await r.json();
       rememberModelRevisionFrom(data);
       const token = String(data?.workspace_id || "");
-      if (!token) {
-        workspacePromise = null;
-        throw new ApiError("workspace open returned no workspace id");
-      }
+      if (!token) throw new ApiError("workspace open returned no workspace id");
       storeTabWorkspace(token);
       return token;
     })();
+    workspacePromise = opening;
+    // However it failed, the next request must be able to try again.
+    opening.catch(() => { if (workspacePromise === opening) workspacePromise = null; });
   }
   return workspacePromise;
 }

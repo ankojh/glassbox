@@ -189,6 +189,85 @@ def test_a_page_that_still_calls_keeps_its_place(places):
     assert a.ws and not b.ws and c.ws
 
 
+def test_short_of_memory_refuses_even_with_places_left(places):
+    a = Visitor()
+    places.setattr(server.MEMMOD, "free_bytes", lambda: 1)
+    assert Visitor().opened.status_code == 429
+    assert a.ws
+    places.setattr(server.MEMMOD, "free_bytes", lambda: server.LEAST_FREE_BYTES)
+    assert Visitor().opened.status_code == 200
+
+
+@pytest.mark.parametrize("how", ["delete", "expire"])
+def test_a_closing_workspace_is_counted_before_its_place_is_free(places, how):
+    a = Visitor()
+    taken = []
+
+    class Watched(memory.Trimmer):
+        def released(self, close=None):
+            taken.append(server._WORKSPACES_LOCK._is_owned())
+            super().released(close)
+
+    places.setattr(server, "TRIMMER", Watched(trim=lambda: None))
+    if how == "delete":
+        a.post("/workspace/delete")
+    else:
+        a.leave_for(server.WORKSPACE_TTL + 1)
+        server._expire_stale_workspaces()
+    assert not server._WORKSPACES and taken == [True] and server.TRIMMER.closing()
+    server.TRIMMER.run_once()
+
+
+def test_the_last_one_closed_counts_until_its_memory_is_back(places):
+    a = Visitor()
+    trimmer = memory.Trimmer(trim=lambda: None)  # Its thread is not started, so nothing is cleaned up by itself.
+    places.setattr(server, "TRIMMER", trimmer)
+    places.setattr(server.MEMMOD, "free_bytes", lambda: 1)
+    assert a.post("/workspace/delete").status_code == 200
+    assert not server._WORKSPACES and trimmer.closing()
+    asked = time.monotonic()
+    assert Visitor().opened.status_code == 429
+    assert trimmer.closing() and time.monotonic() - asked < 2  # refused at once, without cleaning up itself
+    trimmer.run_once()
+    assert not trimmer.closing()
+    assert Visitor().opened.status_code == 200  # the first one always gets in
+
+
+def test_losing_the_last_place_to_another_visitor_leaves_no_record(places):
+    _a, _b = Visitor(), Visitor()
+    before = sorted(p.name for p in server.OWNERS_ROOT.iterdir())
+    places.setattr(server, "_check_room", lambda: None)  # It was free a moment ago.
+    assert TestClient(server.app).post("/api/workspace/open", headers=NEW).status_code == 429
+    assert TestClient(server.app).get("/api/state").status_code == 429
+    assert sorted(p.name for p in server.OWNERS_ROOT.iterdir()) == before
+
+
+def test_a_late_second_close_leaves_the_reopened_workspace_alone(places):
+    a = Visitor()
+    old = a.ws
+    assert a.post("/workspace/delete").status_code == 200
+    a.get("/state")
+    assert a.ws is not None and a.ws is not old
+    places.setattr(server, "current_workspace", lambda: old)
+    assert server.workspace_delete().status_code == 200
+    assert a.ws is not None and not a.ws.closed
+
+
+def test_the_first_visitors_model_is_let_go_after_an_unload(places):
+    import weakref
+
+    v = Visitor()
+    places.setattr(server, "_DEFAULT_RUNTIME", v.ws.runtime)
+    gone = weakref.ref(v.ws.runtime.model)
+    assert v.post("/model/unload").status_code == 200
+    for _ in range(50):
+        gc.collect()
+        if gone() is None:
+            break
+        time.sleep(0.1)
+    assert gone() is None
+
+
 def test_a_request_being_answered_keeps_the_place(places):
     a, b = Visitor(), Visitor()
     assert a.ws.enter()

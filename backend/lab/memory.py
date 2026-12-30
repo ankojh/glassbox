@@ -162,6 +162,7 @@ class Trimmer:
         self._wake = threading.Event()
         self._busy = False
         self._jobs: list[Callable[[], Any]] = []
+        self._closing = 0  # jobs asked for whose memory has not been handed back
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
 
@@ -178,9 +179,13 @@ class Trimmer:
         with self._lock:
             if close is not None:
                 self._jobs.append(close)
+                self._closing += 1
         self._wake.set()
 
-    def finish(self) -> None:
+    def closing(self) -> bool:
+        return self._closing > 0
+
+    def finish(self) -> int:
         with self._lock:
             jobs, self._jobs = self._jobs, []
         for job in jobs:
@@ -188,19 +193,25 @@ class Trimmer:
                 job()
             except Exception:
                 pass
+        return len(jobs)
 
-    def run_once(self, *, collect: bool = True) -> None:
-        self.finish()
-        if collect:
-            gc.collect()
-        if self.trim is not None:
-            self.trim()
+    def run_once(self, *, collect: bool = True, finished: int = 0) -> None:
+        finished += self.finish()
+        try:
+            if collect:
+                gc.collect()
+            if self.trim is not None:
+                self.trim()
+        finally:
+            with self._lock:
+                self._closing -= finished
 
     def _loop(self) -> None:
         while True:
+            finished = 0
             woken = self._wake.wait(self.every)
             if woken:
-                self.finish()
+                finished = self.finish()
                 # The request that let go still holds what it is answering with. Several closing together count once.
                 time.sleep(self.settle)
                 self._wake.clear()
@@ -208,6 +219,6 @@ class Trimmer:
                 continue
             self._busy = False
             try:
-                self.run_once(collect=woken)
+                self.run_once(collect=woken, finished=finished)
             except Exception:
                 pass
