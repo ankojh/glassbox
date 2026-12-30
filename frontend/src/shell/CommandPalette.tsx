@@ -141,7 +141,7 @@ export function commandItems(arch: any, special: ModelShape["special"], operatio
       id: `op:${o.id}`, group: "Operations", title: o.title, desc: o.desc,
       find: o.find,
       run: () => {
-        setLearnFocus({ kind: "operation", query: o.title, nonce: Date.now() });
+        setLearnFocus({ kind: "operation", query: o.title, id: `op-${o.id}`, nonce: Date.now() });
         useLab.getState().setTab("learn");
       },
     });
@@ -151,7 +151,7 @@ export function commandItems(arch: any, special: ModelShape["special"], operatio
       id: `gloss:${key}`, group: "Glossary", title: entry.title, desc: entry.what,
       find: glossaryEntry([key, entry]),
       run: () => {
-        setLearnFocus({ kind: "glossary", query: entry.title, nonce: Date.now() });
+        setLearnFocus({ kind: "glossary", query: entry.title, id: `gloss-${key}`, nonce: Date.now() });
         useLab.getState().setTab("learn");
       },
     });

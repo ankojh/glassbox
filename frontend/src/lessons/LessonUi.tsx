@@ -42,7 +42,8 @@ export function StatusPill({ status }: { status: ChallengeStatus["status"] }) {
   return <span className={`pill ${cls}`}>{label}</span>;
 }
 
-export function OpMath({ opId, compact = false }: { opId: string; compact?: boolean }) {
+/** `folds` puts the steps, units, table and caveats behind questions, and leaves the title to the heading above. */
+export function OpMath({ opId, compact = false, folds = false }: { opId: string; compact?: boolean; folds?: boolean }) {
   const data = useLessons((s) => s.data);
   const loading = useLessons((s) => s.loading);
   const op: LessonOperation | undefined = data?.operations?.find((o) => o.id === opId);
@@ -57,11 +58,12 @@ export function OpMath({ opId, compact = false }: { opId: string; compact?: bool
   }
   const supported = op.support?.supported !== false;
   const source = sourceOf(op), measured = source?.kind === "measured";
+  const part = (question: string, body: React.ReactNode) => folds ? <details className="op-fold"><summary>{question}</summary>{body}</details> : body;
   return (
     <section className={`op-math${compact ? " compact" : ""}`} data-testid={`op-math-${opId}`} aria-label={`${op.title} operation`}>
       <div className="op-head">
         <div>
-          <b>{op.title}</b>{" "}
+          {!folds && <><b>{op.title}</b>{" "}</>}
           {measured && <span className="pill mono">rev {op.model_revision} / sess {op.revision}</span>}{" "}
           {supported ? <span className={`pill ${measured ? "ok" : "accent"}`} data-testid={`op-source-${opId}`}>{source?.label ?? "worked example"}</span> : <span className="pill danger">not for this model</span>}
         </div>
@@ -72,7 +74,7 @@ export function OpMath({ opId, compact = false }: { opId: string; compact?: bool
         <>
           {source && <p className="small"><b>{source.note}</b></p>}
           {op.definition && <p className="small muted">{op.definition}</p>}
-          <div className="op-meta small">
+          {part("Which units and shapes does it use?", <div className="op-meta small">
             {op.units && <div><b>Units:</b> {op.units}</div>}
             {op.shapes?.length ? (
               <div className="op-shapes">
@@ -82,34 +84,34 @@ export function OpMath({ opId, compact = false }: { opId: string; compact?: bool
                 ))}
               </div>
             ) : null}
-          </div>
+          </div>)}
           <div className="op-equation">
             <div className="op-expr mono">{op.formula.expression}</div>
-            <ol className="op-steps">
+            {part("How is it worked out, step by step?", <ol className="op-steps">
               {(op.formula.steps || []).map((st, i) => (
                 <li key={`${st.label}-${i}`}>
                   <span className="op-step-label">{st.label}</span>
                   <code>{st.substituted}</code>
                 </li>
               ))}
-            </ol>
+            </ol>)}
             <div className="op-result mono" data-testid={`op-result-${opId}`}>{op.formula.result}</div>
           </div>
           {!compact && (
             <>
-              {op.assumptions?.length ? (
+              {op.assumptions?.length ? part("What does it assume?",
                 <div className="op-list">
                   <b>Assumptions</b>
                   <ul>{op.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
                 </div>
               ) : null}
-              {op.misconceptions?.length ? (
+              {op.misconceptions?.length ? part("What do people often get wrong?",
                 <div className="op-list op-misconceptions">
                   <b>Common misconceptions</b>
                   <ul>{op.misconceptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
                 </div>
               ) : null}
-              {op.live_rows?.length ? (
+              {op.live_rows?.length ? part("Which numbers are behind it?",
                 <div className="op-table-wrap">
                   <table className="t small" data-testid={`op-table-${opId}`}>
                     <thead>

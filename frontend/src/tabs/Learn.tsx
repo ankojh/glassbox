@@ -6,12 +6,15 @@ import { openPlace, pageTitle, placeName } from "../shell/sections";
 import { useLab, type TabId } from "../store";
 import { Card, TabHead } from "../components/ui";
 import { Info } from "../components/Info";
+import { reveal } from "../lib/reveal";
 import { useLessons } from "../lessons/store";
+import { sourceOf } from "../lessons/source";
 import { ChallengeBox, OpMath } from "../lessons/LessonUi";
 import { LESSONS } from "../tour/lessons";
 import { openLesson, useLessonWait } from "../tour/actions";
 import { useUi } from "../shell/store";
 import { WALK_HASH, savedStep, walkHash } from "../flow/walk/plan";
+import { LearnPath } from "./LearnPath";
 
 type Filter = "all" | "operations" | "glossary" | "concepts" | "lessons";
 const FILTERS: { v: Filter; l: string }[] = [
@@ -34,24 +37,38 @@ export function Learn() {
   const [filter, setFilter] = useState<Filter>("all");
   const wait = useLessonWait();
   const searchRef = useRef<HTMLInputElement>(null);
+  /** The item a link asked for. `waiting` once the search field has the focus until the examples arrive. */
+  const [target, setTarget] = useState<{ id?: string; section: string; waiting: boolean } | null>(null);
 
   useEffect(() => {
     if (!learnFocus) return;
     setFilter(learnFocus.kind === "operation" ? "operations" : learnFocus.kind === "glossary" ? "glossary" : learnFocus.kind === "concept" ? "concepts" : "all");
     setQ(learnFocus.query);
-    const t = window.setTimeout(() => {
-      const id = learnFocus.kind === "operation" ? "learn-operations" : learnFocus.kind === "glossary" ? "learn-glossary" : "learn-concepts";
-      const el = document.getElementById(id);
-      if (el) el.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
-      searchRef.current?.focus({ preventScroll: true });
-      // Used once: opening Learn later from the header starts at its heading, with nothing filtered.
-      useUi.getState().setLearnFocus(null);
-    }, 30);
-    return () => window.clearTimeout(t);
+    setTarget({ id: learnFocus.id, section: learnFocus.kind === "operation" ? "learn-operations" : learnFocus.kind === "glossary" ? "learn-glossary" : "learn-concepts", waiting: false });
+    // Used once: opening Learn later from the header starts at its heading, with nothing filtered.
+    useUi.getState().setLearnFocus(null);
   }, [learnFocus?.nonce]);
 
+  useEffect(() => {
+    if (!target) return;
+    const t = window.setTimeout(() => {
+      // While the examples were loading the reader may have moved on. Then the page stays where they are.
+      if (target.waiting && document.activeElement !== searchRef.current) return setTarget(null);
+      if (target.id && reveal(target.id)) return setTarget(null);
+      if (target.waiting) return;
+      document.getElementById(target.section)?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
+      searchRef.current?.focus({ preventScroll: true });
+      setTarget(target.id && !lessonsData ? { ...target, waiting: true } : null);
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [target, lessonsData]);
+  const search = (text: string) => { setTarget(null); setQ(text); };
+  const pick = (f: Filter) => { setTarget(null); setFilter(f); };
+
   const found = useMemo(() => searchLearn(q, lessonsData?.operations || []), [lessonsData, q]);
-  const ops = found.operations.map((x) => ({ op: x.item }));
+  const ops = found.operations.map((x) => x.item);
+  // Examples that do not match are hidden and kept, so an answer typed into an exercise is still there afterwards.
+  const everyOp = [...ops, ...(lessonsData?.operations || []).filter((o) => !ops.includes(o))];
   const glossEntries = found.glossary.map((x) => ({ key: x.item[0], entry: x.item[1], about: CONCEPTS.find((c) => c.id === x.item[1].learn) }));
   const concepts = found.concepts.map((x) => x.item);
   const lessonHits = found.lessons.map((x) => x.item);
@@ -72,31 +89,44 @@ export function Learn() {
   );
   const sections: Record<LearnKind, React.ReactNode> = {
     operations: (
-      <section id="learn-operations" className="learn-section" aria-label="Operations">
+      <section id="learn-operations" className="learn-section" aria-label="Operations" hidden={!show("operations")}>
         <div className="learn-section-head">
           <h2>Operations ({ops.length})</h2>
-          <span className="small faint">Worked examples with the formula, the units and common mistakes. Each one says whether its numbers come from the loaded model, a preview or a fixed example.</span>
+          <span className="small faint">Worked examples. Open one for its formula, steps and an exercise. Each one says whether its numbers come from the loaded model, a preview or a fixed example.</span>
         </div>
         {!lessonsData ? <p className="empty">Working out the examples…</p> : (
           <div className="learn-ops">
-            {ops.map(({ op }) => (
-              <Card
-                key={op.id}
-                title={<>{op.title} <Info term={op.id === "prompt_to_next_token" ? "softmax" : op.id === "change_head" ? "attention" : op.id === "find_cache_error" ? "kv_cache" : op.id === "build_tiny_model" ? "parameter" : "adam"} /></>}
-                hint={[pageTitle(op.tab as TabId), op.units].filter(Boolean).join(" · ")}
-                actions={<button type="button" className="btn sm" onClick={() => setTab(op.tab as TabId)}>Open {pageTitle(op.tab as TabId)} →</button>}
-              >
-                <div id={`op-${op.id}`} tabIndex={-1} className="learn-op-body">
-                  <OpMath opId={op.id} />
-                  {op.challenge && (
-                    <div className="learn-challenge-wrap">
-                      <div className="label-row"><span className="label">Exercise you can check</span><Info term="challenge_check" /></div>
-                      <ChallengeBox challengeId={op.challenge.id} />
+            {everyOp.map((op) => {
+              const passed = lessonsData.challenges.find((c) => c.id === op.challenge?.id)?.status === "passed";
+              return (
+                <details key={op.id} id={`op-${op.id}`} className="learn-op" hidden={!ops.includes(op)} data-testid={`learn-op-${op.id}`}>
+                  <summary>
+                    <h3>{op.title}</h3>
+                    <span className="learn-op-tags">
+                      {op.support?.supported === false ? <span className="pill danger">not for this model</span> : <span className="pill">{sourceOf(op)?.label ?? "worked example"}</span>}
+                      {op.challenge && <span className="pill">{passed ? "✓ exercise passed" : "exercise"}</span>}
+                    </span>
+                    {op.summary && <span className="learn-op-sum">{op.summary}</span>}
+                  </summary>
+                  <div className="learn-op-body">
+                    <div className="row">
+                      <button type="button" className="btn sm" onClick={() => setTab(op.tab as TabId)}>Open {pageTitle(op.tab as TabId)} →</button>
+                      <Info term={op.id === "prompt_to_next_token" ? "softmax" : op.id === "change_head" ? "attention" : op.id === "find_cache_error" ? "kv_cache" : op.id === "build_tiny_model" ? "parameter" : "adam"} />
                     </div>
-                  )}
-                </div>
-              </Card>
-            ))}
+                    <OpMath opId={op.id} folds />
+                    {op.challenge && (
+                      <details className="op-fold learn-exercise" data-testid={`learn-exercise-${op.id}`}>
+                        <summary>Exercise: {op.challenge.title}</summary>
+                        <div className="learn-challenge-wrap">
+                          <div className="label-row"><span className="label">Exercise you can check</span><Info term="challenge_check" /></div>
+                          <ChallengeBox challengeId={op.challenge.id} />
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                </details>
+              );
+            })}
           </div>
         )}
       </section>
@@ -110,7 +140,7 @@ export function Learn() {
         <div className="grid2">
           {lessonHits.map(({ l, i }) => (
             <Card key={l.id} title={l.title} hint={`${pageTitle(l.tab)} · ${l.steps.length} steps · ~${l.minutes} min`}
-              actions={<button type="button" className="btn sm primary" disabled={wait !== null} data-testid={`learn-start-lesson-${l.id}`} onClick={() => void openLesson(i)}>Start lesson</button>}>
+              actions={<button type="button" className="btn sm" disabled={wait !== null} data-testid={`learn-start-lesson-${l.id}`} onClick={() => void openLesson(i)}>Start lesson</button>}>
               <p className="small muted">{l.goal}</p>
               <p className="small faint">{l.takeaway}</p>
             </Card>
@@ -180,27 +210,21 @@ export function Learn() {
     <>
       <TabHead
         title="Learn"
-        sub="Start at the beginning, or look up a term, an idea or a formula. Many entries link to a page where you can try them."
+        sub="A language model guesses the next token, a small piece of text such as a word, part of a word or punctuation."
         info="operation_search"
-      >
-        <span className="row" style={{ gap: 6 }}>
-          <button type="button" className="btn sm ghost" onClick={() => useUi.getState().setPaletteOpen(true)} aria-label="Open command search">
-            Search commands <kbd className="kbd">Ctrl K</kbd>
-          </button>
-          <button type="button" className="btn sm ghost" onClick={() => useUi.getState().setLayoutOpen(true)}>Layout <Info term="layout_presets" /></button>
-        </span>
-      </TabHead>
+      />
 
-      <Card title="New to this? Start here">
-        <p style={{ marginTop: 0 }}>A language model does one job: it guesses the next token, a small piece of text such as a word, part of a word or punctuation. Follow one guess from your own text to the answer, one picture at a time.</p>
-        <div className="row learn-starts" style={{ gap: 8, flexWrap: "wrap" }}>
+      <section className="card learn-start" aria-label="Start here">
+        <LearnPath />
+        <div className="learn-starts">
           <a className="btn primary" data-testid="learn-walk" href={walkHash("job")}>Start from the beginning</a>
           {started && <a className="btn" data-testid="learn-resume" href={WALK_HASH}>Continue where you left off</a>}
-          <button type="button" className="btn" data-testid="learn-start" onClick={() => { window.location.hash = "#flow/transformer"; }}>See the transformer map</button>
-          <button type="button" className="btn" onClick={() => { window.location.hash = "#flow/attention"; }}>What is attention?</button>
-          <button type="button" className="btn" data-testid="learn-tour" onClick={() => setTab("tour")}>Hands-on lessons</button>
+          <span className="learn-more">
+            <a data-testid="learn-start" href="#flow/transformer">Transformer map</a>
+            <button type="button" className="link-btn" data-testid="learn-tour" onClick={() => setTab("tour")}>Hands-on lessons</button>
+          </span>
         </div>
-      </Card>
+      </section>
 
       <div className="learn-search-bar">
         <label className="sr-only" htmlFor="learn-search">Search operations, glossary, concepts and lessons</label>
@@ -210,7 +234,7 @@ export function Learn() {
           className="input learn-search"
           placeholder="Search for a term, idea, formula or lesson…"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => search(e.target.value)}
           aria-label="Search operations, glossary, concepts and lessons"
         />
         <div className="learn-filters" role="group" aria-label="Filter catalog">
@@ -218,10 +242,10 @@ export function Learn() {
             <button
               key={f.v}
               type="button"
-              className={`btn sm ${filter === f.v ? "primary" : ""}`}
+              className={`btn sm ${filter === f.v ? "active-toggle" : ""}`}
               aria-pressed={filter === f.v}
               data-testid={`learn-filter-${f.v}`}
-              onClick={() => setFilter(f.v)}
+              onClick={() => pick(f.v)}
             >
               {f.l}
             </button>
@@ -236,7 +260,7 @@ export function Learn() {
       {lessonError && <div className="error">Lesson backend error: {lessonError}</div>}
 
       {(searching ? found.order : (["operations", "lessons", "glossary", "concepts"] as LearnKind[]))
-        .filter(show).map((k) => <Fragment key={k}>{sections[k]}</Fragment>)}
+        .filter((k) => show(k) || (k === "operations" && lessonsData)).map((k) => <Fragment key={k}>{sections[k]}</Fragment>)}
 
       {resultCount === 0 && searching && (lessonsData || lessonError) && (
         <div className="empty learn-empty" data-testid="learn-empty">
@@ -244,9 +268,9 @@ export function Learn() {
             ? `Nothing in Learn matches “${q.trim()}”. Try a shorter word or one of these.`
             : `Nothing under ${FILTERS.find((f) => f.v === filter)!.l} matches “${q.trim()}”.`}</p>
           <div className="row">
-            {filter !== "all" && <button type="button" className="btn sm" onClick={() => setFilter("all")}>Search everything</button>}
-            {filter === "all" && TRY_THESE.map((t) => <button key={t} type="button" className="btn sm" onClick={() => setQ(t)}>{t}</button>)}
-            <button type="button" className="btn sm ghost" onClick={() => { setQ(""); searchRef.current?.focus(); }}>Clear the search</button>
+            {filter !== "all" && <button type="button" className="btn sm" onClick={() => pick("all")}>Search everything</button>}
+            {filter === "all" && TRY_THESE.map((t) => <button key={t} type="button" className="btn sm" onClick={() => search(t)}>{t}</button>)}
+            <button type="button" className="btn sm ghost" onClick={() => { search(""); searchRef.current?.focus(); }}>Clear the search</button>
           </div>
         </div>
       )}

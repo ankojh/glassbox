@@ -194,3 +194,112 @@ test("Learn renders filter buttons with aria-pressed and a result count", () => 
   const total = Object.keys(GLOSSARY).length + CONCEPTS.length + LESSONS.length;
   assert.match(countHtml, new RegExp(`<span>${total}\\s+matches</span>`));
 });
+
+// ---------------------------------------------------------------- the first view, and examples that open on demand
+const plain = (html) => html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&[lr]dquo;/g, '"').replace(/\s+/g, " ").trim();
+/** Zustand reads the initial state on the server, so the examples go there for one render. */
+async function withLessons(data, fn) {
+  const { useLessons } = await load("/src/lessons/store.ts");
+  const first = useLessons.getInitialState(), kept = first.data;
+  first.data = data;
+  try { return fn(); } finally { first.data = kept; }
+}
+const example = (id, over = {}) => ({
+  id, title: `Title of ${id}`, summary: `Summary of ${id}`, definition: "The definition", tab: "sampling", units: "some units", keywords: [],
+  model_revision: 2, revision: 3, support: { supported: true }, shapes: [{ name: "logits", shape: "[V]" }],
+  formula: { expression: "a + b", substituted: "1 + 2", result: "the result 3", steps: [{ label: "First step", expression: "a", substituted: "1" }] },
+  assumptions: ["An assumption"], misconceptions: ["A mistake"], live_rows: [{ token: "row-token", p: 0.5 }],
+  challenge: { id: `${id}_challenge`, title: `Task of ${id}`, prompt: "Do it" }, ...over,
+});
+const challengeFor = (id, status = "todo") => ({ id: `${id}_challenge`, title: `Task of ${id}`, prompt: "Do it", status, kind: "inputs", message: "Try it", model_revision: 2, inputs: [{ name: "n", label: "A number", type: "int", default: 4 }] });
+
+test("Learn opens with four linked stages, a label on the made-up example, and one primary action", async () => {
+  const { parseFlowHash, isPartId } = await load("/src/flow/glass/parts.ts");
+  const html = renderToString(h(Learn)), figure = html.match(/<figure[\s\S]*?<\/figure>/)[0];
+  const stages = [...figure.matchAll(/<a href="([^"]+)" data-testid="learn-stage-([a-z]+)">([\s\S]*?)<\/a>/g)];
+  assert.deepEqual(stages.map((m) => m[2]), ["text", "tokens", "context", "prediction"]);
+  assert.deepEqual(stages.map((m) => parseFlowHash(m[1])?.partId), ["text", "tokenizer", "attention", "probabilities"]);
+  for (const m of stages) {
+    assert.ok(isPartId(parseFlowHash(m[1]).partId), m[1]);
+    // The drawing is hidden from screen readers, so the name has to stand without it.
+    assert.match(m[3], /<span class="learn-mark" aria-hidden="true">/);
+    assert.match(plain(m[3].replace(/<span class="learn-mark"[\s\S]*$/, "")), new RegExp(`^\\d ${m[2]} \\w+`, "i"));
+  }
+  const said = plain(figure);
+  assert.match(said, /Made-up example: after “The cat sat on the”, “mat” is likely\. The walk uses your own text\./);
+  assert.doesNotMatch(said, /%/);
+  const primary = [...html.matchAll(/<(?:a|button)\b[^>]*class="btn[^"]*\bprimary\b[^>]*>/g)].map((m) => attr(m[0], "data-testid"));
+  assert.deepEqual(primary, ["learn-walk"]);
+  assert.ok(html.indexOf("<figure") < html.indexOf("learn-walk") && html.indexOf("learn-walk") < html.indexOf("learn-search-bar"));
+});
+
+test("worked examples start closed with their source, and keep everything behind questions", async () => {
+  const ids = ["prompt_to_next_token", "build_tiny_model", "trace_weight_update", "unknown_to_the_list"];
+  const operations = [...ids.map((id) => example(id)), example("change_head", { support: { supported: false, reason: "no heads" } })];
+  const challenges = [challengeFor(ids[0], "passed"), ...[...ids.slice(1), "change_head"].map((id) => challengeFor(id))];
+  const html = await withLessons({ model_revision: 2, operations, challenges }, () => renderToString(h(Learn)));
+  const section = html.match(/<section id="learn-operations"[\s\S]*?(?=<section id="learn-lessons")/)[0];
+  assert.doesNotMatch(section, /<details[^>]*\sopen/);
+  const tops = [...section.matchAll(/<details id="op-([a-z_]+)"[^>]*><summary>([\s\S]*?)<\/summary>/g)].map((m) => [m[1], plain(m[2])]);
+  const says = Object.fromEntries(tops);
+  assert.equal(tops.length, 5);
+  assert.match(says.prompt_to_next_token, /from the loaded model.*✓ exercise passed/);
+  assert.match(says.build_tiny_model, /preview exercise/);
+  assert.match(says.trace_weight_update, /fixed example exercise/);
+  assert.match(says.unknown_to_the_list, /worked example exercise/);
+  assert.match(says.change_head, /not for this model/);
+  assert.doesNotMatch(says.change_head, /from the loaded model/);
+  const one = section.slice(section.indexOf('id="op-prompt_to_next_token"'), section.indexOf('id="op-build_tiny_model"')), said = plain(one);
+  assert.match(one, /class="op-expr mono">a \+ b</);
+  for (const [question, inside] of [["How is it worked out, step by step", "First step"], ["Which units and shapes does it use", "some units"],
+    ["What does it assume", "An assumption"], ["What do people often get wrong", "A mistake"], ["Which numbers are behind it", "row-token"], ["Exercise: Task of prompt_to_next_token", "A number"]]) {
+    const at = said.indexOf(question);
+    assert.ok(at >= 0 && said.indexOf(inside, at) > at, question);
+  }
+  assert.match(said, /These numbers come from the loaded model and your current text\..*the result 3/);
+});
+
+test("a lesson step still shows its example whole, without folds", async () => {
+  const { OpMath } = await load("/src/lessons/LessonUi.tsx");
+  const html = await withLessons({ model_revision: 2, operations: [example("change_head")], challenges: [] }, () => renderToString(h(OpMath, { opId: "change_head", compact: true })));
+  assert.doesNotMatch(html, /<details/);
+  assert.match(plain(html), /Title of change_head.*some units.*First step.*the result 3/);
+});
+
+test("command search names the exact item for Learn to open", () => {
+  const seen = (id) => {
+    useLab.setState({ setTab: () => {} });
+    items.find((i) => i.id === id).run();
+    return useUi.getState().learnFocus;
+  };
+  assert.deepEqual([seen("op:op_kl").kind, seen("op:op_kl").id], ["operation", "op-op_kl"]);
+  const html = renderToString(h(Learn));
+  for (const key of ["temperature", "top_p", "kv_cache"]) {
+    const { kind, id, query } = seen(`gloss:${key}`);
+    assert.deepEqual([kind, id], ["glossary", `gloss-${key}`]);
+    assert.ok(html.includes(`<details id="${id}"`), id);
+    // The page is filtered by the same words, so the item has to be among what they find.
+    assert.ok(searchLearn(query, FAKE_OPS).glossary.some((x) => x.item[0] === key), key);
+  }
+});
+
+test("reveal opens every closed section around an item and focuses its summary", async () => {
+  const { reveal } = await load("/src/lib/reveal.ts");
+  class Details { open = false; }
+  const log = [], summary = { focus: () => log.push("summary") };
+  const outer = Object.assign(new Details(), { parentElement: null });
+  const inner = Object.assign(new Details(), { parentElement: { parentElement: outer }, querySelector: () => summary, scrollIntoView: () => log.push("scroll"), focus: () => log.push("details") });
+  const text = { parentElement: outer, querySelector: () => null, scrollIntoView: () => log.push("scroll"), focus: () => log.push("text") };
+  const saved = ["document", "HTMLDetailsElement"].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  const put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  put("HTMLDetailsElement", Details);
+  put("document", { getElementById: (id) => ({ inner, text })[id] ?? null });
+  try {
+    assert.equal(reveal("gone"), false);
+    assert.equal(reveal("inner"), true);
+    assert.deepEqual([inner.open, outer.open, log.splice(0)], [true, true, ["scroll", "summary"]]);
+    outer.open = false;
+    assert.equal(reveal("text"), true);
+    assert.deepEqual([outer.open, log], [true, ["scroll", "text"]]);
+  } finally { for (const [k, d] of saved) d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k]; }
+});

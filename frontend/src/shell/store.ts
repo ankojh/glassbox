@@ -7,7 +7,8 @@ type UiStore = {
   shortcutsOpen: boolean;
   notice: string | null;
   lessonActionBusy: string | null;
-  learnFocus: { kind: "operation" | "glossary" | "concept" | "all"; query: string; nonce: number } | null;
+  /** What to look up in Learn. `id` is the element to open and focus. Without it the search field gets the focus. */
+  learnFocus: { kind: "operation" | "glossary" | "concept" | "all"; query: string; id?: string; nonce: number } | null;
   /** The section being opened, until its heading is in place. */
   sectionTarget: { id: SectionId } | null;
   /** A section that was asked for but is left out for the loaded model. */

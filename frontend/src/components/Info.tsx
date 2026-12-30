@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "reac
 import { createPortal } from "react-dom";
 import { GLOSSARY } from "../glossary";
 import { useLab } from "../store";
+import { useUi } from "../shell/store";
 import { useEscape } from "../shell/escape";
 
 // Singleton coordination: only one info popover is open at a time.
@@ -192,13 +193,9 @@ export function Info({ term }: { term: string }) {
     const id = entry.learn;
     closeRef.current();
     if (!id) return;
+    // Nothing filtered, so the idea is on the page even when Learn is already open with a search in it.
+    useUi.getState().setLearnFocus({ kind: "all", query: "", id: `concept-${id}`, nonce: Date.now() });
     useLab.getState().setTab("learn");
-    window.setTimeout(() => {
-      const el = document.getElementById(`concept-${id}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "instant", block: "center" });
-      }
-    }, 80);
   };
 
   const isShown = open;
