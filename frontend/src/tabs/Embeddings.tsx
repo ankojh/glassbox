@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, decode } from "../api";
-import { useApi, useLab } from "../store";
+import { useApi, useLab, type Token } from "../store";
 import { Explain, Loading, Skeleton, Slider } from "../components/ui";
 import { Info } from "../components/Info";
 import { VecStrip } from "../components/charts";
@@ -15,6 +15,8 @@ import type { Pt } from "../three/PointCloud3D";
 const PointCloud3D = lazy(() => import("../three/PointCloud3D"));
 
 type Picked = { id: number; text: string };
+/** One shared empty list: a selector that makes a new one each time renders without end while the session is still opening. */
+const NO_TOKENS: Token[] = [];
 
 /** Nearest-neighbour picture for the chosen token, using cosine similarity over all dimensions. */
 function NearestPicture({ token, dim, onPick }: { token: Picked | null; dim: number | null; onPick: (t: Picked) => void }) {
@@ -76,7 +78,7 @@ function NearestPicture({ token, dim, onPick }: { token: Picked | null; dim: num
 
 /** Primary action: open a quick picker to inspect another token from the sentence or vocabulary. */
 function PickAnotherToken({ current, onPick }: { current: Picked | null; onPick: (t: Picked) => void }) {
-  const tokens = useLab((s) => s.state?.tokens ?? []);
+  const tokens = useLab((s) => s.state?.tokens) ?? NO_TOKENS;
   const [open, setOpen] = useState(false);
   const start = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -355,7 +357,7 @@ export function defaultToken(tokens: any[]): any | null {
 }
 
 export default function Embeddings() {
-  const tokens = useLab((s) => s.state?.tokens ?? []);
+  const tokens = useLab((s) => s.state?.tokens) ?? NO_TOKENS;
   const selPos = useLab((s) => s.selPos);
   const pickedToken = useLab((s) => s.pickedToken);
   const [picked, setPicked] = useState<Picked | null>(null);

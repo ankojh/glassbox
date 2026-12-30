@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { after, before, test } from "node:test";
 import { close, load } from "./load.mjs";
 
@@ -30,4 +31,15 @@ test("a token or head counts as picked only once somebody picked it", () => {
   assert.equal(s().pickedToken, true);
   s().setState(state(chat.slice(0, 5)));
   assert.deepEqual([s().selPos, s().pickedToken], [4, false], "a shorter text starts over");
+});
+
+test("no store selector makes a new list or object each time, which would render without end", () => {
+  const bad = [];
+  const walk = (dir) => { for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+    const at = `${dir}/${f.name}`;
+    if (f.isDirectory()) walk(at);
+    else if (/\.tsx?$/.test(f.name)) for (const m of fs.readFileSync(at, "utf8").matchAll(/use(?:Lab|Ui)\(\((\w+)\) => (?:[^()\n]*(?:\?\?|\|\|) *(?:\[\]|\{\})|\[|\(\{)/g)) bad.push(`${f.name}: ${m[0]}`);
+  } };
+  walk(new URL("../src", import.meta.url).pathname);
+  assert.deepEqual(bad, []);
 });
