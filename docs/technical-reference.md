@@ -163,6 +163,7 @@ They need `./setup.sh --dev`, and no running server.
 - `typecheck` and `build` can update `frontend/tsconfig.tsbuildinfo`, a tracked cache file. `git restore frontend/tsconfig.tsbuildinfo` undoes that.
 - Run the interface tests one file at a time the first time. In parallel, the test files can race to create Vite's cache in `frontend/node_modules/.vite` and fail with `ENOTEMPTY`. Once the cache exists, `node --test frontend/tests/*.test.mjs` is faster.
 - `test_v2_edit.py::test_q_edit_matches_direct_scores_parent_untouched_undo_and_retry` compares one value to within 1e-12. On some CPUs it differs by about 5e-7 and the test fails. That is a rounding difference, not a broken install.
+- `test_flow_cold_200_tokens_seeds_cache_and_fast` has a time limit of 1,500 ms. Other work on the computer slows it, so if it fails, run it again on its own. See [Flow at 200 tokens](#flow-at-200-tokens).
 
 To build the interface without touching `frontend/dist`, for example while a server is using it:
 
@@ -780,7 +781,7 @@ Each workbench reports its active limits/bounds and definitions through its own 
 
 ### Measured limits and verification evidence
 
-This is a record of one release check on one older laptop. File names, times, token rates and test counts below belong to that machine and that build. Expect different ones on yours.
+This is a record of one release check on one older laptop. The newer [Flow timing](#flow-at-200-tokens) comes from a different computer. File names, times, token rates and test counts below belong to that machine and that build. Expect different ones on yours.
 
 Verification machine: Debian Linux, CPU-only Intel Core i7-3615QM (4 cores / 8 threads, 2.30 GHz), 15 GiB RAM; Python 3.12.16, `torch 2.16.0+cpu`, Node v26.15.1. Default `SmolLM2-135M-Instruct` (30 layers, hidden 576, 9 query / 3 KV heads, vocabulary 49,152, context 8,192 tokens) was copied/local-only; no network model download was needed. A clean temporary working copy (all source + local `.venv`/`node_modules`/model assets, no repo private data) was used on isolated ports with temporary `LAB_WORKSPACE_DIR` roots.
 
@@ -790,6 +791,63 @@ Verification machine: Debian Linux, CPU-only Intel Core i7-3615QM (4 cores / 8 t
 - **Tiny model train → save → reload in a fresh process:** builder preset `llama_2l_byte` created a 26,816-parameter byte model; a 12-document synthetic split (7 train / 3 validation / 2 test rows) trained 4 AdamW updates with train loss `5.5409 → 4.3750 → 4.3179 → 3.1754` (drop 2.3655, 60 tokens, 4 updates). Saving checkpoint `ckpt-t60-saved-a6400f733f` wrote 1,000,704 bytes of manifest/config/tokenizer/safe weights/job state. The greedy 6-token prediction for `doc 00:` before shutdown was `[32,32,32,32,32,32]` (`"      "`). After terminating and starting a fresh server process on the same owner/workspace root, the workspace reopened with the same checkpoint persisted, the before-reopen untrained model predicted `[58,58,58,58,58,58]` (`"::::::"`), and `POST /api/checkpoints/<id>/reopen` validated and loaded the snapshot at `model_revision 3`; the reloaded model again predicted exactly `[32,32,32,32,32,32]`.
 - **Browser/UI smoke (WebGL disabled, isolated port):** current v2 build loaded with no page/console errors; v1 Flow prompt/apply/generate appended tokens and rendered ` the Latin name "Paris,"`; Debug started, ran to complete, exposed a `q` tensor event, rendered the slice grid, previewed and applied a scalar child edit showing “parent control/session untouched”, before/after/Δ comparison table/chart, and undo restored the baseline; Learn showed all five computed operations, lessons and glossary; Model builder and Training workbenches rendered with their controls. Debounced preview requests cancelled by navigation (`net::ERR_ABORTED`) are expected. Frontend checks in the repo: `npx tsc --noEmit` passed, temporary-output Vite build passed (only the existing >2000 kB chunk-size warning; main JS ≈4.14 MB / ≈1.07 MB gzip), `node scripts/check_glossary.mjs` passed (421 term references across 146 files, 191 glossary entries). Focused backend regression `backend/tests/test_v2_edit.py` passed 3/3, including the new resumed-child horizon test; no broad suite was run.
 - **Blocker found and fixed:** an edit child built at an early pause was capped at 64 events past the parent’s then-current last event, so “Run child to compare” stalled permanently after approximately 64 extra operations even after the parent resumed. `backend/lab/edits.py` now extends the child’s replay horizon on demand up to the per-control replay budget (`max_replay_steps`, default 20,000) and uses the requested `max_steps`; `test_child_run_extends_past_parent_pause_horizon` covers it. The other blocker found and fixed was the stale-dist launch above.
+
+### Flow at 200 tokens
+
+The first `/api/flow` request for a 200-token text runs the model once, keeps the trace, and fills the KV cache from it. The target is under 1,500 ms. The test checks the time, the token and cache counts, and that the next predicted token matches:
+
+    LAB_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 .venv/bin/python -m pytest -q backend/tests/test_flow.py -k cold_200_tokens
+
+Checked on 2026-12-30 with commits `6d891ee` and `fb5b7eb`. The computer was idle and ran one process at a time: Ubuntu 24.04 virtual machine, AMD EPYC 9V45 (8 cores, 16 threads), 62 GiB RAM, Python 3.12.3, `torch 2.16.0+cpu`, the bundled SmolLM2-135M-Instruct. Each process did the same warm-up as the test. “Cold” means an empty cache and no trace. “Warm” repeats the same request. Times stop before the JSON is decoded.
+
+| Threads | Version | Processes | Cold: median (range) | Warm: median (range) |
+|---|---|---|---|---|
+| 6 | `6d891ee` | 8 | 279 ms (239–333), 40 requests | 98 ms (86–108), 40 requests |
+| 6 | `fb5b7eb` | 8 | 282 ms (247–327), 40 requests | 97 ms (87–118), 40 requests |
+| 6, fixed to six cores | `6d891ee` | 2 | 344 ms (309–380), 10 requests | 116 ms (110–130), 10 requests |
+| 6, fixed to six cores | `fb5b7eb` | 2 | 354 ms (333–412), 10 requests | 118 ms (109–125), 10 requests |
+| 4 | `fb5b7eb` | 1 | 421 ms (406–435), 3 requests | 98 ms (97–100), 2 requests |
+| 2 | `fb5b7eb` | 1 | 611 ms (587–662), 3 requests | 122 ms (121–124), 2 requests |
+| 1 | `fb5b7eb` | 1 | 1,096 ms (1,060–1,138), 3 requests | 142 ms (141–142), 2 requests |
+
+Every request met the target, and the two versions gave the same top token and chance. The difference between them is smaller than the spread between runs, so this shows no slowdown. With other server tests running at the same time, six-thread cold requests took 358–521 ms. An older record from before this check has cold times of 952–3,207 ms. Its slowest runs shared the computer with other tests, and it did not note the processor, so the two records cannot be compared directly. A slower or busy computer can still miss the target.
+
+To see the times instead of only pass or fail, after `./setup.sh --dev`:
+
+```bash
+cat > /tmp/flow_200.py <<'EOF'
+import sys, time
+sys.path.insert(0, sys.argv[1] + "/backend")
+from fastapi.testclient import TestClient
+import server
+c, S = TestClient(server.app), server.S
+c.post("/api/compose", json={"mode": "raw", "raw": "Warmup prompt"})
+c.get("/api/flow")
+ids = server.tok.encode(" ".join(["The capital of France is Paris and the river Seine flows through it."] * 14))[:200]
+def ask():
+    t = time.perf_counter(); r = c.get("/api/flow"); ms = (time.perf_counter() - t) * 1000
+    assert r.status_code == 200 and len(r.json()["tokens"]) == len(S.cache) == 200
+    return round(ms)
+cold = []
+for _ in range(5):
+    with S.lock:
+        S.compose.update(mode="raw", raw=server.tok.decode(ids)); S.set_ids(ids); S.reset_cache()
+        S.trace, S.trace_dirty = None, True
+    cold.append(ask())
+print(sys.argv[1], "cold", cold, "warm", [ask() for _ in range(5)])
+EOF
+export LAB_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 LAB_WORKSPACE_DIR=/tmp/flow_200_data
+.venv/bin/python /tmp/flow_200.py .
+```
+
+To compare with another commit, run both in turn, several times, with nothing else running:
+
+```bash
+git worktree add --detach /tmp/glassbox-old 6d891ee
+ln -s "$PWD/models" /tmp/glassbox-old/models
+.venv/bin/python /tmp/flow_200.py /tmp/glassbox-old
+git worktree remove --force /tmp/glassbox-old
+```
 
 ### Key resource limits and defaults
 
