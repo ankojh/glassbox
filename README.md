@@ -90,7 +90,7 @@ The tools sit in closed sections below the picture. Those under **Look inside a 
 
 | Experiments | |
 | :--- | :--- |
-| Start here | What do your changes do to the answer? (with and without your edits) · Where inside does the answer come from? (activation patching) · Which tokens mattered, measured two ways (input attribution) |
+| Start here | What did your changes to the model do? (with and without your edits) · Where inside does the answer come from? (activation patching) · Which tokens mattered, measured two ways (input attribution) |
 | Tools of their own | Which patterns does it react to? ([sparse features and probes](docs/technical-reference.md#sparse-features-and-linear-probes)) · Let it look things up in documents ([retrieval, RAG](docs/technical-reference.md#local-document-retrieval-and-promptcontext-experiments)) · How does a picture become tokens? ([image to tokens](docs/technical-reference.md#tiny-local-vision-language-adapter)) · What does it cost to run? ([memory, precision and speed](docs/technical-reference.md#runtime-measurement-cost-charts-and-precision)) · Save your experiments and compare them |
 | Look inside a paused run | Swap or remove one part and measure · Follow several answers at once (branch search) · Who looks back at whom (attention graph) · All the numbers of a run as a block (activation volume) · The numbers of each layer as paths in 3D · Where the model keeps its numbers (cache and parameters) |
 

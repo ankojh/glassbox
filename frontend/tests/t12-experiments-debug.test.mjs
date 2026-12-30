@@ -83,6 +83,15 @@ test("the sampling settings are steps on the way to the chances, each said by it
   assert.equal(W.whatIsNext(step("xtc", {}, "draw")), "pick a token");
 });
 
+test("every calculation of a layer is said in its own words, so no two steps in a row read the same", () => {
+  const ops = ["resid_pre", "input_norm", "q_proj", "q_reshape", "rope_q", "q", "k_proj", "k_reshape", "rope_k", "k", "v_proj", "v_reshape", "v", "cache_write_k", "cache_write_v",
+    "k_permute", "v_permute", "cache_read_k", "cache_read_v", "kv_expand_k", "kv_expand_v", "scores", "mask_apply", "softmax", "pattern", "value_mix", "z", "o_proj", "attn_out",
+    "attn_add", "resid_mid", "post_attention_norm", "gate_proj", "up_proj", "gate_activation", "mlp_product", "act", "down_proj", "mlp_out", "mlp_add", "resid_post"];
+  const words = ops.map((operation) => W.whatItDid(snap({ boundary: boundary({ operation }) })));
+  words.forEach((w, i) => { assert.notEqual(w, "Finished one more calculation.", ops[i]); if (i) assert.notEqual(w, words[i - 1], ops[i]); });
+  assert.match(W.whatItDid(snap({ boundary: boundary({ operation: "mlp_product", details: { formula: "plain" } }) })), /no gate/);
+});
+
 test("a table's size is said in words, without the parts that are always one", () => {
   assert.equal(W.sizeInWords(["batch", "token", "hidden"], [1, 28, 576]), "28 tokens × 576 numbers");
   assert.equal(W.sizeInWords(["batch", "token", "vocab"], [1, 1, 49152]), "1 token × 49,152 known tokens");

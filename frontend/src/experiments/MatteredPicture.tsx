@@ -37,7 +37,7 @@ export function MatteredPicture({ m }: { m: Mattered }) {
   const little = top && fall(data, top) < HARDLY;
   return (
     <figure className="mattered" data-testid="mattered-picture" data-top={top?.i} data-hidden={hidden?.i} aria-busy={m.loading || undefined}>
-      <p className="mattered-head">The model’s guess for the next token is <Tok t={data.guess.text} /> <span className="num">{pct(data.guess.p)}</span>. Under each of your tokens: the chance of that guess without it.</p>
+      <p className="mattered-head">The model’s guess for the next token is <Tok t={data.guess.text} /> with a chance of <span className="num">{pct(data.guess.p)}</span>. Under each of your tokens: the chance of that guess without it.</p>
       <ul className="mattered-toks" aria-label="Your tokens. Press one to hide it.">
         {data.rows.map((r) => {
           const f = Math.max(0, fall(data, r));
@@ -54,10 +54,10 @@ export function MatteredPicture({ m }: { m: Mattered }) {
         })}
       </ul>
       <p className="mattered-said" role="status" data-testid="mattered-said">
-        {hidden ? <>{said(data, hidden)} {hidden.guess && hidden.guess.id !== data.guess.id ? <>Now it guesses <Tok t={hidden.guess.text} /> <span className="num">{pct(hidden.guess.p)}</span>.</> : hidden.guess && "It is still the best guess."}</>
+        {hidden ? <>{said(data, hidden)} {hidden.guess && hidden.guess.id !== data.guess.id ? <>Now it guesses <Tok t={hidden.guess.text} /> with a chance of <span className="num">{pct(hidden.guess.p)}</span>.</> : hidden.guess && "It is still the best guess."}</>
           : !top ? "There is only one token to work with. Write a longer text to compare tokens."
             : little ? "No single token mattered much here: without any one of them the chance stays about the same."
-              : <><Tok t={top.text} /> mattered most. A tall bar means that the guess leaned on that token.</>}
+              : <><Tok t={top.text} /> mattered most. The taller the bar, the more the chance falls without that token.</>}
       </p>
       {hidden && hidden.chances.length > 0 && (
         <ul className="ba-list" aria-label={`Chances for the next token with and without ${vis(hidden.text)}`}>
@@ -78,7 +78,7 @@ export function MatteredPicture({ m }: { m: Mattered }) {
         </ul>
       )}
       <figcaption className="faint">
-        Measured: the model ran again for each token, with that one hidden. Your text is not changed.
+        Measured: the model ran again for each token, with that one hidden. Hiding a token here does not change your text.
         {data.skipped > 0 && ` Your text is long, so only its last ${data.rows.length} tokens were tried.`}
         {m.around > 0 && ` The ${m.around} tokens the chat format adds were left alone.`}
       </figcaption>

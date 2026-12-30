@@ -70,7 +70,7 @@ export const SECTIONS = [
   { id: "distillation", tab: "training", group: "Longer training", label: "Let a small model copy a bigger one", words: "knowledge distill teacher student", names: ["distillation"] },
   { id: "evaluation", tab: "training", group: "Longer training", label: "How good is it on text it has not seen?", words: "evaluate held-out compare checkpoint snapshot calibration accuracy", names: ["evaluation and checkpoints", "evaluation"] },
 
-  { id: "compare", tab: "experiments", group: "Start here", label: "What do your changes do to the answer?", words: "with vs without your edits difference kl", names: ["with vs without", "compare with and without edits"] },
+  { id: "compare", tab: "experiments", group: "Start here", label: "What did your changes to the model do?", words: "with vs without your edits difference kl", names: ["with vs without", "compare with and without edits"] },
   { id: "patching", tab: "experiments", group: "Start here", label: "Where inside does the answer come from?", words: "patch clean corrupted circuit eiffel ioi", names: ["activation patching"] },
   { id: "attribution", tab: "experiments", group: "Start here", label: "Which tokens mattered, measured two ways", words: "gradient occlusion importance hide", names: ["which input tokens mattered", "input attribution", "attribution"] },
   { id: "features", tab: "experiments", group: "Tools of their own", label: "Which patterns does it react to?", words: "autoencoder sae linear probe steer", names: ["sparse features and probes", "sparse features and linear probes"] },
