@@ -6,6 +6,7 @@
  *    - `sentence`: one plain sentence. Explain a term where it is first used, and put the technical name after it.
  *    - `picture`: one picture of the reader's own run. It has to fit a 390 × 844 screen together with `next`.
  *    - `next`: one primary button, the thing to do now. A second, quieter button is fine while it is being done.
+ *    - `about` and `analogy`: the longer description and the comparison the page had. They become the last fold.
  * 3. Put everything else in `<Fold id="…">`, and add each id to SECTIONS (sections.ts) in the order of the page. The
  *    label there is the fold's title: a question or a task a beginner knows. `names` holds the technical names, so
  *    search still finds them. `hint` is the technical name or a few words, shown beside the title.
@@ -24,8 +25,10 @@ import type { TabId } from "../store";
 import { SectionNote } from "./SectionNavigation";
 import { pageTitle, sectionById, type SectionId } from "./sections";
 
-export function Page({ tab, info, sentence, picture, next, children }: {
+export function Page({ tab, info, sentence, picture, next, about, analogy, children }: {
   tab: TabId; info?: string; sentence: ReactNode; picture: ReactNode; next: ReactNode; children?: ReactNode;
+  /** What the page is for in a little more detail, and what it is like. Both go in the last fold. */
+  about?: ReactNode; analogy?: ReactNode;
 }) {
   return (
     <>
@@ -40,6 +43,12 @@ export function Page({ tab, info, sentence, picture, next, children }: {
       <div className="page-folds" data-sections-of={tab}>
         <SectionNote tab={tab} />
         {children}
+        {(about || analogy) && (
+          <Fold title="What is this page for?" hint="in more words, with a comparison">
+            {about && <p>{about}</p>}
+            {analogy && <p>Analogy: <i>{analogy}</i></p>}
+          </Fold>
+        )}
       </div>
     </>
   );

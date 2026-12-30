@@ -483,10 +483,11 @@ function SamplingPage() {
       info="sample_mode"
       sentence="The model gives every token a chance. These settings decide how one gets picked."
       picture={<ChancesPicture rec={peek.data} loading={peek.loading} error={peek.error} retry={reload} temp={temp} setTemp={setTemp} onCommitTemp={commitTemp} greedy={greedy} hasText={hasText} />}
+      about="The model gives every token a chance of coming next. The settings here decide which one is written: temperature reshapes the chances, filters drop unlikely tokens, and penalties hold back repeats."
+      analogy="Like rolling a loaded die whose weights you can change. Lower randomness makes the text more predictable. It does not make it true or safe."
       next={<SamplingNext generating={generating} hasText={hasText} onDraw={draw} onPreview={previewAndShow} />}
     >
       <Fold id="sampler" hint="temperature, filters, penalties, seed, mirostat">
-        <p className="faint">Like rolling a loaded die whose weights you can change. Lower randomness makes the text more predictable. It does not make it true or safe.</p>
         <Controls />
         <Explain title="How temperature works">
           <p>Probability ∝ exp(score / T). Dividing by a small T stretches the gaps between the scores, so the leader takes everything. A large T shrinks them toward a uniform choice.</p>

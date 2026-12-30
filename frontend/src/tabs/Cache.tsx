@@ -352,6 +352,8 @@ function CachePage() {
       tab="cache"
       info="kv_cache"
       sentence="The model saves its work on earlier tokens so it doesn't redo it."
+      about="For every token it has read, the model saves two lists per layer: a key (K) and a value (V). Together they are the KV cache. Look at them, change them, and see what the model still remembers."
+      analogy="Like notes kept while reading, so earlier tokens do not have to be worked out again."
       picture={<CachePicture tokens={picTokens} savedCount={savedCount} newCount={newCount} warning={warning} />}
       next={action === "rebuild" ? (
         <button type="button" className="btn primary" data-testid="cache-primary" disabled={busy} onClick={() => void rebuild()}>

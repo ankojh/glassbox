@@ -1420,7 +1420,7 @@
 }
 .fi-lens-cell small {
   font-size: 12px;
-  color: var(--fi-mute);
+  color: inherit;
   font-variant-numeric: tabular-nums;
 }
 .fi-lens-cell b {
@@ -1433,7 +1433,7 @@
 .fi-lens-cell em {
   font-style: normal;
   font-size: 12px;
-  color: var(--fi-mute);
+  color: inherit;
 }
 .fi-conf-track i {
   display: block;
@@ -2740,7 +2740,11 @@
 .fa-line .lit,
 .fa-line .far {
   color: var(--fi-ink);
-  background: color-mix(in srgb, var(--fi-spark) var(--a), transparent);
+  /* On a dark sheet the full amber would drown the light text. */
+  background: light-dark(
+    color-mix(in srgb, var(--fi-spark) var(--a), transparent),
+    color-mix(in srgb, var(--fi-spark) calc(var(--a) * .45), transparent)
+  );
 }
 .fa-line .far {
   margin-right: .5em;
@@ -3144,11 +3148,15 @@
 }
 
 /* Small letters inside formulas stay readable. */
-.fi-root code :is(sub, sup) {
-  font-size: max(.82em, 11px);
+.fi-root :is(sub, sup) {
+  font-size: max(.82em, 12px);
 }
 .fi-root .flow-lc :is(b, em) {
   font-size: 12px;
+  color: inherit; /* the ink chosen for this cell's own background */
+}
+.fi-root .lbl-btn {
+  min-height: 24px;
 }
 .fi-root .jr-dials small {
   font-size: 12px;
@@ -5113,4 +5121,15 @@ button.fw-chip:hover:not(:disabled):not(.on) {
 .fo-pending {
   font-size: 13px;
   color: var(--fi-mute);
+}
+/* The page's accent is made for the app's own surfaces; on these sheets the link colour is the readable one. */
+.fi-root .flow-prob.chosen :is(.lbl, .lbl-btn) {
+  color: var(--fi-link);
+}
+/* Dark letters on the amber part of the draw, in both themes. */
+.fi-root .fo-bar .hot b {
+  color: #111;
+}
+.fi-root :is(.jr-turn small, .fi-compare-card p code) {
+  font-size: 12px;
 }
