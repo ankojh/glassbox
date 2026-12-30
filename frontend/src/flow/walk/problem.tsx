@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { percent } from "../glass/moments";
 import { cleanWord, namedWord } from "../glass/partShared";
 import { layerName } from "../layerOrder";
@@ -6,7 +6,8 @@ import type { Walk, Views } from "./data";
 import { fmtSigned } from "./math";
 import { saysSomething } from "./plan";
 import { AlonePicture3D, LayerPlan3D, NeededPicture3D, type LayerOp } from "./problem3d";
-import { TowerControls, TowerPicture } from "./tower3d";
+import { Extra, Key, Line } from "./StepFrame";
+import { TowerControls, TowerPicture, lookAt } from "./tower3d";
 import "./problem.css";
 
 // Exact 1.0 (e.g. single-token attention or starting guess) reads "100%", matching TowerPicture/TowerControls and exact maths.
@@ -15,15 +16,85 @@ const isCustomOrder = (W: Walk) => W.j.flow.layers.slice(1).some((l, s) => l.lay
 const hasNorm1 = (W: Walk) => (W.ins ? W.ins.norm1.enabled !== false : W.has.norm);
 const hasNorm2 = (W: Walk) => (W.ins ? W.ins.mlp.norm.enabled !== false : W.has.norm);
 
+/** Every layer as one bar, from the bottom up: how much the newest token takes from the earlier token it looks at hardest. */
+function ClimbChart({ W, to, at, onPick }: { W: Walk; to: number; at: number; onPick: (slot: number) => void }) {
+  const { layers } = W.j.flow;
+  const looks = Array.from({ length: W.layers }, (_, slot) => lookAt(W, slot));
+  const roomy = W.layers <= 8;
+  // Only the ends, the stop and the layer being looked at have room for a name on a tall model.
+  const named = (slot: number) => roomy || slot === at || (slot === to && Math.abs(to - at) > 1) ||
+    ([0, W.layers - 1].includes(slot) && Math.abs(slot - at) > 1 && Math.abs(slot - to) > 1);
+  return (
+    <ol
+      className="wp-ladder"
+      aria-label={`Strongest look of ${W.me} at each layer, first layer at the bottom`}
+      style={{ "--row": `${Math.min(34, 260 / W.layers)}px` } as CSSProperties}
+    >
+      {looks.map(({ i, w }, slot) => (
+        <li
+          key={slot}
+          className={[slot === to && "stop", slot === at && "at", slot > at && "later"].filter(Boolean).join(" ")}
+          onClick={slot <= to ? () => onPick(slot) : undefined}
+        >
+          <span>{named(slot) && `Layer ${layerName(layers, slot)}`}</span>
+          <i><i style={{ width: `${Math.min(100, w * 100)}%` }} /></i>
+          <b>{(roomy || slot === at) && `${i === W.pos ? "itself" : W.name(i)} ${share(w)}`}</b>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Climb({ W }: { W: Walk }) {
   const to = W.opened.slot;
-  const [state, setState] = useState({ slot: 0, to });
+  // The whole climb shows at first, so the picture has its answer. Rewind starts it from the bottom.
+  const [state, setState] = useState({ slot: to, to });
   const at = state.to !== to ? to : Math.max(0, Math.min(state.slot, to));
   const setSlot = (next: number) => setState({ slot: next, to });
   const props = { W, from: 0, to, at, onPick: setSlot };
-
   const customOrder = isCustomOrder(W);
-  const norm1On = hasNorm1(W);
+  const atLayerName = layerName(W.j.flow.layers, at);
+
+  return (
+    <>
+      <ClimbChart W={W} to={to} at={at} onPick={setSlot} />
+      <Line>{stop(W)}</Line>
+      <div className="wp-climb-wrap">
+        <TowerControls {...props} />
+        {at !== to && !W.j.locked && (
+          <div className="wp-visit-actions">
+            <button
+              type="button"
+              className="w-quiet"
+              onClick={() => W.openLayer(at, W.opened.head)}
+            >
+              Open {customOrder ? `slot ${at + 1} (Layer ${atLayerName})` : `layer ${atLayerName}`} instead
+            </button>
+            <button
+              type="button"
+              className="w-quiet"
+              onClick={() => setSlot(to)}
+            >
+              Jump back to target (Layer {W.layer})
+            </button>
+          </div>
+        )}
+      </div>
+      <Key items={[
+        { color: "var(--fi-spark)", label: `Longer bar: ${W.me} takes more from one ${W.has.several ? "earlier token" : "token, itself"}` },
+        W.has.below && { color: "var(--fi-line)", label: "The layers below it" },
+      ]} />
+      <Extra title="See the climb in 3D">
+        <TowerPicture {...props} />
+      </Extra>
+    </>
+  );
+}
+
+/** Which layer the walk opens, why that one, and what comes after it. */
+function TargetFacts({ W }: { W: Walk }) {
+  const to = W.opened.slot;
+  const customOrder = isCustomOrder(W);
   const { i, w, head } = W.opened;
   const piece = W.pieces.find((p) => p.i === i);
   const telling = piece && !piece.special && !piece.reply && saysSomething(piece.label) && w >= 0.12;
@@ -36,58 +107,22 @@ function Climb({ W }: { W: Walk }) {
         : i === W.pos
           ? "Middle slot (no strong earlier look)"
           : `Strongest look at ${W.name(i)} (${share(w)})`;
-
-  const opensNext = norm1On
-    ? `Level (Norm 1) → Attention · Head ${head}`
-    : `Attention · Head ${head}`;
-  const atLayerName = layerName(W.j.flow.layers, at);
-
   return (
-    <div className="wp-climb-wrap">
-      <div className="wp-target-bar" aria-live="polite">
-        <div className="wp-target-chip">
-          <small>Asking token</small>
-          <b>#{W.pos + 1} {W.me}</b>
-        </div>
-        <div className="wp-target-chip accent">
-          <small>{customOrder ? `Target · Slot ${to + 1} of ${W.layers}` : W.layers === 1 ? "Target · Only layer" : "Target layer"}</small>
-          <b>Layer {W.layer} · Head {head}</b>
-        </div>
-        <div className="wp-target-chip">
-          <small>Why this layer</small>
-          <span>{whyPicked}</span>
-        </div>
-        <div className="wp-target-chip">
-          <small>Opens next</small>
-          <span>{opensNext}</span>
-        </div>
-      </div>
+    <>
+      <p>The token that asks is #{W.pos + 1} {W.me}.</p>
+      <p>
+        {customOrder ? `We open slot ${to + 1} of ${W.layers}: layer` : W.layers === 1 ? "We open the only layer," : "We open layer"}{" "}
+        {W.layer}, head {head}. Why this one? {whyPicked}.
+      </p>
+      <p>
+        What opens next: {hasNorm1(W) ? "Level (Norm 1) → " : ""}Attention · Head {head}.
+      </p>
       {customOrder && (
-        <p className="w-note wp-order-note">
+        <p>
           Custom layer order active: slots 1–{W.layers} follow actual execution order, not original layer numbers.
         </p>
       )}
-      <TowerPicture {...props} />
-      <TowerControls {...props} />
-      {at !== to && !W.j.locked && (
-        <div className="wp-visit-actions">
-          <button
-            type="button"
-            className="w-quiet"
-            onClick={() => W.openLayer(at, W.opened.head)}
-          >
-            Open {customOrder ? `slot ${at + 1} (Layer ${atLayerName})` : `layer ${atLayerName}`} instead
-          </button>
-          <button
-            type="button"
-            className="w-quiet"
-            onClick={() => setSlot(to)}
-          >
-            Jump back to target (Layer {W.layer})
-          </button>
-        </div>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -97,41 +132,54 @@ function Alone({ W }: { W: Walk }) {
   const start = flow.layers[0].guess;
   const end = flow.top[0];
   return (
-    <div className="wp-alone">
-      {W.has.several && (
-        <div className="wp-before">
-          <p className="w-note">Still out of reach</p>
-          <p dir="auto">
-            {earlier.length ? (
-              <>
-                {earlier.length > 22 && "… "}
-                {earlier
-                  .slice(-22)
-                  .map((p) => (p.joined ? "" : " ") + p.label)
-                  .join("")
-                  .trim()}
-              </>
-            ) : W.has.chat ? (
-              "Only turn markers before it"
-            ) : (
-              "Only special markers before it"
-            )}
-          </p>
-        </div>
-      )}
-      <AlonePicture3D W={W} />
-      <div className="wp-guesses">
-        {[start, end].map((t, n) => (
-          <div key={n}>
-            <span className="w-note">
-              {n ? (W.layers === 1 ? "After the layer" : "After all layers") : "If it guessed now"}
-            </span>
-            <b>{cleanWord(t.text)}</b>
-            <span>{share(t.p)}</span>
+    <>
+      <div className="wp-alone">
+        {W.has.several && (
+          <div className="wp-before">
+            <p className="w-note">Still out of reach</p>
+            <p dir="auto">
+              {earlier.length ? (
+                <>
+                  {earlier.length > 22 && "… "}
+                  {earlier
+                    .slice(-22)
+                    .map((p) => (p.joined ? "" : " ") + p.label)
+                    .join("")
+                    .trim()}
+                </>
+              ) : W.has.chat ? (
+                "Only turn markers before it"
+              ) : (
+                "Only special markers before it"
+              )}
+            </p>
           </div>
-        ))}
+        )}
+        <div className="wp-me">
+          <b>{cleanWord(flow.tokens[W.pos].text)}</b>
+          <span>{W.has.several ? "The newest token has only its own notes" : "The only token has only its own notes"}</span>
+        </div>
+        <div className="wp-guesses">
+          {[start, end].map((t, n) => (
+            <div key={n}>
+              <span className="w-note">
+                {n ? (W.layers === 1 ? "After the layer" : "After all layers") : "If it guessed now"}
+              </span>
+              <b>{cleanWord(t.text)}</b>
+              <span>{share(t.p)}</span>
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+      <Line>
+        {W.has.several
+          ? <>So far, {W.me} can’t read the tokens before it. The layers will change that, and its guess.</>
+          : <>There are no earlier tokens to help {W.me}. The layers can still work on its own notes.</>}
+      </Line>
+      <Extra title="See its notes in 3D">
+        <AlonePicture3D W={W} />
+      </Extra>
+    </>
   );
 }
 
@@ -143,10 +191,8 @@ function Needed({ W }: { W: Walk }) {
     ? earlier
     : W.j.flow.tokens.slice(0, W.pos).map((t) => ({ i: t.i, label: cleanWord(t.text) }));
   return (
-    <div className="wp-needed">
-      <NeededPicture3D W={W} />
+    <>
       <div className="wp-needed-picker">
-        <p className="w-note">Which tokens would help {W.me}? (Your picks — not measured attention)</p>
         <div className="wp-words" role="group" aria-label="Choose clues">
           {(more ? words : words.slice(-24)).map(({ i, label }) => (
             <button
@@ -169,23 +215,33 @@ function Needed({ W }: { W: Walk }) {
             {more ? "Show just the last 24" : `Show ${words.length - 24} more`}
           </button>
         )}
-        <p className="wp-picks" aria-live="polite">
-          {W.picks.length ? (
-            <>
-              <span className="w-note">Your clues (dashed in 3D)</span>
-              {W.picks
-                .slice()
-                .sort((a, b) => a - b)
-                .map((i) => (
-                  <b key={i}>{cleanWord(W.j.flow.tokens[i].text)}</b>
-                ))}
-            </>
-          ) : (
-            "Tap a token above or in the 3D scene to pick it."
-          )}
-        </p>
+        <div className="wp-asks">
+          <span className="wp-arrow" aria-hidden="true">↓</span>
+          <b className="wp-ask">{cleanWord(W.j.flow.tokens[W.pos].text)}</b>
+          <p className="wp-picks" aria-live="polite">
+            {W.picks.length ? (
+              <>
+                <span>would read</span>
+                {W.picks
+                  .slice()
+                  .sort((a, b) => a - b)
+                  .map((i) => (
+                    <b key={i}>{cleanWord(W.j.flow.tokens[i].text)}</b>
+                  ))}
+              </>
+            ) : (
+              "Tap a token above to pick it."
+            )}
+          </p>
+        </div>
       </div>
-    </div>
+      <Line>
+        Which tokens would help {W.me} guess what comes next? Your picks are only guesses. Later you can compare them with where the model really looks.
+      </Line>
+      <Extra title="See your picks in 3D">
+        <NeededPicture3D W={W} />
+      </Extra>
+    </>
   );
 }
 
@@ -341,87 +397,105 @@ function Plan({ W }: { W: Walk }) {
     ? Math.max(stream.pre.norm, stream.attn.norm, stream.mid.norm, stream.mlp.norm, stream.post.norm, 1e-9)
     : 1;
 
-  return (
-    <div className="wp-plan">
-      <LayerPlan3D W={W} ops={allOps} selected={current.term} onSelect={choose} />
+  const op = (s: LayerOp) => (
+    <button
+      key={s.term}
+      type="button"
+      aria-pressed={current === s}
+      aria-label={`${s.name}, ${s.term}${s.crosses ? " (reads other tokens)" : ""}`}
+      onClick={() => choose(s.term)}
+    >
+      {s.kind === "add1" || s.kind === "add2" ? <span className="wp-op-plus" aria-hidden="true">+</span> : null}
+      <span>{s.kind === "add1" || s.kind === "add2" ? "Add to the notes" : s.name.replace(/ \d$/, "")}</span>
+      {s.kind === "attn" || s.kind === "mlp" ? <small>{s.term}</small> : null}
+    </button>
+  );
+  const branch = (half: LayerOp[]) => half.filter((s) => s.kind !== "add1" && s.kind !== "add2");
+  const add = (half: LayerOp[]) => half.filter((s) => s.kind === "add1" || s.kind === "add2");
 
-      <div className="wp-ops" role="group" aria-label="Choose a step to see why it matters">
-        {halves.map((half, k) => (
-          <div className="wp-ops-half" key={k}>
-            <span className="wp-ops-head">{k === 0 ? "1 · Cross-token half" : "2 · Local-only half"}</span>
-            <div className="wp-ops-row">
-              {half.map((s) => (
-                <button
-                  key={s.term}
-                  type="button"
-                  aria-pressed={current === s}
-                  aria-label={`${s.name}, ${s.term}${s.crosses ? " (reads other tokens)" : ""}`}
-                  onClick={() => choose(s.term)}
-                >
-                  {s.kind === "add1" || s.kind === "add2" ? (
-                    <span className="wp-op-plus" aria-hidden="true">+</span>
-                  ) : null}
-                  <span>{s.name}</span>
-                  <small>{s.kind === "attn" ? (W.has.several ? "Crosses" : "Self") : s.kind === "mlp" ? "Local" : s.kind.startsWith("norm") ? "Norm" : "Residual"}</small>
-                </button>
-              ))}
+  return (
+    <>
+      <div className="wp-plan">
+        <div className="wp-flow" role="group" aria-label="One layer. Choose a step to see why it matters">
+          <p className="wp-end">Notes of {W.me} come in</p>
+          {halves.map((half, k) => (
+            <div className="wp-half" key={k}>
+              <div className={"wp-branch " + (k === 0 ? "cross" : "own")}>
+                <span>{k === 0 ? (W.has.several ? "reads the other tokens" : "reads itself, the only token") : "this token alone"}</span>
+                <div>{branch(half).map(op)}</div>
+              </div>
+              <div className="wp-add">{add(half).map(op)}</div>
+            </div>
+          ))}
+          <p className="wp-end">Notes go on{W.layers > 1 ? " to the next layer" : ""}</p>
+        </div>
+        <div className="wp-explain" aria-live="polite">
+          <b>Why {current.name.toLowerCase().replace(/ \d$/, "")}?</b> {current.why}
+        </div>
+      </div>
+      <Line>
+        First <b>attention</b> looks back at other tokens. Then the <b>MLP</b> thinks about what this token now holds.
+        {W.layers > 1 && <> This model has <b>{W.layers} layers</b> like this.</>}
+      </Line>
+      {stream && (
+        <Extra title={`How much does layer ${W.layer} change?`}>
+          <div className="wp-stream-wrap" aria-label={`Measured lengths at layer ${W.layer}`}>
+            <p className="wp-stream-caption">
+              Size of each list at layer {W.layer} — separate lengths, they don’t add up
+            </p>
+            <div className="wp-stream-strip">
+              {[
+                { label: "In notes", val: stream.pre.norm, tone: "notes", term: null },
+                { label: "Attn update", val: stream.attn.norm, tone: "attn", term: "Attention" },
+                { label: "Mid notes", val: stream.mid.norm, tone: "notes", term: "First addition" },
+                { label: "MLP update", val: stream.mlp.norm, tone: "mlp", term: "MLP" },
+                { label: "Out notes", val: stream.post.norm, tone: "notes", term: "Second addition" },
+              ].map((item) => {
+                const inner = (
+                  <>
+                    <span className="wp-s-label">{item.label}</span>
+                    <span className="wp-s-track">
+                      <i
+                        className={item.tone}
+                        style={{ width: `${item.val <= 0 ? 0 : Math.min(100, (item.val / maxNorm) * 100)}%` }}
+                      />
+                    </span>
+                    <b>{fmtSigned(item.val, 2)}</b>
+                  </>
+                );
+                return item.term ? (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className={`wp-s-cell${current.term === item.term ? " on" : ""}`}
+                    onClick={() => choose(item.term!)}
+                  >
+                    {inner}
+                  </button>
+                ) : (
+                  <div key={item.label} className="wp-s-cell">
+                    {inner}
+                  </div>
+                );
+              })}
             </div>
           </div>
-        ))}
-      </div>
-
-      <div className="wp-explain" aria-live="polite">
-        <b>Why {current.name.toLowerCase()}?</b> {current.why}
-        {extra && <span className="wp-measured-inline">{extra}</span>}
-        {stream && (current.kind === "add1" || current.kind === "add2") && stream.sample?.length > 0 && (
-          <SampleSumRows sample={stream.sample} dim={W.dim} which={current.kind} />
-        )}
-      </div>
-
-      {stream && (
-        <div className="wp-stream-wrap" aria-label={`Measured lengths at layer ${W.layer}`}>
-          <p className="wp-stream-caption">
-            Size of each list at layer {W.layer} — separate lengths, they don’t add up
-          </p>
-          <div className="wp-stream-strip">
-            {[
-              { label: "In notes", val: stream.pre.norm, tone: "notes", term: null },
-              { label: "Attn update", val: stream.attn.norm, tone: "attn", term: "Attention" },
-              { label: "Mid notes", val: stream.mid.norm, tone: "notes", term: "First addition" },
-              { label: "MLP update", val: stream.mlp.norm, tone: "mlp", term: "MLP" },
-              { label: "Out notes", val: stream.post.norm, tone: "notes", term: "Second addition" },
-            ].map((item) => {
-              const inner = (
-                <>
-                  <span className="wp-s-label">{item.label}</span>
-                  <span className="wp-s-track">
-                    <i
-                      className={item.tone}
-                      style={{ width: `${item.val <= 0 ? 0 : Math.min(100, (item.val / maxNorm) * 100)}%` }}
-                    />
-                  </span>
-                  <b>{fmtSigned(item.val, 2)}</b>
-                </>
-              );
-              return item.term ? (
-                <button
-                  key={item.label}
-                  type="button"
-                  className={`wp-s-cell${current.term === item.term ? " on" : ""}`}
-                  onClick={() => choose(item.term!)}
-                >
-                  {inner}
-                </button>
-              ) : (
-                <div key={item.label} className="wp-s-cell">
-                  {inner}
-                </div>
-              );
-            })}
+          <div aria-live="polite">
+            {extra ? (
+              <p className="wp-measured-inline">{current.name}: {extra}</p>
+            ) : (
+              <p className="w-note">Choose a step to see its numbers.</p>
+            )}
+            {(current.kind === "add1" || current.kind === "add2") && stream.sample?.length > 0 && (
+              <SampleSumRows sample={stream.sample} dim={W.dim} which={current.kind} />
+            )}
           </div>
-        </div>
+        </Extra>
       )}
-    </div>
+      <Extra title="See one layer in 3D">
+        <LayerPlan3D W={W} ops={allOps} selected={current.term} onSelect={choose} />
+      </Extra>
+    </>
   );
 }
 
@@ -489,6 +563,8 @@ export const views: Views = {
       W.has.several
         ? ["Alone,", "it knows almost nothing."]
         : ["One token.", "What can it tell us?"],
+    lead: true,
+    fold: "Why does it know so little?",
     why: (W) => (
       <>
         The notes for <b>{namedWord(W.j.flow.tokens[W.pos].text)}</b> come from the dictionary
@@ -532,6 +608,8 @@ export const views: Views = {
   needed: {
     term: () => "What is needed",
     head: () => ["The clues are in the other tokens.", "Which would you look at?"],
+    lead: true,
+    fold: "Why does it need the others?",
     why: (W) => (
       <>
         {W.me} has to help guess what comes next. But each earlier token still has its own notes,
@@ -543,10 +621,18 @@ export const views: Views = {
     next: () => "How can one token read another’s notes?",
     value: (W) => (W.picks.length ? `${W.picks.length} picked` : null),
     picture: Needed,
+    exact: (W) => (
+      <p>
+        {W.picks.length ? `${W.picks.length} picked so far. ` : "Nothing picked yet. "}These are your picks, not measured attention. The
+        token that asks is #{W.pos + 1} {W.me}.
+      </p>
+    ),
   },
   plan: {
     term: () => "One layer",
     head: () => ["Look back, then think.", "That’s one layer."],
+    lead: true,
+    fold: "Why look back first, then think?",
     why: (W) =>
       W.has.several ? (
         <>{W.me} needs to gather clues before it can see how they fit together.</>
@@ -581,7 +667,7 @@ export const views: Views = {
         {W.ins?.stream && (
           <>
             <p>
-              Each size shown above is the list’s Euclidean (L2) length: square every entry, add
+              Each size in “How much does layer {W.layer} change?” is the list’s Euclidean (L2) length: square every entry, add
               them up, and take the square root. Because updates add entry by entry, opposing signs
               cancel — so L2 lengths do not add up, and the result can shrink.
             </p>
@@ -638,6 +724,8 @@ export const views: Views = {
       W.layers > 1 ? "Up through the layers." : "Inside one layer.",
       W.has.several ? `What does ${W.me} find?` : "One token can look at itself.",
     ],
+    lead: true,
+    fold: "Why so many layers, and why stop here?",
     why: (W) =>
       W.layers === 1
         ? "This layer has one chance to add to the notes before the model makes its guess."
@@ -648,6 +736,7 @@ export const views: Views = {
     picture: ({ W }) => <Climb W={W} key={W.j.flow.tokens.map((t) => t.id).join(",")} />,
     exact: (W) => (
       <>
+        <TargetFacts W={W} />
         <p>
           Each layer runs {W.j.model.heads === 1 ? "one search" : `${W.j.model.heads} searches`} for{" "}
           {W.me}. Each search is called a head.

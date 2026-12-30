@@ -35,6 +35,8 @@ export type StepView = {
   what: (W: Walk) => ReactNode;
   /** Names a control that holds “why” and “what”, for a step whose picture says enough at first. */
   fold?: string;
+  /** Next stands right after the picture and every fold below it. StepFrame.tsx says how to write such a step. */
+  lead?: boolean;
   next: (W: Walk) => string;
   value?: (W: Walk) => string | null;
   picture: ComponentType<{ W: Walk }>;

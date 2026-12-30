@@ -4,7 +4,7 @@ import { decode } from "../../api";
 import { cleanWord } from "../glass/partShared";
 import { chipText, many } from "../glass/wayShared";
 import type { Walk } from "./data";
-import { Waiting, WordPicker } from "./kit";
+import { Waiting } from "./kit";
 import { boundedTokenCols, fmtSigned, groupVector, sharedAbsScale } from "./math";
 import { Boxes, Dot, Scene, Tag, useColors, type Box, type LegendItem, type V3 } from "./scene";
 
@@ -18,9 +18,10 @@ const tagText = (text: string) => {
   return cleaned.trim() ? cleaned : chipText(text);
 };
 
-export function SpacePicture({ W }: { W: Walk }) {
+/** The dot being compared, and the token the map was drawn around when it was chosen. */
+export type SpacePick = { i: number; id: number };
+export function SpacePicture({ W, pick, setPick }: { W: Walk; pick?: SpacePick; setPick: (p: SpacePick) => void }) {
   const c = useColors(), d = W.space;
-  const [pick, setPick] = useState<{ i: number; id: number }>();
   const picked = d && pick?.i === d.i ? pick.id : undefined;
   const sorted = useMemo(
     () => (d?.points.length ? d.points.slice(1).sort((a, b) => b.alike - a.alike) : []),
@@ -38,8 +39,8 @@ export function SpacePicture({ W }: { W: Walk }) {
   const matches = W.j.flow.tokens.filter((t) => t.id === d.id).map((t) => t.i + 1);
 
   const legend: LegendItem[] = [
-    { color: c.spark, label: "Inspected (large) & nearest neighbours", shape: "dot" },
-    { color: c.blue, label: "Other tokens from your text / focused dot", shape: "dot" },
+    { color: c.spark, label: "The token in the middle of the map, and the most alike", shape: "dot" },
+    { color: c.blue, label: "Other tokens from your text, and the dot you chose", shape: "dot" },
     { color: c.calm, label: "Other dictionary tokens", shape: "dot" },
   ];
 
@@ -79,7 +80,7 @@ export function SpacePicture({ W }: { W: Walk }) {
         </span>
         {!inspectedIsAsking && (
           <span className="wn-badge ask">
-            Asking token: #{W.pos + 1} {W.me}
+            Newest token: #{W.pos + 1} {W.me}
             {askingMatchesHome ? " (same dot)" : ""}
           </span>
         )}
@@ -87,21 +88,6 @@ export function SpacePicture({ W }: { W: Walk }) {
           <span className="wn-badge">Same ID at tokens {formatPieces(matches)} (one dot)</span>
         )}
       </div>
-      {W.T > 1 && (
-        <fieldset className="wn-picker-lock" disabled={W.j.locked}>
-          <WordPicker
-            W={W}
-            selected={W.j.tokIdx}
-            onPick={(i) => {
-              if (!W.j.locked) {
-                setPick(undefined);
-                W.j.setTokIdx(i);
-              }
-            }}
-            label="Map around"
-          />
-        </fieldset>
-      )}
       <Scene
         label={`3D embedding map around ${W.name(d.i)}`}
         from={[3, 2.6, 9.8]}
@@ -254,19 +240,19 @@ export function EmbeddingSlice3D({ W }: { W: Walk }) {
   const legend: LegendItem[] = [
     {
       color: c.spark,
-      label: `${rowLabel}: #${tokIdx + 1} ${W.name(tokIdx)} (+)${tokIdx === W.pos ? " · asking" : ""}`,
+      label: `${rowLabel}: #${tokIdx + 1} ${W.name(tokIdx)}, above zero${tokIdx === W.pos ? " (the newest token)" : ""}`,
     },
-    { color: c.sparkDeep, label: `${rowLabel} (−)` },
+    { color: c.sparkDeep, label: `${rowLabel}, below zero` },
     ...(tokIdx !== W.pos
-      ? [{ color: c.blue, label: `Asking token: #${W.pos + 1} ${W.me} (+)` }]
+      ? [{ color: c.blue, label: `Newest token: #${W.pos + 1} ${W.me}, above zero` }]
       : []),
     ...(sameRowElsewhere.length > 0
-      ? [{ color: c.rowOn, label: "Same ID & base row (tinted plate)" }]
+      ? [{ color: c.rowOn, label: "The same token again, so the same row" }]
       : []),
     ...(rows.length > 1 && !(rows.length === 2 && tokIdx !== W.pos)
-      ? [{ color: c.calm, label: "Other base rows (+)" }]
+      ? [{ color: c.calm, label: "Other rows, above zero" }]
       : []),
-    ...(rows.length > 1 ? [{ color: c.minus, label: "Other rows (−)" }] : []),
+    ...(rows.length > 1 ? [{ color: c.minus, label: "Other rows, below zero" }] : []),
   ];
 
   const list = cols.map((tokI, r) => ({
@@ -290,7 +276,7 @@ export function EmbeddingSlice3D({ W }: { W: Walk }) {
           Inspecting #{tokIdx + 1} {W.name(tokIdx)} · ID {selectedToken.id.toLocaleString()}
         </span>
         {tokIdx !== W.pos && (
-          <span className="wn-badge ask">Asking token: #{W.pos + 1} {W.me}</span>
+          <span className="wn-badge ask">Newest token: #{W.pos + 1} {W.me}</span>
         )}
         {dupCount > 1 && (
           <span className="wn-badge">Appears {dupCount}× (same base row)</span>
@@ -453,13 +439,13 @@ export function NotesPicture({ W, end = false }: { W: Walk; end?: boolean }) {
   const approxDimsPerBar = out ? groupSize : Math.max(1, Math.round(W.dim / Math.max(1, cells)));
 
   const legend: LegendItem[] = [
-    { color: c.spark, label: `Asking token: #${W.pos + 1} ${W.me} (+)` },
-    { color: c.sparkDeep, label: `Asking token (−)` },
+    { color: c.spark, label: `Newest token: #${W.pos + 1} ${W.me}, above zero` },
+    { color: c.sparkDeep, label: "Newest token, below zero" },
     ...(activeToken !== W.pos
-      ? [{ color: c.blue, label: `Inspected: #${activeToken + 1} ${W.name(activeToken)} (+)` }]
+      ? [{ color: c.blue, label: `You chose: #${activeToken + 1} ${W.name(activeToken)}, above zero` }]
       : []),
-    { color: end ? c.pale : c.calm, label: "Other tokens (per-column scale)" },
-    ...(!end ? [{ color: c.minus, label: "Negative (−)" }] : []),
+    { color: end ? c.pale : c.calm, label: "Other tokens (each on its own scale)" },
+    ...(!end ? [{ color: c.minus, label: "Below zero" }] : []),
   ];
 
   return (
@@ -468,7 +454,7 @@ export function NotesPicture({ W, end = false }: { W: Walk; end?: boolean }) {
         <p className="wn-title">
           {many(W.dim, "number")} <span>per token</span>
         </p>
-        <span className="wn-badge ask">Asking: #{W.pos + 1} {W.me}</span>
+        <span className="wn-badge ask">Newest token: #{W.pos + 1} {W.me}</span>
       </div>
       <Scene
         label="One column of numbers for each token shown (per-column scaling)"
@@ -524,7 +510,7 @@ export function NotesPicture({ W, end = false }: { W: Walk; end?: boolean }) {
         ))}
         {askIdx >= 0 && (
           <Tag at={[x(askIdx), 4, 0]} tone="hot">
-            {end ? "goes on" : "asking token"}
+            {end ? "goes on" : "newest token"}
           </Tag>
         )}
       </Scene>

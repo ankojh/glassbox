@@ -919,6 +919,7 @@ function Add({ W }: Props) {
 export const views: Views = {
   level: {
     term: W => W.j.model.norm,
+    lead: true,
     fold: "Why level the lists first?",
     head: () => ["First, level the volume.", "Big numbers can drown out small ones."],
     why: W => {
@@ -1114,6 +1115,7 @@ export const views: Views = {
   },
   shares: {
     term: () => "Softmax",
+    lead: true,
     fold: "How does a score become a share?",
     head: W => ["From scores to shares.", W.best ? `${W.bestName} gets ${pct(W.best.w)}.` : ""],
     why: () => "Scores can be negative. They don’t add up to any fixed amount. We need shares that never go below zero and add up to 100%.",

@@ -1700,7 +1700,7 @@ export const views: Views = {
     why: () => "One token is rarely a full reply. To write the next one, the model needs the token it just chose at the end of the text.",
     what: (W) => {
       const end = endState(W.j), c = ready(W);
-      if (end === "closed") return <>The model wrote an end marker, so this reply is finished. Press Start again or write a new prompt.</>;
+      if (end === "closed") return <>The model wrote an end marker, so this reply is finished. Choose Start again in the menu, or write a new prompt.</>;
       const fullAt = fullLimitOf(W);
       if (fullAt !== null) return <>All {fullAt.toLocaleString()} places are taken, so no more tokens can be added.</>;
       return (

@@ -180,20 +180,6 @@ export function Scene({
 
   return (
     <div className="w-scene" data-3d={flat ? "list" : "on"}>
-      {legend && legend.length > 0 && (
-        <ul className="w-legend" aria-label="Encoding key">
-          {legend.map((item, i) => (
-            <li key={i}>
-              <i
-                className={item.shape ? `sh-${item.shape}` : "sh-bar"}
-                style={item.shape === "hollow" ? { borderColor: item.color } : { background: item.color }}
-                aria-hidden="true"
-              />
-              <span>{item.label}</span>
-            </li>
-          ))}
-        </ul>
-      )}
       {flat ? (
         <div className="w-scene-list" tabIndex={0} role="region" aria-label={`${label} (table view)`}>
           <table>
@@ -290,6 +276,20 @@ export function Scene({
           )}
         </div>
       </div>
+      {legend && legend.length > 0 && (
+        <ul className="w-legend" aria-label="Encoding key">
+          {legend.map((item, i) => (
+            <li key={i}>
+              <i
+                className={item.shape ? `sh-${item.shape}` : "sh-bar"}
+                style={item.shape === "hollow" ? { borderColor: item.color } : { background: item.color }}
+                aria-hidden="true"
+              />
+              <span>{item.label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {note && <p className="w-note w-scene-note">{note}</p>}
       <span className="w-sr" aria-live="polite">{status}</span>
     </div>

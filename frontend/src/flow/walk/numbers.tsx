@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, decode, staleDetail } from "../../api";
 import { percent } from "../glass/moments";
 import { cleanWord, namedWord, quotedWord } from "../glass/partShared";
@@ -6,12 +6,13 @@ import { bytesOfPiece, joined, originsOf, tally, wholeText, windowAround } from 
 import { chipText, many, Shortened, useBpe, useRow, useText } from "../glass/wayShared";
 import { visible } from "../journey/parts";
 import { BidiStrip, Slider, Switch, Waiting, WordPicker } from "./kit";
+import { Extra, Key, Line } from "./StepFrame";
 import type { Walk, Views } from "./data";
-import { fmtSigned } from "./math";
+import { fmtSigned, groupVector, sharedAbsScale } from "./math";
 import { SignedSeries3D } from "./scene";
 import "./numbers.css";
 
-import { EmbeddingSlice3D, NotesPicture, SpacePicture } from "./numbers3d";
+import { EmbeddingSlice3D, NotesPicture, SpacePicture, type SpacePick } from "./numbers3d";
 
 const num = (n: number) => n.toLocaleString();
 const short = (x: number) => fmtSigned(x, 4);
@@ -115,52 +116,67 @@ function Job({ W }: { W: Walk }) {
   );
 }
 
+function TemplateCount({ j }: { j: Walk["j"] }) {
+  const c = tally(originsOf(j.flow, j.turns));
+  return (
+    <p>
+      The template wraps {many(j.turns?.length ?? 0, "turn")}.
+      {c.frame > 0 && ` ${many(c.frame, "token")} ${c.frame === 1 ? "is a marker or line break" : "are markers and line breaks"}.`}
+      {c.system > 0 && ` ${many(c.system, "token")} ${c.system === 1 ? "belongs" : "belong"} to the instructions.`}
+    </p>
+  );
+}
+
+const LAST_TURNS = 3;
 function Speakers({ W }: { W: Walk }) {
   const [all, setAll] = useState(false);
   const { turns, flow } = W.j;
   if (!turns) return null;
-  const cut = turns.some((t) => t.content.length > 260);
-  const c = tally(originsOf(flow, turns));
+  const last = turns.at(-1);
+  const shown = all ? turns : turns.slice(-LAST_TURNS);
+  const cut = turns.length > LAST_TURNS || turns.some((t) => t.content.length > 110);
   return (
-    <div className="wn-turns">
-      <div className="wn-badges">
-        <span className="wn-badge on">Template wraps {many(turns.length, "turn")}</span>
-        {c.frame > 0 && <span className="wn-badge">{num(c.frame)} marker &amp; break tokens</span>}
-        {c.system > 0 && <span className="wn-badge">{num(c.system)} instruction tokens</span>}
-      </div>
-      {turns.map((t) => (
-        <div key={t.from} className={t.closed ? "" : "open"}>
-          <div>
-            {flow.tokens[t.from] && <code>{visible(flow.tokens[t.from].text)}</code>}
-            <b>{t.role}</b>
-            <span>
-              {t.role === "user"
-                ? "you"
-                : t.role === "system"
-                  ? "instructions"
-                  : t.role === "assistant"
-                    ? "the model"
-                    : null}
-            </span>
+    <>
+      <div className={"wn-turns" + (all ? "" : " brief")}>
+        {shown.length < turns.length && <p className="w-note">{many(turns.length - shown.length, "earlier turn")} above</p>}
+        {shown.map((t) => (
+          <div key={t.from} className={t.closed ? "" : "open"}>
+            <div>
+              {flow.tokens[t.from] && <code>{visible(flow.tokens[t.from].text)}</code>}
+              <b>{t.role}</b>
+              <span>
+                {t.role === "user"
+                  ? "you"
+                  : t.role === "system"
+                    ? "instructions"
+                    : t.role === "assistant"
+                      ? "the model"
+                      : null}
+              </span>
+            </div>
+            <p dir="auto">
+              {!all && t.content.length > 260 ? <Shortened text={t.content} /> : t.content}
+              {!t.closed && (
+                <em>
+                  {t.content ? " … still open" : "The next token goes here"}
+                  <i />
+                </em>
+              )}
+            </p>
+            {t.closed && flow.tokens[t.to] && <code>{visible(flow.tokens[t.to].text)}</code>}
           </div>
-          <p dir="auto">
-            {!all && t.content.length > 260 ? <Shortened text={t.content} /> : t.content}
-            {!t.closed && (
-              <em>
-                {t.content ? " … still open" : "The next token goes here"}
-                <i />
-              </em>
-            )}
-          </p>
-          {t.closed && flow.tokens[t.to] && <code>{visible(flow.tokens[t.to].text)}</code>}
-        </div>
-      ))}
+        ))}
+      </div>
+      <Line>
+        The app writes who is speaking into the text itself. This pattern is the <b>chat template</b>.
+        {last && !last.closed && " The last turn is still open, so the model writes there."}
+      </Line>
       {cut && (
-        <button className="w-quiet" aria-expanded={all} onClick={() => setAll(!all)}>
+        <button className="w-quiet wn-whole" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? "Show less" : "Show the whole text"}
         </button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -171,7 +187,7 @@ function Trial({ W }: { W: Walk }) {
   return (
     <div className="wn-trial">
       <label>
-        Try a rare word
+        Your word
         <input
           value={word}
           maxLength={40}
@@ -206,8 +222,6 @@ function Pieces({ W }: { W: Walk }) {
   const { mine, words, wordCount } = useText();
   const [mode, setMode] = useState<"letters" | "words" | "pieces">("pieces");
   const [all, setAll] = useState(false);
-  const origins = originsOf(W.j.flow, W.j.turns);
-  const c = tally(origins);
   const tokens = mine.map((i) => W.j.flow.tokens[i]);
   const parts =
     mode === "letters"
@@ -222,15 +236,13 @@ function Pieces({ W }: { W: Walk }) {
         ? many(wordCount, "word")
         : many(parts.length, "token");
   const limit = mode === "letters" ? 60 : 16;
-  const hiddenTotal = c.frame + c.system;
   const selInMine = mine.indexOf(W.j.tokIdx);
   const [winA, winB] =
     !all && mode === "pieces" && selInMine >= 0 && parts.length > limit
       ? windowAround(parts.length, selInMine, limit)
       : [0, all ? parts.length : Math.min(parts.length, limit)];
-  const hiddenBadge =
-    c.system > 0 ? `+ ${num(hiddenTotal)} template/system` : `+ ${num(hiddenTotal)} template/special`;
   return (
+    <>
     <div className="wn-pieces">
       <Switch
         label="How to divide your text"
@@ -243,17 +255,9 @@ function Pieces({ W }: { W: Walk }) {
         ]}
       />
       <div>
-        <div className="wn-badges">
-          <p className="wn-title" aria-live="polite">
-            {label} <span>in your {W.has.chat ? "message" : "text"}</span>
-          </p>
-          {hiddenTotal > 0 && <span className="wn-badge">{hiddenBadge}</span>}
-          {selInMine < 0 && (
-            <span className="wn-badge on">
-              Inspecting #{W.j.tokIdx + 1} {W.name(W.j.tokIdx)} (template/special)
-            </span>
-          )}
-        </div>
+        <p className="wn-title" aria-live="polite">
+          {label} <span>in your {W.has.chat ? "message" : "text"}</span>
+        </p>
         <div className={"wn-chips " + mode}>
           {winA > 0 && <span className="wn-more">…</span>}
           {parts.slice(winA, winB).map((text, offset) => {
@@ -287,16 +291,26 @@ function Pieces({ W }: { W: Walk }) {
             </button>
           )}
         </div>
-        <p className="w-note">
-          {mode === "words"
-            ? "Punctuation doesn’t count as a word."
-            : mode === "letters"
-              ? "Every character counts, even a space (·)."
-              : "Tap a token to track it into IDs and embeddings. A dot (·) marks a space. A line break looks like ↵."}
-        </p>
       </div>
-      <Trial W={W} />
     </div>
+    <Line>
+      {mode === "words" ? (
+        <>Words are easy to read, but no list holds them all. Punctuation doesn’t count as a word.</>
+      ) : mode === "letters" ? (
+        <>Every character counts, even a space (·). That makes a long list.</>
+      ) : (
+        <>Each of these pieces is a <b>token</b>. Tap one to follow it through the next steps. A dot (·) marks a space.</>
+      )}
+    </Line>
+    {selInMine < 0 && (
+      <p className="w-note">
+        You are following token #{W.j.tokIdx + 1}, {W.name(W.j.tokIdx)}. It is a marker the {W.has.chat ? "chat template" : "model"} added, not part of your {W.has.chat ? "message" : "text"}.
+      </p>
+    )}
+    <Extra title="Try a rare word">
+      <Trial W={W} />
+    </Extra>
+    </>
   );
 }
 
@@ -325,15 +339,18 @@ function Breakdown({ W }: { W: Walk }) {
           .join(" + ")}{" "}
         = {many(W.T, "token")} in all.
       </p>
+      {c.frame + c.system > 0 && <p>{num(c.frame + c.system)} of them are not in the picture: they come from the {W.has.chat ? "chat template and the instructions" : "special markers"}.</p>}
+      <p>In the picture, a dot (·) marks a space and ↵ marks a line break.</p>
     </>
   );
 }
 
-function Pick({ W }: { W: Walk }) {
+function Pick({ W, label }: { W: Walk; label?: string }) {
   return W.T > 1 ? (
     <fieldset className="wn-picker-lock" disabled={W.j.locked}>
       <WordPicker
         W={W}
+        label={label}
         selected={W.j.tokIdx}
         onPick={(i) => {
           if (!W.j.locked) W.j.setTokIdx(i);
@@ -352,54 +369,72 @@ function Ids({ W }: { W: Walk }) {
   const sel = chosen(W);
   const matches = flow.tokens.filter((t) => t.id === sel.id).map((t) => t.i + 1);
   return (
-    <div className="wn-ids">
-      <div className="wn-badges">
-        <span className="wn-badge on">Inspecting #{tokIdx + 1} · ID {num(sel.id)}</span>
-        {tokIdx !== W.pos && <span className="wn-badge ask">Asking token: #{W.pos + 1} {W.me}</span>}
-        {matches.length > 1 && (
-          <span className="wn-badge">Same ID at tokens {formatPieces(matches)}</span>
-        )}
+    <>
+      <div className="wn-ids">
+        <div className="wn-chips">
+          {a > 0 && <span className="wn-more">…</span>}
+          {ids.slice(a, b).map((i) => {
+            const sameId = flow.tokens[i].id === sel.id && i !== tokIdx;
+            return (
+              <button
+                key={i}
+                disabled={locked}
+                className={sameId ? "same-id" : undefined}
+                aria-pressed={i === tokIdx}
+                aria-label={`${chipText(flow.tokens[i].text)}, token ${i + 1}, ID ${num(flow.tokens[i].id)}`}
+                onClick={() => setTokIdx(i)}
+              >
+                {chipText(flow.tokens[i].text)}
+                <small>{num(flow.tokens[i].id)}</small>
+              </button>
+            );
+          })}
+          {b < ids.length && <span className="wn-more">…</span>}
+        </div>
+        <div className="wn-pair" aria-live="polite">
+          <b>{chipText(sel.text)}</b> → <b>{num(sel.id)}</b>
+        </div>
       </div>
-      <p className="w-note">{ids.length > 1 ? "Choose a token to follow its number" : "Your token and its number"}</p>
-      <div className="wn-chips">
-        {a > 0 && <span className="wn-more">…</span>}
-        {ids.slice(a, b).map((i) => {
-          const sameId = flow.tokens[i].id === sel.id && i !== tokIdx;
-          return (
-            <button
-              key={i}
-              disabled={locked}
-              className={sameId ? "same-id" : undefined}
-              aria-pressed={i === tokIdx}
-              onClick={() => setTokIdx(i)}
-            >
-              {chipText(flow.tokens[i].text)}
-              <small>
-                #{i + 1} · {num(flow.tokens[i].id)}
-              </small>
-            </button>
-          );
-        })}
-        {b < ids.length && <span className="wn-more">…</span>}
-      </div>
-      <div className="wn-pair" aria-live="polite">
-        <b>{chipText(sel.text)}</b> → <b>{num(sel.id)}</b>
-      </div>
-      <p className="w-note">
+      <Line>
+        The model’s dictionary gives every token a fixed number, its <b>token ID</b>.
+        {ids.length > 1 && " Tap a token to follow its number."}
+      </Line>
+      {b - a < W.T && <Pick W={W} />}
+      {matches.length > 1 && (
+        <Key items={[
+          { color: "var(--fi-blue-btn)", label: "The token you follow" },
+          { color: "var(--fi-spark)", shape: "hollow", label: "The same token again, so the same number" },
+        ]} />
+      )}
+    </>
+  );
+}
+
+/** What the chips above the picture used to say. */
+function IdFacts({ W }: { W: Walk }) {
+  const { tokIdx, flow } = W.j, sel = chosen(W);
+  const matches = flow.tokens.filter((t) => t.id === sel.id).map((t) => t.i + 1);
+  return (
+    <>
+      <p>
+        You follow token #{tokIdx + 1}, {chipText(sel.text)}, with ID {num(sel.id)}.
+        {tokIdx !== W.pos && <> The newest token, which asks for the next one, is #{W.pos + 1} {W.me}.</>}
+        {matches.length > 1 && <> The same ID is at tokens {formatPieces(matches)}.</>}
+      </p>
+      <p>
         A space (·) is part of the token, so it counts when looking up the number.{" "}
         {matches.length > 1
           ? `Repeated tokens share the exact same ID (${num(sel.id)}) even at different positions.`
           : "IDs are fixed across the whole dictionary."}
       </p>
-      {b - a < W.T && <Pick W={W} />}
-    </div>
+    </>
   );
 }
 
 function Neighbours({ W }: { W: Walk }) {
   const d = W.space;
   if (!d) return null;
-  const matches = W.j.flow.tokens.filter((t) => t.id === d.id).map((t) => t.i + 1);
+  const near = d.near[0], beside = [...d.beside].sort((a, b) => b.alike - a.alike)[0];
   const group = (label: string, sub: string, rows: typeof d.near) => (
     <div>
       <b>{label}</b>
@@ -411,7 +446,7 @@ function Neighbours({ W }: { W: Walk }) {
         return (
           <div key={p.id} className="wn-other">
             <div>
-              <span>{chipText(p.text)}</span>
+              <span title={chipText(p.text)}>{chipText(p.text)}</span>
               <small>
                 ID {num(p.id)} (Δ{delta >= 0 ? `+${delta}` : `−${Math.abs(delta)}`})
               </small>
@@ -434,20 +469,23 @@ function Neighbours({ W }: { W: Walk }) {
   );
   return (
     <>
-      <div className="wn-badges">
+      <div className="wn-near">
         <p className="wn-title">
           {chipText(d.text)} <span>· ID {num(d.id)}</span>
         </p>
-        {d.i !== W.pos && <span className="wn-badge ask">Asking token: #{W.pos + 1} {W.me}</span>}
-        {matches.length > 1 && <span className="wn-badge">Same ID at tokens {formatPieces(matches)}</span>}
+        <div className="wn-compare">
+          {group("Next to it in the dictionary", "Closest numbers", d.beside)}
+          {group("Most alike", "Closest lists of numbers", d.near)}
+        </div>
       </div>
-      <div className="wn-compare">
-        {group("Nearby IDs", "Adjacent dictionary numbers", d.beside)}
-        {group("Similar embeddings", "Closest real vectors", d.near)}
-      </div>
-      <p className="w-note">
-        Bars show exact cosine similarity to {W.name(d.i)} on one scale (−1 left, 0 middle, +1 right). Dictionary neighbours rarely share meaning.
-      </p>
+      <Line>
+        Longer bars mean more alike.{" "}
+        {near && beside && near.alike > beside.alike ? (
+          <>A close number does not make {quotedWord(beside.text)} as similar to {W.name(d.i)} as {quotedWord(near.text)} is.</>
+        ) : (
+          <>Neighbours in the dictionary rarely share a meaning.</>
+        )}
+      </Line>
       <Pick W={W} />
     </>
   );
@@ -457,12 +495,9 @@ function Row({ W }: { W: Walk }) {
   const row = useRow(W.j);
   if (!row) return W.error ? null : <Waiting forWhat="the table row" />;
   const rows = [...(W.space?.beside ?? []), row].sort((a, b) => a.id - b.id);
-  const hasEmbeddings = Boolean(decode(W.j.flow.embeddings.strips));
   return (
-    <div className="wn-row-wrap">
-      {hasEmbeddings ? (
-        <EmbeddingSlice3D W={W} />
-      ) : (
+    <>
+      <div className="wn-row-wrap">
         <div className="wn-table">
           <div className="w-note">
             <span>ID</span>
@@ -485,20 +520,126 @@ function Row({ W }: { W: Walk }) {
             </div>
           ))}
         </div>
-      )}
-      <div className="wn-row-sample">
-        <p className="w-note">
-          ID <b>{num(row.id)}</b> ({chipText(row.text)}) starts with (raw values before grouping):
-        </p>
-        <div className="wn-digits">
-          {row.sample.slice(0, 4).map((v, i) => (
-            <span key={i}>{short(v)}</span>
-          ))}
-          {row.dim > 4 && "…"}
+        <div className="wn-row-sample">
+          <p className="w-note">Its first numbers</p>
+          <div className="wn-digits">
+            {row.sample.slice(0, 4).map((v, i) => (
+              <span key={i}>{short(v)}</span>
+            ))}
+            {row.dim > 4 && "…"}
+          </div>
         </div>
       </div>
+      <Line>
+        The number picks one row in a big table. That list is the <b>embedding</b> of {W.name(W.j.tokIdx)}.
+      </Line>
       <Pick W={W} />
+      {Boolean(decode(W.j.flow.embeddings.strips)) && (
+        <Extra title="See it in 3D, beside your other tokens">
+          <EmbeddingSlice3D W={W} />
+        </Extra>
+      )}
+    </>
+  );
+}
+
+/** Closer to the middle is more alike: the exact similarity, so the picture has no distance that misleads. */
+function SpaceMap({ W, pick, setPick }: { W: Walk; pick?: number; setPick: (id: number) => void }) {
+  const d = W.space!;
+  const [home, ...others] = d.points;
+  const near = d.near.slice(0, 4).map((p) => p.id);
+  const named = [
+    ...others.filter((p) => near.includes(p.id)),
+    ...others.filter((p) => p.own && !near.includes(p.id)).slice(0, 4),
+  ];
+  // A token picked in 3D gets a name here too.
+  const extra = others.find((p) => p.id === pick && !named.includes(p));
+  if (extra) named.push(extra);
+  const low = Math.min(0.5, ...others.map((p) => p.alike));
+  const far = (alike: number) => Math.min(1, (1 - alike) / (1 - low));
+  const at = (alike: number, turn: number) => ({
+    left: 50 + 43 * far(alike) * Math.cos(turn) + "%",
+    top: 50 + 42 * far(alike) * Math.sin(turn) + "%",
+  });
+  // Names go round evenly, near ones between far ones, so that none covers another.
+  const nearOnes = named.filter((p) => near.includes(p.id)), farOnes = named.filter((p) => !near.includes(p.id));
+  const round = Array.from({ length: Math.max(nearOnes.length, farOnes.length) }, (_, i) => [nearOnes[i], farOnes[i]]).flat().filter(Boolean);
+  const turnOf = (i: number) => (2 * Math.PI * (i + (farOnes.length ? 1 : 0.5))) / Math.max(1, round.length);
+  return (
+    <div className="wn-map" role="group" aria-label={`How alike other tokens are to ${W.name(d.i)}. The middle is most alike.`}>
+      {[0.75, 0.5, 0.25].map((v) => <i key={v} className="ring" style={{ width: 86 * far(v) + "%", height: 84 * far(v) + "%" }} />)}
+      {others.filter((p) => !named.includes(p)).map((p) => (
+        <i key={p.id} className="dot" style={at(p.alike, Math.atan2(p.at[1] - home.at[1], p.at[0] - home.at[0]))} />
+      ))}
+      <button type="button" className="home" aria-pressed={pick === undefined || pick === home.id} onClick={() => setPick(home.id)}>{chipText(home.text)}</button>
+      {round.map((p, i) => (
+        <button key={p.id} type="button" className={(near.includes(p.id) ? "near" : "own") + (Math.sin(turnOf(i)) < -0.1 ? " up" : "")} style={at(p.alike, turnOf(i))}
+          aria-pressed={p.id === pick} aria-label={`${chipText(p.text)}, ${fmtSigned(p.alike, 2)} alike`} onClick={() => setPick(p.id)}>
+          <i /><span>{chipText(p.text)}</span>
+        </button>
+      ))}
     </div>
+  );
+}
+
+function Space({ W }: { W: Walk }) {
+  const d = W.space;
+  const [pick, setPick] = useState<SpacePick>();
+  if (!d?.points.length) return null;
+  const picked = pick?.i === d.i ? pick.id : undefined;
+  const choose = (id: number) => setPick({ i: d.i, id });
+  const active = d.points.find((p) => p.id === picked);
+  const near = d.near.slice(0, 2).map((p) => quotedWord(p.text));
+  return (
+    <>
+      <SpaceMap W={W} pick={picked} setPick={choose} />
+      <Line>
+        {active && active !== d.points[0] ? (
+          <><b>{chipText(active.text)}</b> is <b>{fmtSigned(active.alike, 3)}</b> alike to {W.name(d.i)}. The same list would score 1.</>
+        ) : (
+          <>The closer to the middle, the more alike two lists are.{near.length > 0 && <> {near.join(" and ")} {near.length > 1 ? "sit" : "sits"} closest to <b>{W.name(d.i)}</b>.</>} Tap a token to compare it.</>
+        )}
+      </Line>
+      <Pick W={W} label="Map around" />
+      <Key items={[
+        { color: "var(--fi-spark)", shape: "dot", label: "Most alike in the dictionary" },
+        d.points.some((p, i) => i > 0 && p.own) && { color: "var(--fi-blue)", shape: "dot", label: "Other tokens from your text" },
+        { color: "var(--fi-line)", shape: "dot", label: "Other dictionary tokens" },
+      ]} />
+      <Extra title="See it in 3D">
+        <SpacePicture W={W} pick={pick} setPick={setPick} />
+      </Extra>
+    </>
+  );
+}
+
+/** One token per line with its own list. The newest one is the list the walk follows. */
+function Notes({ W }: { W: Walk }) {
+  const { flow } = W.j;
+  const lists = useMemo(() => {
+    const e = decode(flow.embeddings.placed ?? flow.embeddings.strips);
+    return e && W.rows.map(({ i }) => groupVector(e.data.subarray(i * e.shape[1], (i + 1) * e.shape[1]), 32).values);
+  }, [flow, W.rows]);
+  return (
+    <>
+      <ul className="wn-lists" aria-label="One list of numbers for each token">
+        {W.rows.map(({ i, name }, n) => (
+          <li key={i} className={i === W.pos ? "me" : ""}>
+            <b>{chipText(flow.tokens[i].text)} <small>#{i + 1}</small></b>
+            {lists && <BidiStrip values={lists[n]} label={`The list for ${name}`} color={i === W.pos ? "var(--fi-spark)" : "var(--fi-line)"} />}
+          </li>
+        ))}
+      </ul>
+      <Line>
+        These lists are the tokens’ notes. {W.layers > 0 && "Each layer adds to them. "}The running record is called the <b>residual stream</b>.
+      </Line>
+      <Key items={[
+        { color: "var(--fi-spark)", label: W.has.several ? "The newest token. Its notes make the next guess, so we follow them" : "The only token. Its notes make the next guess" },
+      ]} />
+      <Extra title="See it in 3D">
+        <NotesPicture W={W} />
+      </Extra>
+    </>
   );
 }
 
@@ -563,36 +704,23 @@ function Places({ W }: { W: Walk }) {
   const place = row.position_values.map((x) => x.value);
   const sum = row.combined_values.map((x) => x.value);
   const i = Math.min(k, sum.length - 1);
-  const matches = flow.tokens.filter((t) => t.id === row.token_id).map((t) => t.i + 1);
   const isCustomPos = got.meta?.position_source === "live_custom_position" || Boolean(got.meta?.override_present);
   const posTag = isCustomPos ? `${row.position} (custom)` : String(row.position);
   return (
-    <div className="wn-places">
-      <div className="wn-badges">
-        <p className="wn-title">
-          #{tokIdx + 1} {W.name(tokIdx)} <span>· position index {posTag}</span>
+    <>
+      <div className="wn-places">
+        <SumRows at={i} rows={[
+          { label: `${chipText(flow.tokens[tokIdx].text)}`, values: piece, color: "var(--fi-line)" },
+          { label: `+ place ${row.position}`, values: place, color: "var(--fi-spark)" },
+          { label: "= its notes", values: sum, color: "var(--fi-link)" },
+        ]} />
+        <p className="wn-sum">
+          #{i + 1}: {short(piece[i])} + ({short(place[i])}) ≈ <b>{short(sum[i])}</b>
         </p>
-        {tokIdx !== W.pos && <span className="wn-badge ask">Asking token: #{W.pos + 1} {W.me}</span>}
-        {matches.length > 1 && (
-          <span className="wn-badge">ID {num(row.token_id)} repeats at tokens {formatPieces(matches)}</span>
-        )}
       </div>
-      <SignedSeries3D
-        label={`Position addition for token #${tokIdx + 1} ${W.name(tokIdx)}, position index ${posTag}`}
-        selected={i}
-        onSelect={setK}
-        maxCols={24}
-        unit="embedding"
-        rows={[
-          { label: "Token row", values: piece },
-          { label: `+ Pos index ${row.position}`, values: place },
-          { label: "= Sum", values: sum },
-        ]}
-        note={`Same token ID (${num(row.token_id)}) always has the same Token row. Token #${tokIdx + 1} uses position index ${posTag}. Token numbers start at 1. The model normally counts from 0.${sum.length < W.dim ? ` Showing the first ${sum.length} of ${num(W.dim)} exact numbers.` : ""}`}
-      />
-      <p className="wn-sum">
-        #{i + 1}: {short(piece[i])} + ({short(place[i])}) ≈ <b>{short(sum[i])}</b>
-      </p>
+      <Line>
+        The same token has the same row everywhere, so its place adds a list of its own: the <b>position embedding</b>.
+      </Line>
       <fieldset className="wn-picker-lock" disabled={locked}>
         <Slider
           label={"Number in the list"}
@@ -603,7 +731,38 @@ function Places({ W }: { W: Walk }) {
         />
       </fieldset>
       <Pick W={W} />
-    </div>
+      <Extra title="See it in 3D">
+        <p className="w-note">Token #{tokIdx + 1} {W.name(tokIdx)} · position index {posTag}</p>
+        <SignedSeries3D
+          label={`Position addition for token #${tokIdx + 1} ${W.name(tokIdx)}, position index ${posTag}`}
+          selected={i}
+          onSelect={setK}
+          maxCols={24}
+          unit="embedding"
+          rows={[
+            { label: "Token row", values: piece },
+            { label: `+ Pos index ${row.position}`, values: place },
+            { label: "= Sum", values: sum },
+          ]}
+          note={`Same token ID (${num(row.token_id)}) always has the same Token row. Token #${tokIdx + 1} uses position index ${posTag}. Token numbers start at 1. The model normally counts from 0.${sum.length < W.dim ? ` Showing the first ${sum.length} of ${num(W.dim)} exact numbers.` : ""}`}
+        />
+      </Extra>
+    </>
+  );
+}
+
+/** Lists under each other on one scale, with the same number marked in each. */
+function SumRows({ rows, at }: { rows: { label: string; values: number[]; color: string }[]; at: number }) {
+  const scale = sharedAbsScale(rows.map((r) => r.values));
+  return (
+    <ul className="wn-lists sum" style={{ "--at": (at + 0.3) / Math.max(1, rows[0].values.length) } as CSSProperties}>
+      {rows.map((r) => (
+        <li key={r.label}>
+          <b>{r.label}</b>
+          <BidiStrip values={r.values} scale={scale} color={r.color} label={r.label} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -617,7 +776,7 @@ function RowNumbers({ W }: { W: Walk }) {
       </p>
       {row && (
         <p>
-          Row {num(row.id)} starts with {row.sample.map(short).join(", ")}. Each bar in the picture averages a stretch of
+          Row {num(row.id)} ({chipText(row.text)}) starts with {row.sample.map(short).join(", ")}, the raw values before grouping. Each bar in the picture averages a stretch of
           this row. Positive values go up, negative ones down.
         </p>
       )}
@@ -653,6 +812,7 @@ export const views: Views = {
   job: {
     term: () => "The task",
     head: () => ["One job.", "Guess the next token."],
+    lead: true,
     fold: "Why one token at a time?",
     why: () =>
       "A token is a small piece of text: a word, part of a word, punctuation or a space. The model builds a reply one token at a time, using each new one to guess the next.",
@@ -679,6 +839,8 @@ export const views: Views = {
   speakers: {
     term: () => "Chat template",
     head: () => ["Who is speaking?", "The app marks it in the text."],
+    lead: true,
+    fold: "Why does the app mark the speaker?",
     why: () => "The model sees one long text. Without the chat bubbles, how can it tell your words from its own?",
     what: ({ j }) => {
       const last = j.turns?.at(-1);
@@ -701,6 +863,7 @@ export const views: Views = {
     picture: Speakers,
     exact: ({ j }) => (
       <>
+        <TemplateCount j={j} />
         <p>
           {many(j.turns?.length ?? 0, "start marker")} and {many(j.turns?.filter((t) => t.closed).length ?? 0, "end marker")}.
           Here’s the full text, with ↵ for each line break.
@@ -712,6 +875,8 @@ export const views: Views = {
   pieces: {
     term: () => "Tokens",
     head: () => ["Small pieces.", "One word can take several."],
+    lead: true,
+    fold: "Why not letters or whole words?",
     why: () => "Spelling out every letter takes a lot of steps. But a list of whole words would miss new names and typos.",
     what: (W) => {
       const c = tally(originsOf(W.j.flow, W.j.turns));
@@ -740,6 +905,8 @@ export const views: Views = {
   ids: {
     term: () => "Token IDs",
     head: () => ["A number for each token.", "Now we can look it up."],
+    lead: true,
+    fold: "Why turn text into numbers?",
     why: (W) => (
       <>
         The model works by adding and multiplying. How could it multiply a piece of text like{" "}
@@ -757,6 +924,7 @@ export const views: Views = {
     picture: Ids,
     exact: (W) => (
       <>
+        <IdFacts W={W} />
         <p>
           Each of the {num(W.vocab)} dictionary entries has a number from 0 to {num(W.vocab - 1)}.
         </p>
@@ -770,6 +938,8 @@ export const views: Views = {
   "only-a-place": {
     term: () => "Why IDs fall short",
     head: () => ["It’s just a place", "in a dictionary."],
+    lead: true,
+    fold: "Why isn’t one number enough?",
     why: (W) => {
       const d = W.space;
       const neighbours = d?.beside.filter((p) => Math.abs(p.id - d.id) === 1) ?? [];
@@ -795,11 +965,22 @@ export const views: Views = {
     next: () => "What kind of numbers would do that?",
     value: (W) => (W.space?.near[0] ? quotedWord(W.space.near[0].text) : null),
     picture: Neighbours,
-    exact: (W) => <Similarity W={W} />,
+    exact: (W) => (
+      <>
+        <IdFacts W={W} />
+        <p>
+          Bars show exact cosine similarity to {W.name(W.j.tokIdx)} on one scale (−1 left, 0 middle, +1 right). Δ is how far
+          away the ID is. Dictionary neighbours rarely share meaning.
+        </p>
+        <Similarity W={W} />
+      </>
+    ),
   },
   row: {
     term: () => "Embedding",
     head: (W) => [num(W.dim) + " numbers", "for each token."],
+    lead: true,
+    fold: "Why a whole list of numbers?",
     why: () =>
       "One ID gives a token an address. A whole list of numbers gives the model room to describe it in many ways at once.",
     what: (W) => (
@@ -816,6 +997,8 @@ export const views: Views = {
   space: {
     term: () => "Meaning as a place",
     head: () => ["A map of tokens.", "Similar lists sit close together."],
+    lead: true,
+    fold: "How can a list be a place on a map?",
     why: (W) => (
       <>
         Two numbers can mark a place on a map. With <b>{num(W.dim)}</b> numbers the map has more directions, but we can
@@ -847,13 +1030,14 @@ export const views: Views = {
           ? "And the other tokens?"
           : "Where does this list go?",
     value: (W) => (W.space ? percent(W.space.kept) + " kept" : null),
-    picture: ({ W }) => <SpacePicture W={W} />,
+    picture: Space,
     exact: (W) => (
       <>
+        <p>In the flat map, the distance from the middle is 1 − cosine similarity. The direction has no meaning.</p>
         <Similarity W={W} />
         {W.space && (
           <p>
-            We give all {many(W.space.points.length, "list")} the same length and centre them. We keep the three directions
+            For the 3D map, we give all {many(W.space.points.length, "list")} the same length and centre them. We keep the three directions
             with the most spread. This is principal component analysis (PCA). Spread kept ÷ total spread ≈{" "}
             {short(W.space.kept)}.
           </p>
@@ -864,6 +1048,8 @@ export const views: Views = {
   places: {
     term: () => "Learned positions",
     head: () => ["Order matters.", "Each place adds a list of its own."],
+    lead: true,
+    fold: "Why does a token need its place?",
     why: (W) => (
       <>Move {W.name(W.j.tokIdx)} to another place and its row stays the same. How can the model tell where it stands?</>
     ),
@@ -880,6 +1066,7 @@ export const views: Views = {
     exact: (W) => (
       <>
         <p>Starting list = row for the ID + row for the model’s position index. Position indexes can start at 0 or use custom values, so token #1 is often position index 0. Move the slider to see the addition for one number at a time.</p>
+        <IdFacts W={W} />
         <p>
           {many(W.T, "token")} × {many(W.dim, "number")} = {many(W.T * W.dim, "addition")}.
         </p>
@@ -889,6 +1076,8 @@ export const views: Views = {
   notes: {
     term: () => "Residual stream",
     head: () => ["Every token carries a list.", "Think of it as its notes."],
+    lead: true,
+    fold: "What are the notes for?",
     why: (W) => (
       <>
         The model needs somewhere to keep what it learns about {W.has.several ? "each token" : "this token"}.{" "}
@@ -905,9 +1094,13 @@ export const views: Views = {
     ),
     next: (W) => (W.has.attention ? "What does " + W.me + " know right now?" : "Which list makes the guess?"),
     value: (W) => many(W.T, "list"),
-    picture: ({ W }) => <NotesPicture W={W} />,
+    picture: Notes,
     exact: (W) => (
       <>
+        <p>
+          The picture shows {num(W.rows.length)} of {many(W.T, "token")}. Each bar averages a few neighbouring numbers of a list, and each
+          list has its own scale.{W.j.flow.embeddings.placed ? " The learned position is already added." : ""}
+        </p>
         <p>Numbers in the notes = tokens × numbers in each list.</p>
         <p>
           {num(W.T)} × {num(W.dim)} = {many(W.T * W.dim, "number")} at the start. The number of entries stays the same as

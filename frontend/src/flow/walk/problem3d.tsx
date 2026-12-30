@@ -125,8 +125,8 @@ export function AlonePicture3D({ W }: { W: Walk }) {
   });
 
   const legend: LegendItem[] = [
-    { color: c.spark, label: `Asking token (${W.me}, +)` },
-    { color: c.sparkDeep, label: "Asking token (−)" },
+    { color: c.spark, label: `Newest token (${W.me}), above zero` },
+    { color: c.sparkDeep, label: "Newest token, below zero" },
     ...(!single
       ? [
           { color: c.calm, label: "Separate earlier tokens (unread)" },
@@ -154,7 +154,7 @@ export function AlonePicture3D({ W }: { W: Walk }) {
   return (
     <div className="wp-scene-wrap">
       <div className="wp-scene-badges">
-        <span className="wp-badge own">Asking: #{W.pos + 1} {W.me}</span>
+        <span className="wp-badge own">Newest token: #{W.pos + 1} {W.me}</span>
         <span className="wp-badge">
           {single ? "1 token · no earlier tokens" : "Measured starting notes · no links yet"}
         </span>
@@ -355,7 +355,7 @@ export function NeededPicture3D({ W }: { W: Walk }) {
   return (
     <div className="wp-scene-wrap wp-needed-3d">
       <div className="wp-scene-badges">
-        <span className="wp-badge struct">Structural diagram · Your picks</span>
+        <span className="wp-badge struct">A diagram of your picks</span>
         <span className="wp-badge">Not measured attention</span>
       </div>
       <Scene
@@ -730,23 +730,23 @@ export function LayerPlan3D({
   const legend: LegendItem[] = [
     {
       color: c.blue,
-      label: stream ? "Notes & MLP update (proportional height)" : "Preserved notes (rail) & local MLP (structural)",
+      label: stream ? "The notes, and what the MLP adds" : "Preserved notes (rail) & local MLP (structural)",
       shape: "bar",
     },
     {
       color: c.spark,
       label: stream
-        ? W.has.several ? "Attention update / selected (proportional height)" : "Attention self-update / selected (proportional height)"
+        ? W.has.several ? "What attention adds, or the step you chose" : "What attention adds from itself, or the step you chose"
         : W.has.several ? "Attention / selected (structural)" : "Attention self / selected (structural)",
       shape: "bar",
     },
     ...(hasStructBlocks && stream
-      ? [{ color: c.calm, label: "Norms & other tokens (fixed height)", shape: "bar" as const }]
+      ? [{ color: c.calm, label: "Levelling and other tokens (height has no meaning)", shape: "bar" as const }]
       : []),
     ...(W.has.several
-      ? [{ color: c.spark, label: "Other tokens cross in", shape: "line" as const }]
+      ? [{ color: c.spark, label: "Other tokens come in", shape: "line" as const }]
       : []),
-    { color: c.blue, label: "Additions (+ Add 1, + Add 2)", shape: "dot" },
+    { color: c.blue, label: "The two additions", shape: "dot" },
   ];
 
   const list: ListRow[] = nodes.map((n) => {
@@ -774,9 +774,9 @@ export function LayerPlan3D({
   return (
     <div className="wp-scene-wrap wp-plan-3d">
       <div className="wp-scene-badges">
-        <span className="wp-badge struct">Structural layout · One layer</span>
+        <span className="wp-badge struct">A diagram of one layer</span>
         <span className="wp-badge own">
-          {stream ? `Solid bars: exact size (0–${fmtSigned(peakNorm, 2)})` : `Layer ${W.layer} blueprint`}
+          {stream ? `Height of solid blocks: measured size, 0 to ${fmtSigned(peakNorm, 2)}` : `Layer ${W.layer} blueprint`}
         </span>
       </div>
       <Scene

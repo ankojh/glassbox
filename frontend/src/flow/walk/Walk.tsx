@@ -1,12 +1,9 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { FlowData } from "../samplerPreview";
-import { partLabel } from "../glass/parts";
 import { useJourney } from "../journey/data";
-import { quizFor } from "./quizzes";
-import { QuizBox } from "../journey/Tutorials";
-import { layerName } from "../layerOrder";
-import { useSketch, useWalk, type Walk, type Views, type Controls } from "./data";
-import { GLASS_HASH, chaptersOf, clearestLook, progressOf, savedStep, saveStep, walkHash, type StepId } from "./plan";
+import { Step, WalkTop } from "./StepFrame";
+import { useSketch, useWalk, type Views, type Controls } from "./data";
+import { GLASS_HASH, clearestLook, savedStep, saveStep, walkHash, type StepId } from "./plan";
 import { Waiting } from "./kit";
 import "./walk.css";
 
@@ -103,20 +100,7 @@ export function WalkPage({ requested, reader, retry, ...controls }: Props) {
   }, [back, next]);
 
   return <div className="w-root" data-walk={id}>
-    <div className="w-top">
-      <FlowModes openMap={() => controls.openPart("transformer")} />
-      {n > 0 && <a href={walkHash("job")}>Start again</a>}
-    </div>
-    <nav className="w-chapters" aria-label="Chapters">
-      {chaptersOf(W.steps).map(({ id, name, n: i, steps: [first] }) => {
-        const active = id === ch;
-        return <a key={id} href={walkHash(first.id)} aria-current={active ? "step" : undefined}
-          aria-label={`Chapter ${i}. ${name}`} title={name}
-          className={W.steps.indexOf(first) < n && !active ? "passed" : ""}>
-          <span>{i}</span><b>{name}</b>
-        </a>;
-      })}
-    </nav>
+    <WalkTop W={W}><FlowModes openMap={() => controls.openPart("transformer")} /></WalkTop>
     {!W.has.attention && <p className="w-note">This run has no attention data. The path skips the layer pictures.</p>}
     {loading && <Waiting forWhat="the model’s numbers" />}
     {W.error && !j.locked && <p role="alert" className="w-note">Some numbers couldn’t be loaded. {W.error} <button className="w-quiet" onClick={retry}>Try again</button></p>}
@@ -133,79 +117,4 @@ class ChapterGuard extends React.Component<React.PropsWithChildren<{ retry: () =
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() { return this.state.failed ? <Failed retry={this.props.retry} /> : this.props.children; }
-}
-
-function Step({ W, views }: { W: Walk; views: Views }) {
-  const { step, steps } = W;
-  const { ch, id, part } = step;
-  const view = views[id];
-  const chapter = chaptersOf(steps).find((c) => c.id === ch)!;
-  const local = chapter.steps, at = local.indexOf(step);
-  const n = steps.indexOf(step), back = steps[n - 1], next = steps[n + 1];
-  const quiz = step.quiz && quizFor(step.quiz);
-  const [lead, rest] = view?.head(W) ?? [id, ""];
-  const headline = useRef<HTMLHeadingElement>(null);
-  // Only mounting a new step moves the reader. Details, edits and quiz answers
-  // can all change the words in the headline without taking focus from a control.
-  useLayoutEffect(() => {
-    document.querySelector(".main")?.scrollTo({ top: 0, behavior: "instant" });
-    headline.current?.focus({ preventScroll: true });
-  }, []);
-  const aboutLabel = part === "transformer" ? "the transformer"
-    : part === "layer" ? "one layer"
-    : part === "gate" && !W.j.model.gated ? "the curve"
-    : part ? partLabel(part, W.layer) : "";
-  const words = view && <>
-    <h2>Why it is needed</h2><div>{view.why(W)}</div>
-    <h2>What happens</h2><div>{view.what(W)}</div>
-  </>;
-  return <article className="w-step">
-    <div className="w-title">
-      <p data-testid="walk-progress">{progressOf(steps, step)}</p>
-      <h1 ref={headline} tabIndex={-1}>{lead} <span>{rest}</span></h1>
-    </div>
-    <div className="w-visual">
-      <div className="w-sheet">
-        {view ? <view.picture W={W} /> : <p>{id}</p>}
-        {ch === "problem" && id === "up-to-here" && <LayerPicker W={W} />}
-      </div>
-      <nav className="w-steps" aria-label={`Steps in ${chapter.name}`}>
-        {local.map((s, i) => {
-          const v = views[s.id], value = i < at && v?.value?.(W);
-          return <a key={s.id} href={walkHash(s.id)} aria-current={i === at ? "step" : undefined}>
-            {v?.term(W) ?? s.id}{value && <b>{value}</b>}
-          </a>;
-        })}
-      </nav>
-    </div>
-    <div className="w-copy">
-      {view && <>
-        {view.fold ? <details><summary>{view.fold}</summary><div>{words}</div></details> : words}
-        {view.exact && <details><summary>The exact numbers</summary><div>{view.exact(W)}</div></details>}
-      </>}
-      {quiz && <details><summary>Quick check</summary><QuizBox quiz={quiz} /></details>}
-      {part && <button className="w-quiet w-about" onClick={() => W.openPart(part)}>Everything about {aboutLabel} ›</button>}
-    </div>
-    <nav className="w-actions" aria-label="Move between steps">
-      {back && <a href={walkHash(back.id)} className="w-back">Back</a>}
-      <a className="w-next" href={walkHash(next?.id ?? "job")}>
-        <span>{view?.next(W) ?? (next ? "Next" : "Start again")}</span>
-        <span aria-hidden="true">→</span>
-      </a>
-    </nav>
-  </article>;
-}
-
-function LayerPicker({ W }: { W: Walk }) {
-  const { slot, head } = W.opened;
-  return <details className="w-picker">
-    <summary>Open another layer instead</summary>
-    <label>Layer <select value={slot} disabled={W.j.locked} onChange={(e) => W.openLayer(+e.target.value, head)}>
-      {W.j.flow.layers.slice(1).map((_, i) => <option key={i} value={i}>{layerName(W.j.flow.layers, i)}</option>)}
-    </select></label>
-    <label>Head <select value={head} disabled={W.j.locked} onChange={(e) => W.openLayer(slot, +e.target.value)}>
-      {Array.from({ length: W.j.model.heads }, (_, i) => <option key={i}>{i}</option>)}
-    </select></label>
-    {W.custom && <button className="w-quiet" onClick={W.resetLayer}>Use the clearest look</button>}
-  </details>;
 }

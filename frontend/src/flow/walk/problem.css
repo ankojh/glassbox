@@ -1,6 +1,10 @@
 /* Chapter 3: The problem — isolated notes, reader picks, exploded layer plan, and tower climb. */
 .wp-alone, .wp-needed, .wp-plan, .wp-climb-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(14px, 3.8cqi, 22px); min-width: 0; }
 .wp-alone { text-align: center; }
+/* The wall: what came before stays on the other side of the dashed line */
+.wp-before { padding-bottom: 16px; border-bottom: 2px dashed var(--fi-line); }
+.wp-me { display: grid; justify-items: center; gap: 7px; font-size: 15px; color: var(--fi-mute); }
+.wp-me b, .wp-ask { padding: 4px 16px; border-radius: 12px; font-size: clamp(22px, 5cqi, 30px); line-height: 1.25; color: #1d1d1f; background: var(--fi-spark); max-width: 100%; }
 .wp-before p + p { margin: 6px auto 0; font-size: clamp(18px, 4.4cqi, 25px); font-weight: 600; letter-spacing: -.03em; color: var(--fi-mute); line-height: 1.24; text-wrap: balance; }
 .wp-guesses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 16px; border-top: 1px solid var(--fi-edge); }
 .wp-guesses > div { display: grid; grid-template-rows: auto 1fr auto; align-items: center; padding-inline: 6px; }
@@ -26,45 +30,41 @@
 .wp-scene-wrap .w-canvas { background: radial-gradient(ellipse at center, color-mix(in srgb, var(--fi-blue) 6%, transparent), transparent 70%); }
 
 /* Reader clue picker */
-.wp-needed-picker { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--fi-edge); }
+.wp-needed-picker { display: grid; gap: 12px; }
+.wp-asks { display: grid; justify-items: center; gap: 6px; }
+.wp-arrow { color: var(--fi-blue); font-size: 22px; line-height: 1; }
 .wp-words, .wp-picks { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .wp-words button {
-  min-height: 40px; padding: .3em .56em; background: var(--fi-tile); border-radius: .56em; box-shadow: inset 0 0 0 1px var(--fi-line);
+  min-height: 40px; min-width: 26px; padding: .3em .56em; background: var(--fi-tile); border-radius: .56em; box-shadow: inset 0 0 0 1px var(--fi-line);
   font-size: clamp(17px, 4.2cqi, 24px); letter-spacing: -.03em; font-weight: 600; line-height: 1.2; color: var(--fi-ink);
 }
 .wp-words button:hover { box-shadow: inset 0 0 0 1.5px var(--fi-blue); }
-.wp-words button[aria-pressed=true] { color: white; background: var(--fi-blue-btn); box-shadow: none; }
-.wp-picks { border-top: 1px solid var(--fi-edge); padding-top: 12px; color: var(--fi-mute); min-height: 40px; font-size: 15px; }
+.wp-words button[aria-pressed=true] { color: var(--fi-link); background: var(--accent-soft); box-shadow: none; outline: 2px dashed var(--fi-blue); outline-offset: -1px; }
+.wp-words button:focus-visible { outline: 3px solid var(--fi-blue); outline-offset: 2px; }
+.wp-picks { justify-content: center; color: var(--fi-mute); min-height: 40px; font-size: 15px; }
 .wp-picks b { color: var(--fi-link); font-size: 17px; }
 .wp-words:has(> :nth-child(20)) { gap: 6px; }
 .wp-words:has(> :nth-child(20)) button { font-size: 16px; min-height: 36px; }
 
-/* Exploded layer plan operation pills */
-.wp-ops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
-.wp-ops-half { display: grid; gap: 6px; align-content: start; min-width: 0; }
-.wp-ops-head { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--fi-mute); }
-.wp-ops-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.wp-ops-row button {
-  flex: 1 1 78px; min-width: 0; display: grid; grid-template-columns: auto; place-items: center; gap: 1px;
-  min-height: 48px; padding: 6px 8px; border-radius: 12px;
-  font-size: 14px; font-weight: 600; line-height: 1.2; color: var(--fi-ink);
-  background: var(--fi-tile); box-shadow: inset 0 0 0 1px var(--fi-edge);
-}
-.wp-ops-row button small { font-size: 12px; font-weight: 400; color: var(--fi-mute); }
-.wp-ops-row button:hover { box-shadow: inset 0 0 0 1.5px var(--fi-blue); }
-.wp-ops-row button[aria-pressed=true] {
-  background: color-mix(in srgb, var(--fi-spark) 14%, var(--fi-tile));
-  color: var(--fi-spark-ink);
-  box-shadow: inset 0 0 0 1.5px var(--fi-spark);
-}
-.wp-ops-row button[aria-pressed=true] small { color: var(--fi-spark-ink); }
-.wp-op-plus {
-  display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 2px;
-  border-radius: 50%; background: var(--fi-blue-btn); color: white; font-size: 14px; line-height: 1;
-}
-.wp-ops-row button[aria-pressed=true] .wp-op-plus { background: var(--fi-spark); }
-.wp-ops-row button:has(.wp-op-plus) { grid-template-columns: auto auto; column-gap: 5px; }
-.wp-ops-row button:has(.wp-op-plus) small { grid-column: 1 / -1; }
+/* One layer, top to bottom: the notes run down the line, each half works beside it and adds its result */
+.wp-flow { position: relative; display: grid; gap: 8px; padding-left: 26px; }
+.wp-flow::before { content: ""; position: absolute; left: 8px; top: 12px; bottom: 12px; width: 4px; border-radius: 4px; background: var(--fi-blue); }
+.wp-end { position: relative; margin: 0; font-size: 15px; font-weight: 500; color: var(--fi-mute); }
+.wp-end::before { content: ""; position: absolute; left: -23px; top: .28em; width: 14px; height: 14px; border-radius: 50%; background: var(--fi-blue); }
+.wp-half { display: grid; gap: 6px; }
+.wp-branch { display: grid; gap: 4px; padding: 5px 9px 8px; border-radius: 14px; background: var(--fi-tile); box-shadow: inset 0 0 0 1px var(--fi-edge); }
+.wp-branch > span { font-size: 13px; color: var(--fi-mute); }
+.wp-branch.cross > span { color: var(--fi-spark-ink); }
+.wp-branch > div { display: flex; gap: 22px; }
+.wp-branch button { position: relative; flex: 1; min-width: 0; min-height: 40px; padding: 5px 10px; border-radius: 10px; font-size: 16px; font-weight: 600; line-height: 1.15; color: var(--fi-ink); background: var(--fi-fill); }
+.wp-branch button + button::before { content: "→"; position: absolute; right: calc(100% + 3px); top: 50%; transform: translateY(-50%); color: var(--fi-mute); font-weight: 400; }
+.wp-branch button:last-child { flex: 2; }
+.wp-branch small { display: block; font-size: 13px; font-weight: 400; color: var(--fi-mute); }
+.wp-add button { position: relative; display: flex; align-items: center; min-height: 28px; padding: 2px 10px 2px 4px; border-radius: 8px; font-size: 14px; color: var(--fi-ink); }
+.wp-op-plus { position: absolute; left: -29px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--fi-blue-btn); color: white; font-size: 18px; line-height: 1; }
+.wp-flow button:hover { box-shadow: inset 0 0 0 1.5px var(--fi-blue); }
+.wp-flow button[aria-pressed=true] { background: color-mix(in srgb, var(--fi-spark) 14%, var(--fi-tile)); color: var(--fi-spark-ink); box-shadow: inset 0 0 0 1.5px var(--fi-spark); }
+.wp-flow button[aria-pressed=true] small { color: var(--fi-spark-ink); }
 
 .wp-explain { font-size: 15px; line-height: 1.45; min-height: 3.1em; text-wrap: pretty; padding: 10px 12px; border-radius: 12px; background: var(--fi-fill); }
 .wp-measured-inline { display: block; margin-top: 5px; color: var(--fi-link); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -107,22 +107,21 @@ button.wp-s-cell:hover, .wp-s-cell.on { background: var(--accent-soft); box-shad
 .wp-s-track i.mlp { background: light-dark(#6b8ec8, #5f86c9); }
 .wp-s-cell b { font-size: 13px; font-weight: 600; }
 
-/* Tower target banner & controls */
-.wp-target-bar {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
-}
-.wp-target-chip {
-  display: grid; gap: 2px; padding: 8px 11px; border-radius: 12px; min-width: 0;
-  background: var(--fi-tile); box-shadow: inset 0 0 0 1px var(--fi-edge); font-size: 14px; line-height: 1.3;
-}
-.wp-target-chip.accent {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fi-blue) 35%, transparent);
-}
-.wp-target-chip small { font-size: 12px; color: var(--fi-mute); font-weight: 500; }
-.wp-target-chip b { color: var(--fi-ink); font-weight: 600; }
-.wp-target-chip.accent b { color: var(--fi-link); }
-.wp-order-note { margin: -6px 0 0; }
+/* The climb: one row for each layer, the first at the bottom */
+.wp-ladder { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column-reverse; }
+.wp-ladder li { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) minmax(0, 7.6em); align-items: center; gap: 8px; height: var(--row); font-size: 14px; line-height: 1; font-variant-numeric: tabular-nums; }
+.wp-ladder li[class]:not(.later) { cursor: pointer; }
+.wp-ladder li > :is(span, b) { white-space: nowrap; font-weight: 500; }
+.wp-ladder li > span { color: var(--fi-mute); text-align: right; }
+.wp-ladder li > b { overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.wp-ladder li > i { display: block; height: min(16px, calc(var(--row) * .72)); border-radius: 5px; background: var(--fi-fill); }
+.wp-ladder i i { display: block; height: 100%; border-radius: 5px; background: var(--fi-line); }
+.wp-ladder .later i i { opacity: .38; }
+
+.wp-ladder .at > i { height: min(18px, max(9px, var(--row))); }
+.wp-ladder .at i i { background: var(--fi-spark); }
+.wp-ladder .at > b { color: var(--fi-spark-ink); font-weight: 700; }
+.wp-ladder .at > span, .wp-ladder .stop > span { color: var(--fi-link); font-weight: 600; }
 
 .wp-tower { --scene-height: clamp(234px, 65cqi, 360px); }
 .wp-tower .w-tag { padding: 2px 6px; background: light-dark(#fff, #1d2331); border-radius: 8px; box-shadow: 0 1px 6px #14204e1a; }
@@ -140,12 +139,11 @@ button.wp-s-cell:hover, .wp-s-cell.on { background: var(--accent-soft); box-shad
 .wp-visit-actions { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
 
 @container sheet (max-width: 460px) {
-  .wp-ops { grid-template-columns: minmax(0, 1fr); }
   .wp-stream-strip { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
-  .wp-sample-row { grid-template-columns: max-content minmax(44px, 1fr) 10px minmax(48px, 1fr) 10px minmax(44px, 1fr); gap: 4px; font-size: 11.5px; }
-  .wp-sample-hdr { font-size: 11px; }
-  .wp-target-bar { grid-template-columns: minmax(0, 1fr); }
+  .wp-sample-row { grid-template-columns: max-content minmax(44px, 1fr) 10px minmax(48px, 1fr) 10px minmax(44px, 1fr); gap: 4px; font-size: 12px; }
   .wp-climb { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .wp-tower .w-tag { font-size: 12px; padding: 1px 4px; }
   .wp-guesses .w-note { font-size: 14px; }
 }
+
+.wp-plan { gap: 12px; }

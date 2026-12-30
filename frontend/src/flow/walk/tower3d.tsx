@@ -25,7 +25,7 @@ const MAX_COLS = 36;
 
 const clampSlot = (W: Walk, s: number) => Math.max(0, Math.min(Math.max(0, W.layers - 1), s));
 
-function lookAt(W: Walk, slot: number) {
+export function lookAt(W: Walk, slot: number) {
   const safe = clampSlot(W, slot);
   // At the stop, keep the same search the next chapter will open. Otherwise
   // compare all the earlier words in view, even on a long sentence.
@@ -299,9 +299,9 @@ export function TowerPicture({ W, from, to, at, all = false, onPick }: TowerProp
   const embedOffset = showEmbed && embedRow ? 1 : 0;
 
   const legend: LegendItem[] = [
-    { color: c.blue, label: `Asking spine (${label(W, W.pos)}) & active layer`, shape: "line" },
+    { color: c.blue, label: `The newest token (${label(W, W.pos)}) and the layer you look at`, shape: "line" },
     { color: c.spark, label: single ? "Self-attention (1 token)" : "Selected look target", shape: "dot" },
-    ...(!single ? [{ color: c.calm, label: "Earlier tokens (max head share, 0 = flat)", shape: "bar" as const }] : []),
+    ...(!single ? [{ color: c.calm, label: "Earlier tokens (longer means more attention)", shape: "bar" as const }] : []),
     ...(showEmbed ? [{ color: c.zero, label: "Embedding (before Layer 0)", shape: "line" as const }] : []),
     ...(!all && safeAt < N - 1 ? [{ color: c.pale, label: "Above current slot (not visited)", shape: "bar" as const }] : []),
   ];

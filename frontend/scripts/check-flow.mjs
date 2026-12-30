@@ -1942,6 +1942,9 @@ const WALK_FLAT_STEPS = new Set([
   "job", "speakers", "pieces", "ids", "only-a-place",
   "equal", "alike", "mask", "think", "why-more", "recap",
 ]);
+// These lead with a flat picture. Their 3D view waits in a fold and must cost nothing until it is opened.
+const WALK_FOLDED_3D = new Set(["row", "space", "places", "notes", "alone", "needed", "plan", "up-to-here"]);
+const OPEN_3D = `(doc) => { const d = [...doc.querySelectorAll('.w-extra')].find((x) => /3D/.test(x.querySelector('summary')?.textContent || '')); if (d) d.open = true; return Boolean(d); }`;
 const expectedCanvasCount = (id) => (WALK_FLAT_STEPS.has(id) ? 0 : id === "fold" ? 2 : 1);
 
 const WALK_SNAP_SCRIPT = `(() => {
@@ -2153,6 +2156,11 @@ async function runWalkCase(ctx, failures, label, { setup = [], model = null, vie
       await waitWalkReady(b);
       const stepNow = await b.ev(`document.querySelector('.w-root')?.dataset.walk || ''`);
       const wantCanvases = expectedCanvasCount(stepNow);
+      if (WALK_FOLDED_3D.has(stepNow)) {
+        const closed = await checkWalkStep(b, failures, `${label} (3D closed)`, viewports, themes, true);
+        if (closed.canvases !== 0) failures.push(`${label}/${stepNow}: ${closed.canvases} canvas(es) before the 3D fold was opened`);
+        if (!(await b.ev(`(${OPEN_3D})(document)`))) failures.push(`${label}/${stepNow}: no fold with a 3D view`);
+      }
       if (wantCanvases > 0) {
         // Allow async scene mount/data fetch to settle before reading canvas count.
         await b.until(`document.querySelectorAll('.w-scene[data-3d="on"] canvas').length >= ${wantCanvases} || document.querySelectorAll('.w-scene[data-3d="list"]').length > 0`, 12000).catch(() => {});
@@ -2384,6 +2392,7 @@ async function runWalkCase(ctx, failures, label, { setup = [], model = null, vie
       })()`);
       const each = (body) => b.ev(`[...document.querySelectorAll('#gb-still-box iframe')].map((f) => { const doc = f.contentDocument, step = f.dataset.step; ${body} })`);
       await b.until(`[...document.querySelectorAll('#gb-still-box iframe')].every((f) => f.contentDocument?.querySelector('.w-step') && !f.contentDocument?.querySelector('.w-waiting'))`, 30000);
+      await each(`return (${OPEN_3D})(doc);`);
       await wait(2500);
       await each(`const m = doc.querySelector('.main'); if (m) m.scrollTop = Math.min(200, Math.max(0, m.scrollHeight - m.clientHeight)); return 0;`);
       await wait(200);
@@ -2516,6 +2525,7 @@ async function goStep(b, id) {
   await b.ev(`location.hash = '#flow/walk/${id}'`);
   await b.until(`document.querySelector('[data-walk="${id}"] .w-step')`, 20000).catch(() => {});
   await waitWalkReady(b, id);
+  if (WALK_FOLDED_3D.has(id)) await b.ev(`(${OPEN_3D})(document)`);
 }
 async function pressKey(b, key, vk, text) {
   const base = { key, code: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
@@ -2653,7 +2663,8 @@ async function checkResets(ctx, failures) {
     }
     // Start again returns to the first step and keeps the page usable.
     await goStep(b, "scores");
-    await b.ev(`__t.press('^Start again$', document.querySelector('.w-top'))`).catch(() => failures.push("reset: no “Start again” link away from the first step"));
+    await b.ev(`document.querySelector('.w-menu').open = true`);
+    await b.ev(`__t.press('^Start again$', document.querySelector('.w-menu'))`).catch(() => failures.push("reset: no “Start again” link away from the first step"));
     await wait(300);
     if ((await currentStep(b)) !== "job") failures.push(`reset: “Start again” went to ${await currentStep(b)}`);
     const none = await b.ev(`[...document.querySelectorAll('.w-top a')].some((a) => /^start again$/i.test(a.textContent.trim()))`);

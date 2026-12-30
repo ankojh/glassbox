@@ -5,8 +5,8 @@
 .w-root a, .w-modes a, .w-quiet { text-decoration: none; color: var(--fi-link); }
 .w-root :is(a, button, select, summary, input, textarea, [tabindex="0"]):focus-visible, .w-views :focus-visible { outline: 3px solid var(--fi-blue); outline-offset: 2px; }
 .w-root h1:focus { outline: none; }
-.w-quiet:hover:not(:disabled), .w-top > a:hover, .w-steps a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.w-note, .w-title p { color: var(--fi-mute); font-size: 15px; letter-spacing: -.01em; }
+.w-quiet:hover:not(:disabled), .w-again:hover, .w-steps a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.w-note { color: var(--fi-mute); font-size: 15px; letter-spacing: -.01em; }
 .w-top, .w-scene-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; font-size: 14px; }
 .w-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .w-modes, .w-switch { display: inline-flex; align-items: stretch; flex-wrap: wrap; border-radius: 20px; background: var(--fi-fill); padding: 3px; width: fit-content; font-size: 14px; line-height: 1.35; }
@@ -19,15 +19,31 @@
 .w-views summary { cursor: pointer; width: fit-content; padding-block: 4px; }
 .w-views p { max-width: 78ch; line-height: 1.45; }
 .w-views b { color: var(--fi-ink); font-weight: 600; }
-.w-chapters { display: flex; margin: 18px 0 clamp(24px, 4cqi, 46px); gap: 5px; }
-.w-chapters a { flex: auto; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 0 11px; color: var(--fi-mute); font-size: 14px; border-bottom: 3px solid var(--fi-edge); white-space: nowrap; }
+/* The top is one line: where the reader is, the chapters, and a menu. A narrow window keeps the chapters in the menu. */
+.w-top { flex-wrap: nowrap; position: relative; gap: 20px; margin-bottom: clamp(20px, 3cqi, 34px); }
+.w-where { margin: 0; flex: none; color: var(--fi-mute); font-size: 14px; letter-spacing: -.01em; }
+.w-where b { color: var(--fi-ink); font-weight: 600; }
+.w-where-place { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.w-chapters { display: flex; flex: 1; gap: 5px; min-width: 0; }
+.w-chapters a { flex: auto; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 0 8px; color: var(--fi-mute); font-size: 14px; border-bottom: 3px solid var(--fi-edge); white-space: nowrap; }
 .w-chapters b { font-weight: 400; }
 .w-chapters .passed { border-color: var(--fi-line); }
 .w-chapters a:is([aria-current],:hover) { color: var(--fi-link); border-color: var(--fi-blue); }
 .w-chapters [aria-current] b { font-weight: 600; }
+.w-menu { flex: none; }
+.w-menu > summary { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 13px; border-radius: 18px; background: var(--fi-fill); color: var(--fi-ink); cursor: pointer; list-style: none; }
+.w-menu > summary::-webkit-details-marker { display: none; }
+.w-menu > summary::after { content: "▾"; color: var(--fi-mute); font-size: 12px; }
+.w-menu > summary:hover, .w-menu[open] > summary { background: var(--fi-fill-on); }
+.w-menu > div { position: absolute; z-index: 5; right: 0; top: calc(100% + 8px); width: min(340px, 100%); display: grid; gap: 14px; padding: 16px; border-radius: 18px; background: light-dark(#fff, #232329); box-shadow: 0 0 0 1px var(--fi-edge), 0 18px 44px -12px #0006; }
+.w-menu .w-chapters { display: none; }
+.w-again { width: fit-content; padding-block: 5px; }
+.w-bar { display: none; }
+@container walk (max-width: 1060px) { .w-top > .w-chapters a:not([aria-current]) b { display: none; } }
+
 .w-step { display: grid; grid-template-columns: minmax(0, 35fr) minmax(0, 60fr); gap: 22px 5%; grid-template-rows: auto auto 1fr; }
 .w-step > * { min-width: 0; }
-.w-title h1 { font-size: clamp(29px, 3.8cqi, 42px); line-height: 1.08; letter-spacing: -.035em; text-wrap: balance; margin-top: 9px; }
+.w-title h1 { font-size: clamp(29px, 3.8cqi, 42px); line-height: 1.08; letter-spacing: -.035em; text-wrap: balance; margin: 0; }
 .w-title h1 span { color: var(--fi-mute); }
 .w-copy { grid-column: 1; color: var(--text-2); text-wrap: pretty; }
 .w-copy :is(b,strong,h2,summary) { color: var(--fi-ink); }
@@ -53,7 +69,16 @@
 .w-steps a { padding: 4px 0; color: var(--fi-mute); }
 .w-steps a[aria-current] { color: var(--fi-link); font-weight: 600; border-bottom: 2px solid var(--fi-blue); }
 .w-steps b { color: var(--fi-ink); margin-left: .3em; }
-.w-actions { display: flex; align-items: center; gap: 10px; align-self: start; }
+.w-line { font-size: 17px; line-height: 1.4; text-wrap: pretty; }
+.w-line b { font-weight: 600; }
+.w-extra > summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; font-weight: 600; padding-block: 9px; }
+.w-extra > summary::after { content: "+"; font-weight: 400; color: var(--fi-mute); }
+.w-extra[open] > summary::after { content: "−"; }
+.w-extra { border-top: 1px solid var(--fi-edge); }
+.w-extra > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block: 4px 8px; }
+.w-extra + .w-extra { margin-top: -18px; }
+.w-lead-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.w-actions { grid-column: 1; display: flex; align-items: center; gap: 10px; align-self: start; }
 .w-actions a, .w-button { border-radius: 28px; padding: 12px 18px; min-height: 48px; line-height: 1.25; font-weight: 500; }
 .w-actions .w-back { color: var(--fi-ink); background: var(--fi-fill); }
 .w-actions .w-back:hover { background: var(--fi-fill-on); }
@@ -70,8 +95,22 @@
   .w-step { grid-template-columns: minmax(0,1fr); gap: 18px; }
   .w-visual { grid-column: 1; grid-row: auto; }
   .w-title h1 { font-size: clamp(27px, 5.5cqi, 38px); }
-  .w-chapters { margin: 10px 0 18px; }
-  .w-chapters a:not([aria-current]) b { display: none; }
+  .w-top { gap: 8px 12px; margin-bottom: 14px; padding-bottom: 7px; justify-content: space-between; }
+  .w-where { min-width: 0; }
+  .w-where-place { position: static; width: auto; height: auto; clip-path: none; white-space: normal; }
+  .w-where-chapter { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .w-top > .w-chapters { display: none; }
+  .w-menu .w-chapters { display: grid; gap: 0; }
+  .w-menu .w-chapters a { justify-content: flex-start; gap: 10px; padding: 7px 2px; font-size: 15px; border-bottom: 1px solid var(--fi-edge); }
+  .w-bar { display: block; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 3px; background: var(--fi-edge); overflow: hidden; }
+  .w-bar i { display: block; height: 100%; background: var(--fi-blue); }
+  /* Next follows the picture in the page order and still stays at the bottom of the screen: it owns the last row. */
+  .w-step.lead { grid-template-rows: auto auto auto 76px; }
+  .lead > .w-title { grid-row: 1; }
+  .lead > .w-visual { grid-row: 2; }
+  .lead > .w-copy { grid-row: 3; }
+  .lead > * { grid-column: 1; }
+  .lead > .w-actions { grid-row: 1 / 5; align-self: end; }
   .w-sheet { min-height: 0; }
   .w-steps { margin: 14px 2px 0; gap: 3px 12px; }
   .w-actions { position: sticky; bottom: 0; z-index: 2; padding: 16px 0 12px; background: linear-gradient(transparent,var(--fi-page) 18%); }
@@ -80,10 +119,7 @@
   .w-modes :is(a,button) { padding-inline: 10px; }
 }
 @container walk (max-width: 400px) {
-  .w-chapters { gap: 3px; }
-  .w-chapters a { font-size: 13px; }
-  .w-chapters a[aria-current] { white-space: normal; }
-  .w-top { gap: 5px; }
+  .w-where { font-size: 13px; }
 }
 @media (max-width: 720px) {
   .main-inner:has(.w-root) { padding: 12px 14px 16px; }
@@ -123,7 +159,8 @@
 
 /* A local stacking context keeps projected labels behind the app header. */
 .w-scene { min-width: 0; isolation: isolate; position: relative; }
-.w-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; list-style: none; padding: 0; margin: 0 0 8px; font-size: 13px; color: var(--fi-mute); }
+.w-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; list-style: none; padding: 0; margin: 0; font-size: 13px; color: var(--fi-mute); }
+.w-scene .w-legend { margin: 10px 0 0; }
 .w-legend li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .w-legend i { display: inline-block; flex: none; }
 .w-legend .sh-bar { width: 11px; height: 11px; border-radius: 3px; }
