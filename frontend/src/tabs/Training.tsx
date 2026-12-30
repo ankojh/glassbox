@@ -16,6 +16,8 @@ import { AdaptWorkbench } from "../adapt/AdaptWorkbench";
 import { EvaluationWorkbench } from "../eval/EvaluationWorkbench";
 import { PreferenceWorkbench } from "../preference/PreferenceWorkbench";
 import { DistillWorkbench } from "../distill/DistillWorkbench";
+import { Section, SectionList } from "../shell/Sections";
+import { sectionBlocked } from "../shell/sections";
 import { ResetWeightsButton } from "../weights/ResetWeights";
 import { useWeightReset, useWeightsCleared } from "../weights/reset";
 import { needsLayer, scopeAvailable, scopeSize, TRAIN_SCOPES, trainBlocked, useModelShape, type TrainScope } from "../model/shape";
@@ -65,30 +67,31 @@ export function Training() {
         sub="Run live gradient descent on custom text, watch the loss drop, and check what the model forgets."
         analogy="Like nudging every dial a tiny bit after every wrong guess so the model is less surprised next time."
       />
-      <CorpusWorkbench />
+      <SectionList tab="training" title="Training" />
+      <Section id="corpus"><CorpusWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <VocabWorkbench />
+      <Section id="tokenizer"><VocabWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <BatchWorkbench />
+      <Section id="batches"><BatchWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <LossWorkbench />
+      <Section id="loss"><LossWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <BackwardWorkbench />
+      <Section id="backward"><BackwardWorkbench /></Section>
       {/* It continues from a backward trace, which only ordinary text models can make. */}
-      {!m.special && <OptimizerWorkbench />}
+      {!sectionBlocked("optimizer", m.special) && <Section id="optimizer"><OptimizerWorkbench /></Section>}
       <div style={{ height: 14 }} />
-      <FitWorkbench />
+      <Section id="fit"><FitWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <AdaptWorkbench />
+      <Section id="adapters"><AdaptWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <PreferenceWorkbench />
+      <Section id="preference"><PreferenceWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <DistillWorkbench />
+      <Section id="distillation"><DistillWorkbench /></Section>
       <div style={{ height: 14 }} />
-      <EvaluationWorkbench />
+      <Section id="evaluation"><EvaluationWorkbench /></Section>
       <div style={{ height: 14 }} />
       <div className="grid2">
-        <Card title="Teach the model something" info="gradient">
+        <Section id="quick-training"><Card title="Teach the model something" info="gradient">
           <Field label="training text"><textarea className="input" rows={4} value={text} onChange={(e) => setText(e.target.value)} /></Field>
           <Check label="only learn the answer (don't train on the prompt part)" checked={onlyAnswer} onChange={setOnlyAnswer} />
           {onlyAnswer && <Field label="prompt part (must be the start of the training text)"><input className="input mono" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></Field>}
@@ -128,7 +131,7 @@ export function Training() {
           </div>
           <ErrorBox error={tr.error || tr.data?.error} />
           <p className="faint">Afterwards, put the question in the prompt (without the answer) and generate. Training adds up until you reset the weights, and that reset also removes manual weight edits.</p>
-        </Card>
+        </Card></Section>
         <Card title="Result" info="loss" hint={tr.data && !tr.data.error ? `${tr.data.params.toLocaleString()} trainable numbers · ${fmt(tr.data.seconds, 1)} s` : ""}>
           {losses.length > 0 ? (
             <>
@@ -150,7 +153,7 @@ export function Training() {
         </Card>
       </div>
       <div className="grid2">
-        <Card title="Did it forget anything?" info="catastrophic_forgetting" hint="measure loss on any other text">
+        <Section id="forgetting"><Card title="Did it forget anything?" info="catastrophic_forgetting" hint="measure loss on any other text">
           <textarea className="input" rows={3} value={evalText} onChange={(e) => setEvalText(e.target.value)} aria-label="Evaluation text" />
           <div className="row">
             <button className="btn" onClick={() => { setMeasuredOff(false); void ev.run("/loss", { text: evalText }); }}>Measure</button>
@@ -166,7 +169,7 @@ export function Training() {
           {measuredOff && ev.data && !ev.data.error && <p className="stale-result" role="status">Measured before the weights were reset. Measure again for the model you have now.</p>}
           {ev.data?.losses && <TokenHeat tokens={ev.data.tokens.slice(1)} values={ev.data.losses.map((l: number) => l / Math.LN2)} fmtV={(v) => `${fmt(v, 2)} bits`} />}
           <p className="faint">Measure before and after training. If unrelated text gets harder, the update damaged general knowledge (catastrophic forgetting <Info term="catastrophic_forgetting" />). Smaller learning rates and narrower scopes forget less.</p>
-        </Card>
+        </Card></Section>
         <Explain title="What training actually does" open>
           <p>The loss <Info term="loss" /> is the average surprise (cross-entropy) of each true next token. <b>Backpropagation</b> computes, for every allowed weight, which direction would reduce it. The optimizer then nudges each weight a tiny step that way. Adam keeps running averages of past gradients so each weight gets its own step size.</p>
           <p>Pre-training did exactly this on trillions of tokens. Here you're doing it on one sentence, so the model memorises quickly, and overwrites other things just as quickly. Too high a learning rate makes the loss jump around or explode.</p>

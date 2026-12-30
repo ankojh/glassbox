@@ -8,6 +8,7 @@ import { ChallengeBox, OpMath } from "../lessons/LessonUi";
 import { useLessons } from "../lessons/store";
 import { useLayout } from "../layout/store";
 import { Resizer } from "../shell/Resizer";
+import { openSection, sectionById } from "../shell/sections";
 import { useUi } from "../shell/store";
 
 function useCtx(): Ctx | null {
@@ -105,7 +106,7 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
             </button>
           </div>
         )}
-        {(st.action || (st.tab && st.tab !== tab)) && !skipped && (
+        {(st.action || st.section || (st.tab && st.tab !== tab)) && !skipped && (
           <div className="row" style={{ gap: 6 }}>
             {st.action && (
               <button
@@ -130,7 +131,11 @@ function StepRow({ l, i, c, current }: { l: Lesson; i: number; c: Ctx; current: 
                 {isActing ? "working…" : st.action.label}
               </button>
             )}
-            {st.tab && st.tab !== tab && (
+            {st.section ? (
+              <button type="button" className="btn sm ghost" data-testid={`step-section-${l.id}-${i}`} onClick={() => openSection(st.section!)}>
+                Go to {sectionById(st.section).label} →
+              </button>
+            ) : st.tab && st.tab !== tab && (
               <button type="button" className="btn sm ghost" onClick={() => setTab(st.tab!)}>
                 open {st.tab} →
               </button>

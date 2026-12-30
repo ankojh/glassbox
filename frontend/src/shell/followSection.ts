@@ -1,0 +1,86 @@
+import { modelShape, sameModel } from "../model/shape";
+import { useLab } from "../store";
+import { sectionBlocked, sectionById, type SectionId } from "./sections";
+import { useUi } from "./store";
+
+/** Things a reader does that end the jump: from then on the page is theirs. */
+const INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/**
+ * Brings a section's heading to the top of the page and gives it the focus. The tools above it load at their own pace
+ * and change height, so it keeps the heading in place until the reader does something, or for 15 seconds.
+ * Returns a function that ends it early; `done` is called when it ends by itself.
+ */
+export function followSection(id: SectionId, done: () => void): () => void {
+  const section = sectionById(id);
+  const main = document.querySelector<HTMLElement>(".main");
+  if (!main) { done(); return () => {}; }
+  let heading: HTMLElement | null = null, frame = 0, top = 0;
+
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    window.clearTimeout(timer);
+    grown.disconnect();
+    changed.disconnect();
+    main.removeEventListener("scroll", onScroll);
+    INPUT.forEach((e) => window.removeEventListener(e, finish, true));
+  };
+  const finish = () => { stop(); done(); };
+  const say = (text: string) => { finish(); useUi.getState().setNotice(text); };
+
+  const look = () => {
+    const { tab, info, state } = useLab.getState();
+    if (tab !== section.tab) return finish();
+    if (info?.model_state === "unloaded" || info?.model?.loaded === false) {
+      say(`${section.label} needs a model. Load one here, then open it again.`);
+      return focusOn(main.querySelector<HTMLElement>("h1"));
+    }
+    const box = main.querySelector<HTMLElement>(`[data-section="${id}"]`);
+    if (!box) {
+      const list = main.querySelector(`[data-sections-of="${section.tab}"]`);
+      if (!list) return; // The page is still waiting for the session.
+      if (!sectionBlocked(id, modelShape(sameModel(state, info) ? info : null).special)) return say(`${section.label} is not on this page right now.`);
+      finish();
+      useUi.setState({ sectionNote: id });
+      return;
+    }
+    const now = document.activeElement;
+    // A tool can replace its heading when its data arrives. Only then, and only if nothing else has the focus, take it again.
+    const next = box.querySelector<HTMLElement>("h2, h3") ?? box;
+    if (next !== heading) {
+      if (heading && now && now !== document.body && now !== heading) return finish();
+      heading = next;
+      focusOn(heading);
+    }
+    box.scrollIntoView({ block: "start", behavior: "instant" });
+    top = main.scrollTop;
+  };
+  const soon = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(look); };
+  // Scrolling without a key or pointer, as a screen reader does, ends it too. A page that got shorter is not that.
+  const onScroll = () => {
+    const end = main.scrollHeight - main.clientHeight;
+    if (heading && Math.abs(main.scrollTop - top) > 2 && main.scrollTop < end - 2) {
+      const box = heading.closest("[data-section]");
+      if (box && Math.abs(box.getBoundingClientRect().top - main.getBoundingClientRect().top) > 40) finish();
+    }
+  };
+
+  const grown = new ResizeObserver(soon), changed = new MutationObserver(soon);
+  const timer = window.setTimeout(() => {
+    if (heading) finish();
+    else say(`${section.label} has not opened, because the page is still loading. Try again in a moment.`);
+  }, 15000);
+  main.addEventListener("scroll", onScroll);
+  INPUT.forEach((e) => window.addEventListener(e, finish, true));
+  if (main.firstElementChild) grown.observe(main.firstElementChild);
+  changed.observe(main, { childList: true, subtree: true });
+  look();
+  return stop;
+}
+
+/** Headings do not take the focus by themselves. */
+export function focusOn(el: HTMLElement | null) {
+  if (!el) return;
+  if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+}

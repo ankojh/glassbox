@@ -17,12 +17,14 @@ import {
   type Term,
 } from "../flow/glass/parts";
 import { scorePart, scoreTerm, whereLabel } from "../flow/glass/search";
+import { useModelShape } from "../model/shape";
+import { openSection, sectionBlocked, SECTIONS } from "./sections";
 import { useUi } from "./store";
 import { DialogShell, useDialogFocus } from "./Resizer";
 
 type Item = {
   id: string;
-  group: "Parts" | "Tabs" | "Lessons" | "Operations" | "Glossary" | "Layout" | "Actions";
+  group: "Parts" | "Tabs" | "Sections" | "Lessons" | "Operations" | "Glossary" | "Layout" | "Actions";
   title: string;
   desc: string;
   keywords?: string;
@@ -99,6 +101,7 @@ export function CommandPalette() {
   const setLearnFocus = useUi((s) => s.setLearnFocus);
   const lessons = useLessons((s) => s.data);
   const arch = useLab((s) => s.info?.arch);
+  const { special } = useModelShape();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
@@ -161,6 +164,14 @@ export function CommandPalette() {
       out.push({
         id: `tab:${t.id}`, group: "Tabs", title: `Open ${t.title}`, desc: t.desc,
         run: () => { useLab.getState().setTab(t.id as any); },
+      });
+    }
+    for (const s of SECTIONS) {
+      out.push({
+        id: `section:${s.id}`, group: "Sections", title: s.label,
+        desc: `Section of ${TAB_ITEMS.find((t) => t.id === s.tab)!.title} · ${s.group}${sectionBlocked(s.id, special) ? " · not for this model" : ""}`,
+        keywords: s.words,
+        run: () => openSection(s.id),
       });
     }
     LESSONS.forEach((l, i) => {
@@ -242,7 +253,7 @@ export function CommandPalette() {
       },
     );
     return out;
-  }, [arch, lessons, setNotice, setLayoutOpen, setShortcutsOpen, setLearnFocus]);
+  }, [arch, special, lessons, setNotice, setLayoutOpen, setShortcutsOpen, setLearnFocus]);
 
   const scoreItems = (list: Item[], q: string): Item[] => {
     const scored = list
@@ -301,7 +312,7 @@ export function CommandPalette() {
   return (
     <DialogShell
       title="Command search"
-      subtitle="Search transformer parts, tabs, lessons, operations, glossary terms and layout actions. Arrow keys move, Enter runs, Escape closes."
+      subtitle="Search transformer parts, tabs, sections, lessons, operations, glossary terms and layout actions. Arrow keys move, Enter runs, Escape closes."
       onClose={close}
       dialogRef={ref}
       wide

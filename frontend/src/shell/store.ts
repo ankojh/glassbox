@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { SectionId } from "./sections";
 
 type UiStore = {
   paletteOpen: boolean;
@@ -7,6 +8,10 @@ type UiStore = {
   notice: string | null;
   lessonActionBusy: string | null;
   learnFocus: { kind: "operation" | "glossary" | "concept" | "all"; query: string; nonce: number } | null;
+  /** The section being opened, until its heading is in place. */
+  sectionTarget: { id: SectionId } | null;
+  /** A section that was asked for but is left out for the loaded model. */
+  sectionNote: SectionId | null;
   setPaletteOpen: (v: boolean) => void;
   setLayoutOpen: (v: boolean) => void;
   setShortcutsOpen: (v: boolean) => void;
@@ -22,6 +27,8 @@ export const useUi = create<UiStore>((set) => ({
   notice: null,
   lessonActionBusy: null,
   learnFocus: null,
+  sectionTarget: null,
+  sectionNote: null,
   setPaletteOpen: (v) => set({ paletteOpen: v }),
   setLayoutOpen: (v) => set({ layoutOpen: v }),
   setShortcutsOpen: (v) => set({ shortcutsOpen: v }),

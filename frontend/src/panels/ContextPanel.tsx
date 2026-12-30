@@ -6,6 +6,7 @@ import { useLab, Token, Intervention, layerName } from "../store";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { Seg, Skeleton, Switch } from "../components/ui";
 import { Info } from "../components/Info";
+import { openSection } from "../shell/sections";
 import { TextSandboxPanel } from "../text/TextSandboxPanel";
 
 export function tokDisplay(t: string) {
@@ -345,7 +346,6 @@ export function ivLabel(iv: Intervention, state: any): string {
 function ActiveEdits() {
   const state = useLab((s) => s.state)!;
   const act = useLab((s) => s.act);
-  const setTab = useLab((s) => s.setTab);
   const knobDiff = Object.keys(state.knobs).filter((k) => JSON.stringify(state.knobs[k]) !== JSON.stringify(state.default_knobs[k]));
   const c = state.cache;
   const total = state.interventions.length + knobDiff.length + state.modified_weights.length;
@@ -358,7 +358,7 @@ function ActiveEdits() {
     <div className="side-section">
       <h4 id="active-edits" tabIndex={-1}>
         <span>Active edits {total ? `(${total})` : ""}</span>
-        {total > 0 && <button type="button" className="btn sm" onClick={() => setTab("experiments")}>Compare with / without</button>}
+        {total > 0 && <button type="button" className="btn sm" onClick={() => openSection("compare")}>Compare with / without</button>}
       </h4>
       {total === 0 && <span className="faint">Nothing changed yet: the model is running exactly as trained. Ablations, steering, weight edits and knob changes all show up here, each with its own switch.</span>}
       {state.interventions.map((iv) => (

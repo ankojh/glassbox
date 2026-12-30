@@ -27,6 +27,7 @@ import { Skeleton } from "./components/ui";
 import { useLayout } from "./layout/store";
 import { panelFolded, useNarrow, usePhone } from "./layout/narrow";
 import { useLessonsSync } from "./lessons/LessonUi";
+import { SectionJump } from "./shell/Sections";
 import { useUi } from "./shell/store";
 import { NavMenu, type NavItem } from "./shell/NavMenu";
 import { Resizer } from "./shell/Resizer";
@@ -489,6 +490,7 @@ export default function App() {
                   {!state && READS_SESSION.has(tab) ? <Skeleton kind="three" /> : view}
                 </div>
               )}
+              <SectionJump />
             </div>
           </main>
         </div>

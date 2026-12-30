@@ -18,6 +18,7 @@ import { RetrievalWorkbench } from "../retrieval/RetrievalWorkbench";
 import { MultimodalWorkbench } from "../multimodal/MultimodalWorkbench";
 import { RuntimeWorkbench } from "../runtime/RuntimeWorkbench";
 import { FeaturesWorkbench } from "../features/FeaturesWorkbench";
+import { Section, SectionList } from "../shell/Sections";
 
 function Compare() {
   const { state } = useLab();
@@ -154,20 +155,21 @@ export function Experiments() {
         sub="Run controlled tests to compare edits, patch activations, and measure which input tokens mattered."
         analogy="Like A/B testing inside the model’s brain — changing one piece at a time to see what actually caused the output."
       />
-      <AttentionGraphWorkbench mode="experiments" compact height={400} />
-      <ActivationVolumeWorkbench mode="experiments" compact height={360} />
-      <GeometryWorkbench mode="experiments" compact height={400} />
-      <Memory3DWorkbench mode="experiments" compact height={380} />
-      <CircuitsWorkbench />
-      <SearchWorkbench />
-      <RetrievalWorkbench />
-      <MultimodalWorkbench />
-      <FeaturesWorkbench />
-      <RuntimeWorkbench />
-      <NotebookWorkbench />
-      <Compare />
-      <Patching />
-      <Attribution />
+      <SectionList tab="experiments" title="Experiments" />
+      <Section id="attention-graph"><AttentionGraphWorkbench mode="experiments" compact height={400} /></Section>
+      <Section id="activation-volume"><ActivationVolumeWorkbench mode="experiments" compact height={360} /></Section>
+      <Section id="geometry"><GeometryWorkbench mode="experiments" compact height={400} /></Section>
+      <Section id="memory"><Memory3DWorkbench mode="experiments" compact height={380} /></Section>
+      <Section id="circuits"><CircuitsWorkbench /></Section>
+      <Section id="search"><SearchWorkbench /></Section>
+      <Section id="retrieval"><RetrievalWorkbench /></Section>
+      <Section id="images"><MultimodalWorkbench /></Section>
+      <Section id="features"><FeaturesWorkbench /></Section>
+      <Section id="runtime"><RuntimeWorkbench /></Section>
+      <Section id="saved-runs"><NotebookWorkbench /></Section>
+      <Section id="compare"><Compare /></Section>
+      <Section id="patching"><Patching /></Section>
+      <Section id="attribution"><Attribution /></Section>
     </>
   );
 }
