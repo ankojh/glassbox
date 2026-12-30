@@ -132,7 +132,7 @@ export const LESSONS: Lesson[] = [
       { text: "Start from a clean model, with no edits left over from earlier experiments.", action: { label: "Reset everything", run: cleanSlate }, check: (c) => noEdits(c.s) },
       { text: "Use a short chat prompt.", action: { label: "Prompt: “Name three colours.”", run: () => chat("Name three colours.") }, check: (c) => c.s.compose.messages.some((m) => m.content === "Name three colours.") },
       {
-        text: (c) => <>Press <b>Step</b> in the Context panel three times. Each press runs {passes(c.s, c.m) === 1 ? "the model's one layer" : passes(c.s, c.m) === null ? "every layer" : `all ${passes(c.s, c.m)} layers`} once and adds exactly one token.<Hint>({Math.min(3, genTokens(c.s).length)}/3 so far)</Hint></>,
+        text: (c) => <>Press <b>Step</b> in the Prompt panel three times. Each press runs {passes(c.s, c.m) === 1 ? "the model's one layer" : passes(c.s, c.m) === null ? "every layer" : `all ${passes(c.s, c.m)} layers`} once and adds exactly one token.<Hint>({Math.min(3, genTokens(c.s).length)}/3 so far)</Hint></>,
         action: { label: "Step once", run: () => generate(1, false) }, check: (c) => genTokens(c.s).length >= 3,
       },
       { text: (c) => <>In <b>How the next token is chosen</b>, the first card is the model's raw opinion over {c.m.vocab === null ? "every token it knows" : `all ${c.m.vocab.toLocaleString()} tokens it knows`}. The cards after it are the sampler trimming that list. Follow the chosen token's probability from card to card.</>, tab: "sampling" },
@@ -157,8 +157,8 @@ export const LESSONS: Lesson[] = [
     id: "tokens", title: "Tokens, templates and embeddings", tab: "tokens", minutes: 6,
     goal: "See what the model actually receives, and why a chat model needs its template.",
     steps: [
-      { text: <>In the <b>Tokenizer playground</b>, type your name and a long made-up word. How many tokens does each become? A space in front is often part of the token.</>, tab: "tokens" },
-      { text: <>In <b>Byte-pair encoding, step by step</b>, drag the slider for “unbelievably” and watch bytes merge into a few tokens.</>, tab: "tokens" },
+      { text: <>In <b>How would any other text be cut?</b> (the tokenizer playground), type your name and a long made-up word. How many tokens does each become? A space in front is often part of the token.</>, tab: "tokens", section: "try-text" },
+      { text: <>In <b>How does it decide where to cut?</b> (byte-pair encoding), drag the slider for “unbelievably” and watch bytes merge into a few tokens.</>, tab: "tokens", section: "bpe" },
       { text: "Ask a question as raw text, with no chat template, and generate. The model just continues the text, as if it were a web page.", action: { label: "Raw “What is the capital of France?” + generate", run: async () => { await cleanSlate(); await sampler({ mode: "greedy" }); await raw("What is the capital of France?"); await generate(20); } }, check: (c) => c.s.compose.mode === "raw" && genTokens(c.s).length > 0 },
       { text: "Same question in chat format. The special tokens tell it this is a conversation and it's the assistant's turn, so it answers.", action: { label: "Chat version + generate", run: async () => { await chat("What is the capital of France?"); await generate(20); } }, check: (c) => c.s.compose.mode === "chat" && c.s.compose.messages.some((m) => m.content.includes("France")) && genTokens(c.s).length > 0 },
       { text: <>Open <b>Embeddings</b> and compute <code>king - man + woman</code>. The nearest token should be “queen”: directions in this space carry meaning.</>, tab: "embeddings" },

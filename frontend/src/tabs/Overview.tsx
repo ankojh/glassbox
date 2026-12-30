@@ -550,7 +550,7 @@ export function Overview() {
               </ol>
             ) : (
               <ol className="muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-                <li>Press <b>Step</b> in the Context panel a few times, then open <b>Sampling</b> to see how each token was chosen.</li>
+                <li>Press <b>Step</b> in the Prompt panel a few times, then open <b>Sampling</b> to see how each token was chosen.</li>
                 <li>Click a token, open <b>Residual → logit lens</b>, and watch the prediction form layer by layer.</li>
                 <li>Open <b>Attention</b>, find a head that looks at the previous token, and ablate it.</li>
                 <li>Build a steering vector in <b>Residual</b> and generate again.</li>

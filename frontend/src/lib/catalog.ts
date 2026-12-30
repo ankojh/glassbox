@@ -2,12 +2,13 @@ import { CONCEPTS, type Concept } from "../concepts";
 import { GLOSSARY, type GlossaryEntry } from "../glossary";
 import type { LessonOperation } from "../lessons/api";
 import { LESSONS, type Lesson } from "../tour/lessons";
-import { CALLED, rankBy, type SearchEntry } from "./search";
+import { EVERYDAY } from "./everyday";
+import { CALLED, alike, meaningful, rankBy, scoreEntry, type SearchEntry } from "./search";
 
 // What Learn and command search look at in each kind of item. Both use these, so both find the same things.
 
 export const conceptEntry = (c: Concept): SearchEntry => ({
-  names: [c.title], aliases: c.aliases, body: `${c.body} ${c.try ?? ""} ${c.limit ?? ""}`,
+  names: [c.title], aliases: [...(c.aliases ?? []), ...(EVERYDAY[c.id] ?? [])], body: `${c.body} ${c.try ?? ""} ${c.limit ?? ""}`,
 });
 
 export const glossaryEntry = ([key, e]: [string, GlossaryEntry]): SearchEntry => ({
@@ -31,6 +32,17 @@ export const operationEntry = (o: OperationText): SearchEntry => ({
     JSON.stringify(o.live_rows ?? []),
   ].filter(Boolean).join(" "),
 });
+
+/** Where to look when nothing matches: topics that share a word with the question, or one spelled almost like it. */
+export function closestTopics(query: string, most = 4): Concept[] {
+  const words = meaningful(query);
+  const near = CONCEPTS.map((c) => {
+    const entry = conceptEntry(c);
+    return { c, score: words.reduce((sum, w) => sum + (scoreEntry(entry, w) || 20 * alike(w, [...entry.names, ...(entry.aliases ?? [])])), 0) };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).map((x) => x.c);
+  const first = ["llm", "token", "attention", "topk"].map((id) => CONCEPTS.find((c) => c.id === id)!);
+  return [...new Set([...near, ...first])].slice(0, most);
+}
 
 export type LearnKind = "operations" | "lessons" | "glossary" | "concepts";
 

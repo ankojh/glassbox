@@ -3,7 +3,13 @@ import { useLayout } from "../layout/store";
 import { useEscape } from "./escape";
 import { placeMenu } from "./placeMenu";
 
-export type NavItem<T extends string> = { id: T; label: string; desc: string; testId?: string };
+export type NavItem<T extends string> = {
+  id: T; label: string; desc: string; testId?: string;
+  /** Items next to each other with the same group share a heading. */
+  group?: string;
+  /** Points to a page of another menu, so it is never shown as the open page of this one. */
+  pointer?: boolean;
+};
 
 /** A header button that opens a menu. The menu always fits the screen, scrolling inside when it has to. */
 export function NavMenu<T extends string>({
@@ -28,8 +34,8 @@ export function NavMenu<T extends string>({
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const focusIndexRef = useRef<number | null>(null);
 
-  const activeItem = items.find((i) => i.id === activeTab);
-  const menuId = `nav-menu-${label.toLowerCase()}`;
+  const activeItem = items.find((i) => i.id === activeTab && !i.pointer);
+  const menuId = `nav-menu-${label.toLowerCase().replace(/ /g, "-")}`;
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -73,7 +79,7 @@ export function NavMenu<T extends string>({
     if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       if (!open) {
-        const cur = items.findIndex((i) => i.id === activeTab);
+        const cur = activeItem ? items.indexOf(activeItem) : -1;
         openAndFocus(cur >= 0 ? cur : 0);
       } else {
         setOpen(false);
@@ -119,14 +125,14 @@ export function NavMenu<T extends string>({
       </button>
       {open && (
         <div ref={menuRef} id={menuId} className="nav-dropdown" role="menu" aria-label={label} style={place}>
-          {items.map((item, idx) => (
+          {items.map((item, idx) => <React.Fragment key={item.id}>
+            {item.group && item.group !== items[idx - 1]?.group && <div className="nav-dd-group" role="presentation">{item.group}</div>}
             <button
-              key={item.id}
               ref={(el) => { itemRefs.current[idx] = el; }}
               type="button"
               role="menuitem"
               data-testid={item.testId}
-              className={`nav-dd-item${item.id === activeTab ? " on" : ""}`}
+              className={`nav-dd-item${item === activeItem ? " on" : ""}${item.pointer ? " pointer" : ""}`}
               onClick={() => {
                 onSelect(item.id);
                 setOpen(false);
@@ -137,7 +143,7 @@ export function NavMenu<T extends string>({
               <span className="nav-dd-title">{item.label}</span>
               <span className="nav-dd-desc">{item.desc}</span>
             </button>
-          ))}
+          </React.Fragment>)}
         </div>
       )}
     </div>

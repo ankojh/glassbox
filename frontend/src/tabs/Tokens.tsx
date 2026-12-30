@@ -1,16 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useLab } from "../store";
-import { Card, Check, Explain, Field, Num, TabHead } from "../components/ui";
+import { Check, Explain, Field, Num } from "../components/ui";
 import { Info } from "../components/Info";
 import { vis } from "../lib/color";
+import { ownText, ownTokens, withOwnText } from "../lib/ownText";
 import { some, useModelShape } from "../model/shape";
 import { tokDisplay } from "../panels/ContextPanel";
+import { Fold, Page } from "../shell/Page";
+import { openSection } from "../shell/sections";
 import { TextSandboxPanel } from "../text/TextSandboxPanel";
 
 function hueFor(i: number) {
   const hues = [210, 30, 140, 280, 0, 180, 60, 320];
-  return `hsl(${hues[i % hues.length]} 70% var(--tok-l, 88%))`;
+  return `hsl(${hues[i % hues.length]} 70% var(--tok-l))`;
 }
 
 function Playground() {
@@ -24,9 +27,10 @@ function Playground() {
     return () => clearTimeout(h);
   }, [text, modelRevision]);
   return (
-    <Card title="Tokenizer playground" info="tokenizer" hint="type anything">
+    <>
+      <p className="faint">Type anything. This does not change your own text. <Info term="tokenizer" /></p>
       <textarea className="input" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Text to tokenize" />
-      <div className="tokens" style={{ ["--tok-l" as any]: theme === "dark" ? "28%" : "88%" }}>
+      <div className="tokens" style={{ ["--tok-l" as any]: theme === "dark" ? "22%" : "88%" }}>
         {toks.map((t, i) => (
           <span key={i} className="tk" style={{ background: hueFor(i) }} title={`#${t.id} · piece ${t.piece}`}>{tokDisplay(t.text)}</span>
         ))}
@@ -41,11 +45,7 @@ function Playground() {
           {toks.map((t, i) => <span key={i} className="chip-tok">{t.id}</span>)}
         </div>
       </div>
-      <Explain title="Why tokens matter">
-        <p>The model receives a list of token IDs like the ones above, not the text itself. A common word may be one token or several, depending on the tokenizer. Spaces can affect the split: a leading space is often part of the token (shown as <code>Ġ</code> in the raw piece), so " cat" and "cat" can become different tokens.</p>
-        <p>This explains classic failures: counting letters in a word, spelling backwards and arithmetic on long numbers all need details inside a token, which the model is not given one by one. A tokenizer that uses single bytes does not have this problem, but needs many more tokens.</p>
-      </Explain>
-    </Card>
+    </>
   );
 }
 
@@ -58,7 +58,8 @@ function BpeReplay() {
     return () => clearTimeout(h);
   }, [text]);
   return (
-    <Card title="Byte-pair encoding, step by step" info="bpe" hint={data ? `${data.n_merges.toLocaleString()} learned merge rules` : ""}>
+    <>
+      <p className="faint">Byte-pair encoding, step by step <Info term="bpe" />{data ? ` · ${data.n_merges.toLocaleString()} learned merge rules` : ""}</p>
       <div className="row">
         <input className="input" style={{ flex: 1 }} value={text} onChange={(e) => setText(e.target.value)} aria-label="Word to replay" />
         <span className="faint">merge rules <Info term="merge_rule" /></span>
@@ -84,7 +85,7 @@ function BpeReplay() {
       <Explain title="How BPE works">
         <p>Start with single bytes. Look at every adjacent pair and merge the one whose rule was learned earliest (the lowest rank). Repeat until no rule applies. The ranks come from how often pairs appeared in the tokenizer's training data, which is why English words merge into whole tokens and rare strings stay fragmented.</p>
       </Explain>
-    </Card>
+    </>
   );
 }
 
@@ -106,7 +107,8 @@ function Vocab() {
     return () => clearTimeout(h);
   }, [q, start, modelRevision]);
   return (
-    <Card title="Vocabulary" info="vocabulary" hint={`${some(vocab, "tokens")} · click one to append it to the context`}>
+    <>
+      <p className="faint">Vocabulary <Info term="vocabulary" /> · {some(vocab, "tokens")} · click one to append it to the context</p>
       <div className="row">
         <input className="input" placeholder="search text or #id" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vocabulary" style={{ flex: 1 }} />
         {!q && (
@@ -131,7 +133,7 @@ function Vocab() {
           : <>This model has no special tokens <Info term="special_tokens" />.</>}{" "}
         When a tokenizer learns merges, lower ids were merged earlier, so they tend to be more common strings.
       </p>
-    </Card>
+    </>
   );
 }
 
@@ -145,7 +147,8 @@ function Template() {
   const show = (s: string) => (s ?? "").replace(/\n/g, "\\n");
   const parse = (s: string) => s.replace(/\\n/g, "\n");
   return (
-    <Card title="Chat template" info="chat_template" hint="the exact string format the model was fine-tuned on">
+    <>
+      <p className="faint">Chat template <Info term="chat_template" /> · the exact string format the model was fine-tuned on</p>
       <div className="grid3">
         <Field label="message start" info="special_tokens"><input className="input mono" value={show(t.start)} onChange={(e) => upd("start", parse(e.target.value))} /></Field>
         <Field label="message end"><input className="input mono" value={show(t.end)} onChange={(e) => upd("end", parse(e.target.value))} /></Field>
@@ -161,7 +164,7 @@ function Template() {
       <Explain title="Try breaking it">
         <p>Change <code>&lt;|im_start|&gt;</code> to something else, or turn off the generation prompt, and generate. The model was only ever shown conversations in this exact format. Without the familiar markers it falls back to plain text continuation, and it may never produce <code>&lt;|im_end|&gt;</code> to stop.</p>
       </Explain>
-    </Card>
+    </>
   );
 }
 
@@ -176,7 +179,8 @@ function Positions() {
   const [hideFrom, setHideFrom] = useState(0);
   const [hideTo, setHideTo] = useState(5);
   return (
-    <Card title="Bulk context edits" info="position" hint="positions and attention masking for many tokens at once">
+    <>
+      <p className="faint">Bulk context edits <Info term="position" /> · positions and attention masking for many tokens at once</p>
       <div className="row">
         <span className="label-row"><span className="label">Shift every position by</span><Info term="custom_position" /></span>
         <Num value={off} onChange={setOff} label="Position offset" {...(furthest === null ? {} : { min: 0, max: furthest })} />
@@ -195,48 +199,130 @@ function Positions() {
         <button className="btn sm ghost" onClick={() => act("/context", { op: "hide", indices: state.tokens.map((t) => t.i), hidden: false })}>Unhide all</button>
       </div>
       <p className="faint">A hidden token stays in the text, but every attention head is masked from seeing it. Hiding the system prompt is a quick way to test what it was doing.</p>
-      <div className="scroll-x" style={{ maxHeight: 280, overflowY: "auto" }}>
-        <table className="t">
-          <thead><tr><th>#</th><th>token <Info term="token" /></th><th>id <Info term="token_id" /></th><th>position <Info term="position" /></th><th>source</th><th>state</th></tr></thead>
-          <tbody>
-            {state.tokens.map((t) => (
-              <tr key={t.uid}>
-                <td className="num">{t.i}</td>
-                <td><span className="chip-tok">{tokDisplay(t.text)}</span></td>
-                <td className="num">{t.id}</td>
-                <td className="num" style={{ color: t.custom_pos ? "var(--accent)" : undefined }}>{t.pos}</td>
-                <td>{t.src}</td>
-                <td>{t.hidden ? "hidden " : ""}{t.cached ? (t.stale ? "stale" : "cached") : "pending"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <button type="button" className="btn ghost sm" onClick={() => openSection("token-numbers")}>See every token’s position and state</button>
+    </>
+  );
+}
+
+/** Every token the model reads, with nothing left out. */
+function AllTokens() {
+  const state = useLab((s) => s.state)!;
+  return (
+    <div className="scroll-x" style={{ maxHeight: 280, overflowY: "auto" }}>
+      <table className="t">
+        <thead><tr><th>#</th><th>token <Info term="token" /></th><th>id <Info term="token_id" /></th><th>position <Info term="position" /></th><th>source</th><th>state</th></tr></thead>
+        <tbody>
+          {state.tokens.map((t) => (
+            <tr key={t.uid}>
+              <td className="num">{t.i}</td>
+              <td><span className="chip-tok">{tokDisplay(t.text)}</span></td>
+              <td className="num">{t.id}</td>
+              <td className="num" style={{ color: t.custom_pos ? "var(--accent)" : undefined }}>{t.pos}</td>
+              <td>{t.src}</td>
+              <td>{t.hidden ? "hidden " : ""}{t.cached ? (t.stale ? "stale" : "cached") : "pending"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Where it costs a beginner something that the model reads tokens. */
+function WhyTokens() {
+  return (
+    <>
+      <p>A token can be a word, part of a word, punctuation or a space, and each has an ID number. The tokenizer decides where to cut, often with byte-pair encoding (BPE).</p>
+      <p>Like cutting a sentence into building bricks. The model only ever reads and writes those bricks.</p>
+      <p>The model receives a list of token IDs like the ones above, not the text itself. A common word may be one token or several, depending on the tokenizer. Spaces can affect the split: a leading space is often part of the token (shown as <code>Ġ</code> in the raw piece), so " cat" and "cat" can become different tokens.</p>
+      <p>This explains classic failures: counting letters in a word, spelling backwards and arithmetic on long numbers all need details inside a token, which the model is not given one by one. A tokenizer that uses single bytes does not have this problem, but needs many more tokens.</p>
+    </>
+  );
+}
+
+/** More chips than this would push the button off a phone's screen. The rest are one press away. */
+const SHOWN = 24;
+
+/** The reader's own text on top, and what the tokenizer makes of it below. */
+function Cut() {
+  const state = useLab((s) => s.state)!;
+  const template = useLab((s) => s.info?.template);
+  const theme = useLab((s) => s.theme);
+  const text = ownText(state.compose);
+  const own = ownTokens(state.tokens, state.compose, state.compose.template ?? template);
+  const around = state.tokens.filter((t) => t.src !== "gen").length - own.length;
+  if (!own.length) return <p className="empty">There is no text to cut yet. Press the button below and type some.</p>;
+  return (
+    <figure className="cut" style={{ ["--tok-l" as any]: theme === "dark" ? "22%" : "88%" }}>
+      <p className="cut-text">{text}</p>
+      <p className="cut-arrow"><span aria-hidden="true">↓</span> cut into <b>{own.length} {own.length === 1 ? "token" : "tokens"}</b></p>
+      <ol className="cut-tokens">
+        {own.slice(0, SHOWN).map((t, i) => (
+          <li key={t.uid} style={{ background: hueFor(i) }}><span>{vis(t.text)}</span><small className="num">{t.id}</small></li>
+        ))}
+        {own.length > SHOWN && (
+          <li className="cut-more"><button type="button" className="link-btn" onClick={() => openSection("token-numbers")}>+ {own.length - SHOWN} more</button></li>
+        )}
+      </ol>
+      <figcaption className="faint">
+        Each number is the token’s ID, which is all the model gets. A dot (·) is a space.{" "}
+        {own.some((t) => t.text.includes("\uFFFD")) && "A � is only a part of a character: an emoji can take several tokens. "}
+        {around > 0 && <button type="button" className="link-btn" onClick={() => openSection("chat-format")}>{around} more {around === 1 ? "token" : "tokens"} mark who is speaking</button>}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The next thing to do. The text is typed right here, so the result shows in the picture above. */
+function TypeYourOwn() {
+  const state = useLab((s) => s.state)!;
+  const act = useLab((s) => s.act);
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const start = useRef<HTMLButtonElement>(null), box = useRef<HTMLTextAreaElement>(null), wasOpen = useRef(false);
+  const open = text !== null;
+  useEffect(() => {
+    if (open) { box.current?.focus(); box.current?.select(); }
+    else if (wasOpen.current) start.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  if (text === null) return <button ref={start} type="button" className="btn primary" onClick={() => setText(ownText(state.compose))}>Type your own text</button>;
+  const cut = async () => {
+    setBusy(true);
+    // The reason it failed shows at the top of the page, and the words stay here.
+    try { await act("/compose", withOwnText(state.compose, text)); setText(null); } catch { /* shown by the store */ } finally { setBusy(false); }
+  };
+  return (
+    <form className="cut-own" onSubmit={(e) => { e.preventDefault(); void cut(); }}>
+      <textarea ref={box} className="input" rows={2} value={text} aria-label="Your own text" onChange={(e) => setText(e.target.value)} />
+      <div className="row">
+        <button type="submit" className="btn primary" disabled={busy || !text.trim()}>Cut it into tokens</button>
+        <button type="button" className="btn ghost" onClick={() => setText(null)}>Cancel</button>
       </div>
-    </Card>
+    </form>
   );
 }
 
 export function Tokens() {
   return (
-    <>
-      <TabHead
-        title="Tokens"
-        info="token"
-        sub="See your text cut into tokens. A token can be a word, part of a word, punctuation or a space, and each has an ID number. The tokenizer decides where to cut, often with byte-pair encoding (BPE). You can also edit the chat format, and move or hide tokens."
-        analogy="Like cutting a sentence into building bricks. The model only ever reads and writes those bricks."
-      />
-      <div className="grid2">
-        <Playground />
-        <BpeReplay />
-      </div>
-      <Card title="Tokenizer tracks & reversible sandbox" info="tokenizer" hint="raw → rendered → normalized → pre-tokenized → UTF-8 → merges → IDs → decoded">
+    <Page
+      tab="tokens"
+      info="token"
+      sentence="Before the model reads your text, it is cut into small parts called tokens, and each one gets a number."
+      picture={<Cut />}
+      next={<TypeYourOwn />}
+    >
+      <Fold id="why-tokens" hint="why tokens matter"><WhyTokens /></Fold>
+      <Fold id="try-text" hint="tokenizer playground"><Playground /></Fold>
+      <Fold id="token-edits" hint="positions and attention mask"><Positions /></Fold>
+      <Fold id="bpe" hint="byte-pair encoding (BPE)"><BpeReplay /></Fold>
+      <Fold id="chat-format" hint="chat template"><Template /></Fold>
+      <Fold id="vocabulary" hint="vocabulary"><Vocab /></Fold>
+      <Fold id="token-numbers" hint="number, ID, position, source and state"><AllTokens /></Fold>
+      <Fold id="text-tracks" hint="tokenizer tracks & reversible sandbox">
+        <p className="faint">raw → rendered → normalized → pre-tokenized → UTF-8 → merges → IDs → decoded <Info term="tokenizer" /></p>
         <TextSandboxPanel />
-      </Card>
-      <div className="grid2">
-        <Template />
-        <Vocab />
-      </div>
-      <Positions />
-    </>
+      </Fold>
+    </Page>
   );
 }

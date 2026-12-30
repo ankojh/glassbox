@@ -84,10 +84,10 @@ export function LayoutDialog() {
           />
         </label>
         <label className="layout-field">
-          <span className="label">Context panel dock</span>
+          <span className="label">Prompt panel dock</span>
           <select
             className="input"
-            aria-label="Context panel dock"
+            aria-label="Prompt panel dock"
             value={config.dock}
             onChange={(e) => update({ dock: e.target.value as SideDock })}
           >
@@ -97,14 +97,14 @@ export function LayoutDialog() {
           </select>
         </label>
         <label className="layout-field">
-          <span className="label">{config.dock === "bottom" ? "Context height" : "Context width"} ({Math.round(config.sideWidth)} px)</span>
+          <span className="label">{config.dock === "bottom" ? "Prompt panel height" : "Prompt panel width"} ({Math.round(config.sideWidth)} px)</span>
           <input
             type="range"
             min={240}
             max={620}
             step={4}
             value={config.sideWidth}
-            aria-label="Context panel size"
+            aria-label="Prompt panel size"
             onChange={(e) => update({ sideWidth: parseFloat(e.target.value) })}
           />
         </label>

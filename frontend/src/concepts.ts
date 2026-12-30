@@ -13,8 +13,8 @@ export type Concept = Place & {
 export const CONCEPTS: Concept[] = [
   // --- the big picture
   { id: "llm", group: "Big picture", tab: "overview", title: "What a language model does",
-    body: "A language model reads a sequence of tokens and outputs, for every position, a probability for each token in its vocabulary coming next. Generation is just: run the model, pick one token from that distribution, append it, repeat.",
-    try: "Press Step in the Context panel and watch one token get chosen." },
+    body: "A language model reads a sequence of tokens and outputs, for every position, a probability for each token in its vocabulary coming next. Generation is just: run the model, pick one token from that distribution, append it, repeat. No step checks whether the text is true, so it can sound sure and still make things up.",
+    try: "Press Step in the Prompt panel and watch one token get chosen." },
   { id: "autoregressive", group: "Big picture", tab: "sampling", title: "Autoregressive generation",
     body: "The model only ever predicts one token at a time. Every new token is appended to the context and fed back in, so early choices shape everything after them. That's why a single different token can send a story somewhere completely different.",
     try: "Fork the context at a token, pick a different next token, and compare branches." },
@@ -27,12 +27,12 @@ export const CONCEPTS: Concept[] = [
   // --- input
   { id: "token", group: "Input", tab: "tokens", aliases: ["tokenizer", "tokenization"], title: "Tokens and tokenization",
     body: "The model receives a list of token IDs, not the text itself. A token can be a whole word, part of a word, punctuation or a single character. The tokenizer decides how text is split: a common word may be one token or several, and a space in front can change the split. Letters inside a longer token are not given one by one, which makes counting letters or reversing words harder.",
-    try: "Type a long or made-up word in the tokenizer and see how it splits." },
-  { id: "bpe", group: "Input", tab: "tokens", title: "Byte-pair encoding (BPE)",
+    try: "Open “How would any other text be cut?” in Tokens and type a long or made-up word and see how it splits." },
+  { id: "bpe", group: "Input", tab: "tokens", section: "bpe", title: "Byte-pair encoding (BPE)",
     body: "The tokenizer starts from raw bytes and repeatedly merges the most frequent adjacent pair it learned during tokenizer training (48,900 merge rules in SmolLM2-135M). The order of the rules decides how any text gets split." },
-  { id: "special", group: "Input", tab: "tokens", title: "Special tokens and chat templates",
+  { id: "special", group: "Input", tab: "tokens", section: "chat-format", title: "Special tokens and chat templates",
     body: "Tokens like <|im_start|> and <|im_end|> never appear in normal text. A chat model was trained on conversations wrapped in them, so it learns 'after <|im_start|>assistant comes my reply' and '<|im_end|> means stop'. The chat template is just a string format; you can break it and see what happens.",
-    try: "Switch Compose to raw mode, or remove the assistant header, and generate." },
+    try: "Switch to raw text under “Roles, chat format and raw text” in the Prompt panel, or remove the assistant header, and generate." },
   { id: "embedding", group: "Input", tab: "embeddings", title: "Embeddings",
     body: "Each token id is looked up in a table with one row per token (49,152 rows of 576 numbers in SmolLM2-135M). The row becomes the token's starting vector. Tokens used in similar ways end up with similar vectors, so directions in this space carry meaning (king − man + woman ≈ queen).",
     try: "Try vector arithmetic in the Embeddings tab." },
@@ -40,7 +40,7 @@ export const CONCEPTS: Concept[] = [
     body: "Many models, SmolLM2 included, reuse the same table to turn the final vector back into token scores (the unembedding). Editing a token's embedding in one of them therefore changes both how it's read and how likely it is to be written. Other models keep a separate output table." },
   { id: "position", group: "Input", tab: "attention", aliases: ["position", "RoPE", "positional encoding"], title: "Positions and RoPE",
     body: "Attention by itself has no sense of order. GPT-2 style models add a learned vector for each position to the token's embedding. Llama-style models use RoPE (rotary position embedding) instead, which rotates pairs of numbers in each query and key by an angle proportional to the position. The dot product between a query and a key then depends on how far apart they are. Fast-rotating pairs encode fine, local order; slow ones encode long range.",
-    try: "In the context panel, give a token a fake position, or, on a model with RoPE, change the RoPE base in Surgery." },
+    try: "In the Prompt panel, open “Look at one token or change it” and give a token a fake position, or, on a model with RoPE, change the RoPE base in Surgery." },
 
   // --- inside
   { id: "residual", group: "Inside", tab: "residual", aliases: ["residuals"], title: "Residual stream",
@@ -92,7 +92,7 @@ export const CONCEPTS: Concept[] = [
   { id: "logitbias", group: "Output", tab: "sampling", title: "Logit bias",
     body: "Add a fixed amount to a token's logit, or ban it entirely (−∞). This is the bluntest control, used by APIs to forbid words or force formats." },
   { id: "entropy", group: "Output", tab: "residual", title: "Entropy and surprisal",
-    body: "Surprisal is −log₂ p of the token that actually came: how surprised the model was, in bits. Entropy is the expected surprisal: how unsure the model is before seeing the token. Colour the context by either in the Context panel." },
+    body: "Surprisal is −log₂ p of the token that actually came: how surprised the model was, in bits. Entropy is the expected surprisal: how unsure the model is before seeing the token. Colour the tokens by either in the Prompt panel." },
 
   // --- interpretability
   { id: "lens", group: "Looking inside", tab: "residual", title: "Logit lens",

@@ -2,10 +2,12 @@ import { ResetWeightsButton } from "../weights/ResetWeights";
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import { generate } from "../gen";
-import { useLab, Token, Intervention, layerName } from "../store";
+import { useLab, type LabState, Token, Intervention, layerName } from "../store";
 import { fmt, heatStyle, pct, vis } from "../lib/color";
 import { Seg, Skeleton, Switch } from "../components/ui";
 import { Info } from "../components/Info";
+import { ownText, withOwnText } from "../lib/ownText";
+import { Fold } from "../shell/Page";
 import { openSection } from "../shell/sections";
 import { TextSandboxPanel } from "../text/TextSandboxPanel";
 
@@ -42,80 +44,108 @@ export function TokenPicker({ onPick, placeholder }: { onPick: (id: number) => v
   );
 }
 
-function Compose({ onCollapse }: { onCollapse?: () => void }) {
-  const state = useLab((s) => s.state)!;
+type Draft = { c: LabState["compose"]; setC: (c: LabState["compose"]) => void; dirty: boolean; apply: () => Promise<unknown> };
+
+/** What the reader is writing. The text box and the roles below it change the same draft. */
+function useDraft(state: LabState): Draft {
   const act = useLab((s) => s.act);
   const [c, setC] = useState(state.compose);
-  const [open, setOpen] = useState(true);
-  useEffect(() => setC(state.compose), [JSON.stringify(state.compose)]);
-  const dirty = JSON.stringify(c) !== JSON.stringify(state.compose);
+  const kept = JSON.stringify(state.compose);
+  useEffect(() => setC(state.compose), [kept]);
+  return { c, setC, dirty: JSON.stringify(c) !== kept, apply: () => act("/compose", c) };
+}
+
+function YourText({ draft: { c, setC, dirty, apply }, onCollapse }: { draft: Draft; onCollapse?: () => void }) {
+  const state = useLab((s) => s.state)!;
   return (
     <div className="side-section">
-      <h4>
-        <span className="title-with-info">Prompt <Info term="prompt" /></span>
-        <span className="row" style={{ gap: 4 }}>
-          <button type="button" className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? "hide" : "show"}</button>
-          {onCollapse && (
-            <button
-              type="button"
-              className="btn ghost sm"
-              data-panel-toggle
-              aria-label="Collapse context panel"
-              title="Collapse context panel"
-              onClick={onCollapse}
-            >
-              «
-            </button>
-          )}
-        </span>
-      </h4>
-      {open && (
-        <>
-          <div className="row">
-            <Seg
-              value={c.mode}
-              onChange={(mode) => setC({ ...c, mode })}
-              options={[{ v: "chat", l: "Chat" }, { v: "raw", l: "Raw text" }]}
-              label="Prompt mode"
-              info={c.mode === "chat" ? "chat_template" : "raw_text"}
-            />
-            <span className="faint">
-              {c.mode === "chat" ? <>wrapped in the chat template <Info term="chat_template" /></> : <>fed to the model as-is <Info term="raw_text" /></>}
-            </span>
-          </div>
-          {c.mode === "chat" ? (
-            <div className="col">
-              {c.messages.map((m, i) => (
-                <div className="msg" key={i}>
-                  <div className="msg-role">
-                    <select className="input" value={m.role} aria-label="Role"
-                      onChange={(e) => setC({ ...c, messages: c.messages.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)) })}>
-                      {["system", "user", "assistant"].map((r) => <option key={r}>{r}</option>)}
-                    </select>
-                    {i === 0 && <Info term="role" />}
-                    <span className="spacer" />
-                    <button type="button" className="btn ghost sm" onClick={() => setC({ ...c, messages: c.messages.filter((_, j) => j !== i) })}>remove</button>
-                  </div>
-                  <textarea className="input" rows={2} value={m.content} aria-label={`${m.role} message`}
-                    onChange={(e) => setC({ ...c, messages: c.messages.map((x, j) => (j === i ? { ...x, content: e.target.value } : x)) })} />
-                </div>
-              ))}
-              <div className="row">
-                <button type="button" className="btn sm" onClick={() => setC({ ...c, messages: [...c.messages, { role: c.messages.at(-1)?.role === "user" ? "assistant" : "user", content: "" }] })}>+ message</button>
-                <span className="faint">An assistant message here is a fake reply the model will treat as its own.</span>
-              </div>
-            </div>
-          ) : (
-            <textarea className="input" rows={4} value={c.raw} onChange={(e) => setC({ ...c, raw: e.target.value })} aria-label="Raw prompt" />
-          )}
-          <div className="row">
-            <button type="button" className="btn primary" disabled={!dirty} onClick={() => act("/compose", c)}>Apply prompt</button>
-            {dirty && <button type="button" className="btn ghost" onClick={() => setC(state.compose)}>discard</button>}
-            <span className="faint">Unchanged leading tokens keep their cache (prefix reuse).</span>
-          </div>
-        </>
+      <h2 className="side-title">
+        <span className="title-with-info">Your text <Info term="prompt" /></span>
+        {onCollapse && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            data-panel-toggle
+            aria-label="Close the Prompt panel"
+            title="Close the Prompt panel"
+            onClick={onCollapse}
+          >
+            «
+          </button>
+        )}
+      </h2>
+      <textarea className="input" rows={3} value={ownText(c)} onChange={(e) => setC(withOwnText(c, e.target.value))}
+        aria-label={c.mode === "raw" ? "Raw prompt" : "Your text"} />
+      {dirty && (
+        <div className="row">
+          <button type="button" className="btn" onClick={() => void apply().catch(() => {})}>Apply prompt</button>
+          <button type="button" className="btn ghost" onClick={() => setC(state.compose)}>discard</button>
+        </div>
       )}
     </div>
+  );
+}
+
+function Roles({ draft: { c, setC, dirty, apply } }: { draft: Draft }) {
+  const state = useLab((s) => s.state)!;
+  const act = useLab((s) => s.act);
+  const [reply, setReply] = useState("");
+  const endsWithAssistant = state.text.trimEnd().endsWith("<|im_end|>");
+  return (
+    <>
+      <div className="row">
+        <Seg
+          value={c.mode}
+          onChange={(mode) => setC({ ...c, mode })}
+          options={[{ v: "chat", l: "Chat" }, { v: "raw", l: "Raw text" }]}
+          label="Prompt mode"
+          info={c.mode === "chat" ? "chat_template" : "raw_text"}
+        />
+        <span className="faint">
+          {c.mode === "chat" ? <>wrapped in the chat template <Info term="chat_template" /></> : <>fed to the model as-is <Info term="raw_text" /></>}
+        </span>
+      </div>
+      {c.mode === "chat" ? (
+        <div className="col">
+          {c.messages.map((m, i) => (
+            <div className="msg" key={i}>
+              <div className="msg-role">
+                <select className="input" value={m.role} aria-label="Role"
+                  onChange={(e) => setC({ ...c, messages: c.messages.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)) })}>
+                  {["system", "user", "assistant"].map((r) => <option key={r}>{r}</option>)}
+                </select>
+                {i === 0 && <Info term="role" />}
+                <span className="spacer" />
+                <button type="button" className="btn ghost sm" onClick={() => setC({ ...c, messages: c.messages.filter((_, j) => j !== i) })}>remove</button>
+              </div>
+              <textarea className="input" rows={2} value={m.content} aria-label={`${m.role} message`}
+                onChange={(e) => setC({ ...c, messages: c.messages.map((x, j) => (j === i ? { ...x, content: e.target.value } : x)) })} />
+            </div>
+          ))}
+          <div className="row">
+            <button type="button" className="btn sm" onClick={() => setC({ ...c, messages: [...c.messages, { role: c.messages.at(-1)?.role === "user" ? "assistant" : "user", content: "" }] })}>+ message</button>
+            <span className="faint">An assistant message here is a fake reply the model will treat as its own.</span>
+          </div>
+        </div>
+      ) : <p className="faint">Write the raw text in the box at the top of this panel.</p>}
+      <div className="row">
+        <button type="button" className="btn" disabled={!dirty} onClick={() => void apply().catch(() => {})}>Apply roles and format</button>
+        <span className="faint">Unchanged leading tokens keep their cache (prefix reuse).</span>
+      </div>
+      {state.compose.mode === "chat" && (
+        <div className="row" style={{ flexWrap: "nowrap" }}>
+          <input className="input" style={{ flex: 1 }} placeholder="Reply as the user…" value={reply} onChange={(e) => setReply(e.target.value)} aria-label="Reply as user"
+            onKeyDown={async (e) => {
+              if (e.key === "Enter" && reply.trim()) {
+                const pre = endsWithAssistant ? "\n" : "<|im_end|>\n";
+                await act("/context", { op: "append_text", text: `${pre}<|im_start|>user\n${reply}<|im_end|>\n<|im_start|>assistant\n` });
+                setReply("");
+              }
+            }} />
+          <span className="faint">↵ appends, keeps cache</span>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -127,7 +157,35 @@ function colorFor(t: Token, mode: string, attn?: number[] | null): React.CSSProp
   return {};
 }
 
-function TokenStrip() {
+const COLOUR_SAYS: Record<string, string> = {
+  surprisal: "how unexpected each token was",
+  entropy: "how unsure the model was before it",
+  cache: "green cached · amber stale · grey pending",
+};
+const COLOUR_TERM: Record<string, string> = { surprisal: "surprisal", entropy: "entropy", cache: "kv_cache", attention: "attention" };
+
+function ColourChoice() {
+  const state = useLab((s) => s.state)!;
+  const colorBy = useLab((s) => s.colorBy);
+  const set = useLab((s) => s.set);
+  return (
+    <>
+      <div className="row">
+        <select className="input" value={colorBy} onChange={(e) => set({ colorBy: e.target.value as any })} aria-label="Colour tokens by">
+          <option value="none">plain</option>
+          <option value="surprisal">colour: surprisal</option>
+          <option value="entropy">colour: uncertainty (entropy)</option>
+          <option value="cache">colour: KV cache status</option>
+          <option value="attention">colour: attention from selected</option>
+        </select>
+        {COLOUR_TERM[colorBy] && <Info term={COLOUR_TERM[colorBy]} />}
+      </div>
+      <p className="faint">The model has saved {state.cache.slots} tokens so it need not redo them (KV cache: {state.cache.slots} slots) <Info term="kv_cache" /></p>
+    </>
+  );
+}
+
+function TokenStrip({ onPick }: { onPick: () => void }) {
   const state = useLab((s) => s.state)!;
   const selPos = useLab((s) => s.selPos);
   const colorBy = useLab((s) => s.colorBy);
@@ -151,25 +209,6 @@ function TokenStrip() {
 
   return (
     <div className="col" style={{ gap: 8, position:"relative" }}>
-      <div className="row">
-        <select className="input" value={colorBy} onChange={(e) => set({ colorBy: e.target.value as any })} aria-label="Colour tokens by" style={{ fontSize: 12 }}>
-          <option value="none">plain</option>
-          <option value="surprisal">colour: surprisal</option>
-          <option value="entropy">colour: uncertainty (entropy)</option>
-          <option value="cache">colour: KV cache status</option>
-          <option value="attention">colour: attention from selected</option>
-        </select>
-        {colorBy === "surprisal" && <Info term="surprisal" />}
-        {colorBy === "entropy" && <Info term="entropy" />}
-        {colorBy === "cache" && <Info term="kv_cache" />}
-        {colorBy === "attention" && <Info term="attention" />}
-        <span className="faint">
-          {colorBy === "surprisal" && "how unexpected each token was"}
-          {colorBy === "entropy" && "how unsure the model was before it"}
-          {colorBy === "cache" && "green cached · amber stale · grey pending"}
-          {colorBy === "attention" && `${layerName(selLayer, state)} head ${selHead}`}
-        </span>
-      </div>
       <div className="tokens" style={{ maxHeight: 340, overflowY: "auto", padding: 2 }}>
         {state.tokens.map((t) => {
           const special = t.piece.startsWith("<|") || t.piece.startsWith("<");
@@ -184,7 +223,7 @@ function TokenStrip() {
           ].filter(Boolean).join(" ");
           return (
             <React.Fragment key={t.uid}>
-              <span className={cls} style={colorFor(t, colorBy, attn)} onClick={() => set({ selPos: t.i })}
+              <span className={cls} style={colorFor(t, colorBy, attn)} onClick={() => { set({ selPos: t.i }); onPick(); }}
                 title={`#${t.i} · id ${t.id} · pos ${t.pos}${t.surprisal != null ? ` · ${fmt(t.surprisal, 1)} bits` : ""}`}>
                 {tokDisplay(t.text)}
               </span>
@@ -192,13 +231,18 @@ function TokenStrip() {
             </React.Fragment>
           );
         })}
-        {state.tokens.length === 0 && <span className="faint">No text yet. Write a prompt above and press Apply prompt.</span>}
+        {state.tokens.length === 0 && <span className="faint">No text yet. Write some above and press Generate.</span>}
       </div>
+      {colorBy !== "none" && (
+        <span className="faint">
+          Colour: {COLOUR_SAYS[colorBy] ?? `attention from the selected token, ${layerName(selLayer, state)} head ${selHead}`}
+        </span>
+      )}
     </div>
   );
 }
 
-function GenerateControls() {
+function GenerateControls({ draft }: { draft: Draft }) {
   const generating = useLab((s) => s.generating);
   const state = useLab((s) => s.state)!;
   const info = useLab((s) => s.info);
@@ -206,17 +250,16 @@ function GenerateControls() {
   const crossMode = info?.arch?.cross?.arch_mode;
   const stateSpace = !!info?.arch?.state?.enabled;
   const stateMode = info?.arch?.state?.arch_mode;
-  const act = useLab((s) => s.act);
   const [n, setN] = useState(40);
-  const [reply, setReply] = useState("");
   const [speed, setSpeed] = useState<string>("");
 
   const run = async (count: number) => {
+    // Words typed above are what the reader means to continue.
+    if (draft.dirty) try { await draft.apply(); } catch { return; }
     const r = await generate(count, count > 1);
     if (r.count) setSpeed(`${r.count} tokens · ${(r.count / r.seconds).toFixed(1)} tok/s`);
   };
 
-  const endsWithAssistant = state.text.trimEnd().endsWith("<|im_end|>");
   if (stateSpace) {
     return (
       <div className="side-section" data-testid="context-generate-disabled">
@@ -252,28 +295,18 @@ function GenerateControls() {
       <div className="row">
         <button type="button" className="btn primary" disabled={generating} onClick={() => run(n)}>Generate</button>
         <Info term="generate" />
-        <input className="input num" type="number" min={1} max={512} value={n} onChange={(e) => setN(parseInt(e.target.value) || 1)} aria-label="Tokens to generate" style={{ width: 64 }} />
-        <span className="faint">tokens</span>
         <button type="button" className="btn" disabled={generating} onClick={() => run(1)} title="Generate exactly one token">Step</button>
         <Info term="step" />
         <button type="button" className="btn" disabled={!generating} onClick={() => api.post("/stop")}>Stop</button>
       </div>
       <div className="row faint">
-        {generating ? <><Skeleton kind="inline" /> generating…</> : speed || "Step adds one token so you can inspect every tab in between."}
+        <span>Generate writes up to</span>
+        <input className="input num" type="number" min={1} max={512} value={n} onChange={(e) => setN(parseInt(e.target.value) || 1)} aria-label="Tokens to generate" style={{ width: 64 }} />
+        <span>tokens.</span>
       </div>
-      {state.compose.mode === "chat" && (
-        <div className="row" style={{ flexWrap: "nowrap" }}>
-          <input className="input" style={{ flex: 1 }} placeholder="Reply as the user…" value={reply} onChange={(e) => setReply(e.target.value)} aria-label="Reply as user"
-            onKeyDown={async (e) => {
-              if (e.key === "Enter" && reply.trim()) {
-                const pre = endsWithAssistant ? "\n" : "<|im_end|>\n";
-                await act("/context", { op: "append_text", text: `${pre}<|im_start|>user\n${reply}<|im_end|>\n<|im_start|>assistant\n` });
-                setReply("");
-              }
-            }} />
-          <span className="faint">↵ appends, keeps cache</span>
-        </div>
-      )}
+      <div className="row faint">
+        {generating ? <><Skeleton kind="inline" /> generating…</> : speed || "Step adds one token, so you can look at any page in between."}
+      </div>
     </div>
   );
 }
@@ -285,11 +318,11 @@ function SelectedToken() {
   const [ins, setIns] = useState("");
   const [posv, setPosv] = useState<string>("");
   const [replacing, setReplacing] = useState(false);
-  if (selPos === null || !state.tokens[selPos]) return null;
+  if (selPos === null || !state.tokens[selPos]) return <p className="faint">Click a token above to choose it.</p>;
   const t = state.tokens[selPos];
   return (
-    <div className="side-section">
-      <h4><span className="title-with-info">Selected token #{t.i} <Info term="token" /></span><span className="pill">{t.src}</span></h4>
+    <>
+      <h3 className="side-title"><span className="title-with-info">Selected token #{t.i} <Info term="token" /></span><span className="pill">{t.src}</span></h3>
       <div className="row" style={{ alignItems: "baseline" }}>
         <span className="chip-tok" style={{ fontSize: 15 }}>{tokDisplay(t.text)}</span>
         <span className="faint num">id {t.id} <Info term="token_id" /> · piece {JSON.stringify(t.piece)} · position {t.pos} <Info term="position" />{t.custom_pos ? " (custom)" : ""}</span>
@@ -321,7 +354,7 @@ function SelectedToken() {
         <Info term="custom_position" />
       </div>
       <span className="faint">Enter to apply. An empty position resets it to the token's index.</span>
-    </div>
+    </>
   );
 }
 
@@ -343,23 +376,29 @@ export function ivLabel(iv: Intervention, state: any): string {
   }
 }
 
+/** What makes the model run differently from how it was trained. */
+function editsOf(state: LabState) {
+  const knobDiff = Object.keys(state.knobs).filter((k) => JSON.stringify(state.knobs[k]) !== JSON.stringify(state.default_knobs[k]));
+  const { ghost, stale, edited, disabled } = state.cache;
+  return { knobDiff, total: state.interventions.length + knobDiff.length + state.modified_weights.length, cache: ghost + stale + edited + disabled };
+}
+
 function ActiveEdits() {
   const state = useLab((s) => s.state)!;
   const act = useLab((s) => s.act);
-  const knobDiff = Object.keys(state.knobs).filter((k) => JSON.stringify(state.knobs[k]) !== JSON.stringify(state.default_knobs[k]));
+  const { knobDiff, total } = editsOf(state);
   const c = state.cache;
-  const total = state.interventions.length + knobDiff.length + state.modified_weights.length;
 
   const removeIntervention = (id: number) => {
     api.del(`/interventions/${id}`).then((s) => useLab.getState().setState(s));
   };
 
   return (
-    <div className="side-section">
-      <h4 id="active-edits" tabIndex={-1}>
+    <>
+      <h3 id="active-edits" tabIndex={-1} className="side-title">
         <span>Active edits {total ? `(${total})` : ""}</span>
         {total > 0 && <button type="button" className="btn sm" onClick={() => openSection("compare")}>Compare with / without</button>}
-      </h4>
+      </h3>
       {total === 0 && <span className="faint">Nothing changed yet: the model is running exactly as trained. Ablations, steering, weight edits and knob changes all show up here, each with its own switch.</span>}
       {state.interventions.map((iv) => (
         <div key={iv.id} className="edit-chip-wrap">
@@ -403,7 +442,7 @@ function ActiveEdits() {
         </div>
       )}
       {state.interventions.length > 1 && <button type="button" className="btn sm ghost" onClick={() => act("/interventions_clear")}>Remove all interventions</button>}
-    </div>
+    </>
   );
 }
 
@@ -414,7 +453,7 @@ function Branches() {
   const depth = (b: any): number => (b.parent ? 1 + depth(state.branches.find((x) => x.id === b.parent) ?? { parent: null }) : 0);
   return (
     <div className="side-section">
-      <h4><span className="title-with-info">Branches <Info term="branch" /></span></h4>
+      <h2 className="side-title"><span className="title-with-info">Branches <Info term="branch" /></span></h2>
       {state.branches.map((b) => (
         <div key={b.id} className="row" style={{ paddingLeft: depth(b) * 14, flexWrap: "nowrap" }}>
           <button type="button" className={`btn sm ${b.current ? "primary" : ""}`} onClick={() => act("/branch/checkout", { id: b.id })}>{b.name}</button>
@@ -428,28 +467,35 @@ function Branches() {
   );
 }
 
+/** The Prompt panel, beside every page: your text, Generate, and the tokens. Everything else is in folds. */
 export function ContextPanel({ onCollapse }: { onCollapse?: () => void }) {
   const state = useLab((s) => s.state);
   if (!state) return <div className="side-section faint">Your text appears here once the model is ready.</div>;
+  return <Panel state={state} onCollapse={onCollapse} />;
+}
+
+function Panel({ state, onCollapse }: { state: LabState; onCollapse?: () => void }) {
+  const draft = useDraft(state);
+  const selPos = useLab((s) => s.selPos);
+  // A token that was clicked shows what can be done with it.
+  const [picked, setPicked] = useState(false);
+  const { total, cache } = editsOf(state);
+  const chosen = selPos === null ? undefined : state.tokens[selPos];
   return (
     <>
-      <Compose onCollapse={onCollapse} />
+      <YourText draft={draft} onCollapse={onCollapse} />
+      <GenerateControls draft={draft} />
       <div className="side-section">
-        <h4>
-          <span className="title-with-info">Context · {state.tokens.length} tokens <Info term="context" /></span>
-          <span className="faint" style={{ textTransform: "none", letterSpacing: 0 }}>
-            cache {state.cache.slots} slots <Info term="kv_cache" />
-          </span>
-        </h4>
-        <TokenStrip />
+        <h2 className="side-title"><span className="title-with-info">Tokens · {state.tokens.length} <Info term="context" /></span></h2>
+        <TokenStrip onPick={() => { setPicked(false); window.setTimeout(() => setPicked(true), 0); }} />
       </div>
-      <details className="side-section tx-side-details" open>
-        <summary>Text tracks &amp; sandbox · raw → bytes → merges → IDs → decoded</summary>
-        <TextSandboxPanel compact />
-      </details>
-      <GenerateControls />
-      <SelectedToken />
-      <ActiveEdits />
+      <div className="side-folds">
+        <Fold title="Look at one token or change it" hint={chosen ? `#${chosen.i} “${tokDisplay(chosen.text)}”` : undefined} openWhen={picked}><SelectedToken /></Fold>
+        <Fold title="Changes to the model" hint={total ? `Active edits (${total})` : "Active edits: none"} openWhen={total + cache > 0}><ActiveEdits /></Fold>
+        <Fold title="Roles, chat format and raw text" hint="chat template"><Roles draft={draft} /></Fold>
+        <Fold title="Colour the tokens" hint="surprise, uncertainty, cache, attention"><ColourChoice /></Fold>
+        <Fold title="Follow your text step by step" hint="text sandbox: raw → bytes → merges → IDs → decoded"><TextSandboxPanel compact /></Fold>
+      </div>
       <Branches />
     </>
   );

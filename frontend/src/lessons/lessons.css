@@ -176,6 +176,8 @@
   outline: 2px solid var(--accent); outline-offset: 1px;
 }
 .app .btn.primary:focus-visible { outline-color: var(--text); }
+/* A heading only has the focus because the page moved there, and it does nothing when pressed: a quiet line is enough. */
+.app :is(h1, h2, h3, h4, p)[tabindex="-1"]:focus-visible { outline: 0; text-decoration: underline 2px var(--accent); text-underline-offset: 5px; }
 
 /* narrow / localized layouts */
 @media (max-width: 900px) {
@@ -188,11 +190,15 @@
   .shortcut-list li { grid-template-columns: minmax(0, 1fr); gap: 3px; }
 }
 @media (max-width: 700px) {
-  .topbar { padding: 6px 10px; gap: 4px 6px; }
-  .topright { margin-left: auto; gap: 4px; }
-  /* The sections take the second line whole and only wrap when even that is too short. */
-  .nav { flex: 1 1 100%; gap: 2px; }
-  .nav-btn { padding: 5px 7px; }
+  /* One line: the dot, three ways to a page, and the tools. A long page name is cut short before anything wraps. */
+  .topbar { padding: 6px 10px; gap: 6px; flex-wrap: nowrap; }
+  .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .topright { margin-left: auto; gap: 2px; flex: none; }
+  .topright .btn { padding-inline: 7px; }
+  .nav { flex: 1 1 0; gap: 2px; flex-wrap: nowrap; }
+  .nav-btn { padding: 5px 7px; min-height: 30px; }
+  .nav .nav-menu-wrap, .nav .nav-drop { min-width: 0; }
+  .nav .nav-drop > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* The lit button names the open page. Its group is still read out, and the menu shows the rest. */
   .nav-group { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .main-inner { padding: 12px 12px 60px; }

@@ -1,0 +1,72 @@
+/**
+ * The one frame every page shares. How to give a page the frame:
+ *
+ * 1. List what the page has today: facts, numbers, controls, links, test ids. All of it must still be reachable.
+ * 2. Return `<Page tab sentence picture next>` with folds inside. `tabs/Tokens.tsx` is the worked example.
+ *    - `sentence`: one plain sentence. Explain a term where it is first used, and put the technical name after it.
+ *    - `picture`: one picture of the reader's own run. It has to fit a 390 × 844 screen together with `next`.
+ *    - `next`: one primary button, the thing to do now. A second, quieter button is fine while it is being done.
+ * 3. Put everything else in `<Fold id="…">`, and add each id to SECTIONS (sections.ts) in the order of the page. The
+ *    label there is the fold's title: a question or a task a beginner knows. `names` holds the technical names, so
+ *    search still finds them. `hint` is the technical name or a few words, shown beside the title.
+ * 4. Add the page to TAB_FILES in tests/sections.test.mjs.
+ *
+ * What a fold does by itself:
+ * - `openSection(id)` opens it, scrolls to it and focuses its title. Search, Learn topics (`section:` in concepts.ts)
+ *   and lesson steps (`section:` in tour/lessons.tsx) all go through that, so nothing else needs to be wired up.
+ * - A `<Section>` or another fold inside it is found too, once its id is listed in `holds`.
+ * - Its content is made when it is first opened and then stays, so what was typed, chosen or computed is kept.
+ */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Info } from "../components/Info";
+import type { TabId } from "../store";
+import { SectionNote } from "./SectionNavigation";
+import { pageTitle, sectionById, type SectionId } from "./sections";
+
+export function Page({ tab, info, sentence, picture, next, children }: {
+  tab: TabId; info?: string; sentence: ReactNode; picture: ReactNode; next: ReactNode; children?: ReactNode;
+}) {
+  return (
+    <>
+      <div className="tab-head">
+        <h1 className="title-with-info">{pageTitle(tab)}{info && <Info term={info} />}</h1>
+        <p className="page-sentence">{sentence}</p>
+      </div>
+      <section className="card page-first" aria-label={`${pageTitle(tab)}: the picture`}>
+        {picture}
+        <div className="row page-next">{next}</div>
+      </section>
+      <div className="page-folds" data-sections-of={tab}>
+        <SectionNote tab={tab} />
+        {children}
+      </div>
+    </>
+  );
+}
+
+/** Give a fold on a page the `id` of its section. One outside the pages, as in the Prompt panel, has its own `title`. */
+type FoldProps = {
+  hint?: ReactNode;
+  /** Sections inside this fold, which cannot be found before it was opened once. */
+  holds?: readonly SectionId[];
+  /** Opens the fold whenever this becomes true. The reader can still close it. */
+  openWhen?: boolean;
+  children: ReactNode;
+} & ({ id: SectionId; title?: undefined } | { title: string; id?: undefined });
+
+export function Fold({ id, title, hint, holds, openWhen = false, children }: FoldProps) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const [startsOpen] = useState(openWhen);
+  const [seen, setSeen] = useState(openWhen);
+  useEffect(() => { if (openWhen && ref.current) ref.current.open = true; }, [openWhen]);
+  return (
+    <details ref={ref} className="fold" open={startsOpen} data-section={id} data-holds={holds?.join(" ")}
+      onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
+      <summary>
+        <h2>{id ? sectionById(id).label : title}</h2>
+        {hint && <span className="fold-hint">{hint}</span>}
+      </summary>
+      <div className="fold-body">{seen && children}</div>
+    </details>
+  );
+}

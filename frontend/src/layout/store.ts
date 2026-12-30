@@ -41,7 +41,7 @@ export const PRESETS: Record<Exclude<LayoutPreset, "custom">, LayoutConfig> = {
   beginner: {
     preset: "beginner",
     fontScale: 1.08,
-    sideWidth: 400,
+    sideWidth: 330,
     tourWidth: 430,
     tourHeight: 320,
     dock: "left",
@@ -51,7 +51,7 @@ export const PRESETS: Record<Exclude<LayoutPreset, "custom">, LayoutConfig> = {
   detailed: {
     preset: "detailed",
     fontScale: 1,
-    sideWidth: 340,
+    sideWidth: 300,
     tourWidth: 390,
     tourHeight: 290,
     dock: "left",
@@ -63,7 +63,7 @@ export const PRESETS: Record<Exclude<LayoutPreset, "custom">, LayoutConfig> = {
 const DEFAULT_CONFIG: LayoutConfig = {
   preset: "detailed",
   fontScale: 1,
-  sideWidth: 370,
+  sideWidth: 300,
   tourWidth: 400,
   tourHeight: 280,
   dock: "left",

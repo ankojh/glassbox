@@ -127,6 +127,7 @@ const TAB_FILES = {
   training: "tabs/Training.tsx", experiments: "tabs/Experiments.tsx",
   overview: "tabs/Overview.tsx", sampling: "tabs/Sampling.tsx",
   surgery: "tabs/Surgery.tsx", builder: "tabs/Builder.tsx",
+  tokens: "tabs/Tokens.tsx",
 };
 
 test("catalog has unique ids and labels, valid tabs, contiguous groups, and required sections", () => {
@@ -154,9 +155,9 @@ test("every tab with sections renders each catalog Section id exactly once", () 
   for (const [tab, file] of Object.entries(TAB_FILES)) {
     const found = [];
     walkAst(parseSource(file), (n) => {
-      if (n.type !== "JSXOpeningElement" || n.name?.name !== "Section") return;
+      if (n.type !== "JSXOpeningElement" || !["Section", "Fold"].includes(n.name?.name)) return;
       const id = attrLit(n, "id");
-      assert.ok(id, `${file}: <Section> must have a literal string id`);
+      assert.ok(id, `${file}: <Section> or <Fold> must have a literal string id`);
       found.push(id);
     });
     assert.deepEqual([...found].sort(), sectionsOf(tab).map((s) => s.id).sort(), file);

@@ -87,6 +87,6 @@ test("the start command shows only to somebody whose own computer runs the serve
 
 test("a page that is still opening shows its name, its purpose and a quiet placeholder", () => {
   const html = renderToString(h(C.Opening, { tab: "flow" }));
-  assert.match(words(h(C.Opening, { tab: "flow" })), /^Flow Follow one prediction step by step.*Getting the model ready…$/);
+  assert.match(words(h(C.Opening, { tab: "flow" })), /^Flow Start here: follow one prediction.*Getting the model ready…$/);
   assert.match(html, /aria-hidden="true"/);
 });

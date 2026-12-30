@@ -32,6 +32,7 @@ import { ConnectionTrouble, Opening } from "./shell/Connection";
 import { DebugBanner } from "./shell/DebugBanner";
 import { DESTINATIONS } from "./shell/sections";
 import { useUi } from "./shell/store";
+import { ownText } from "./lib/ownText";
 import { NavMenu, type NavItem } from "./shell/NavMenu";
 import { Resizer } from "./shell/Resizer";
 import { CommandPalette } from "./shell/CommandPalette";
@@ -47,8 +48,17 @@ type MenuItem = NavItem<TabId>;
 /** One description of each page, shared by the menus and command search. */
 const menuItems = (ids: TabId[]): MenuItem[] =>
   DESTINATIONS.filter((d) => ids.includes(d.id)).map((d) => ({ id: d.id, label: d.title, desc: d.desc }));
-const EXPLORE_ITEMS = menuItems(["overview", "tokens", "embeddings", "attention", "mlp", "residual", "cache", "sampling"]);
-const TINKER_ITEMS = menuItems(["weights", "surgery", "builder", "training", "experiments"]);
+const START: MenuItem = { id: "flow", label: "New here? Start with Flow", desc: "It follows one prediction from start to end, with your own text", pointer: true };
+const EXPLORE_ITEMS = [START, ...menuItems(["overview", "tokens", "embeddings", "attention", "mlp", "residual", "sampling", "cache"])];
+const TINKER_ITEMS = menuItems(["weights", "surgery", "training", "builder", "experiments"]);
+/** A phone has room for one menu, so it holds every page that has no button of its own. */
+const inGroup = (group: string, items: MenuItem[]) => items.map((i) => ({ ...i, group }));
+const PHONE_ITEMS = [
+  START,
+  ...inGroup("Explore: how the model works, in order", EXPLORE_ITEMS.slice(1)),
+  ...inGroup("Tinker: change it and see", TINKER_ITEMS),
+  ...inGroup("More ways in", menuItems(["debug", "tour"])),
+];
 
 /** Tabs that read the session as soon as they open. Until it arrives they wait. */
 const READS_SESSION = new Set<TabId>(["tokens", "cache", "sampling", "surgery", "experiments"]);
@@ -63,11 +73,7 @@ const READS_MODEL = new Set<TabId>(["embeddings", "attention", "mlp", "residual"
 type MoreId = "layout" | "shortcuts" | "theme";
 
 /** The words the prompt bar shows: what the reader last wrote. */
-function promptLine(compose: { mode: string; raw: string; messages: { role: string; content: string }[] } | undefined): string {
-  if (!compose) return "";
-  const text = compose.mode === "chat" ? compose.messages.filter((m) => m.role === "user").at(-1)?.content : compose.raw;
-  return (text ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
-}
+const promptLine = (compose: Parameters<typeof ownText>[0]) => ownText(compose).replace(/\s+/g, " ").trim().slice(0, 160);
 
 /**
  * Opening another tab starts at its heading. This sits before the page, so its effect runs first: a page that restores
@@ -315,13 +321,13 @@ export default function App() {
     else if (id === "shortcuts") useUi.getState().setShortcutsOpen(true);
     else set({ theme: theme === "dark" ? "light" : "dark" });
   };
-  // On a phone the tools share the first line with the name, and Tab follows what the eye sees.
+  const go = (id: TabId) => { if (id === "flow") void openFlow(); else setTab(id); };
   const nav = (
-    <nav key="nav" className="nav" aria-label="Sections">
+    <nav className="nav" aria-label="Sections">
       <button type="button" className={`nav-btn${tab === "flow" ? " on" : ""}`} onClick={() => void openFlow()}>
         Flow
       </button>
-      <button
+      {!phone && <button
         type="button"
         className={`nav-btn nav-debug-btn${tab === "debug" ? " on" : ""}`}
         onClick={() => setTab("debug")}
@@ -329,16 +335,17 @@ export default function App() {
       >
         Debug
         {debugActive && <span className="dbg-nav-dot" aria-hidden="true" />}
-      </button>
-      <NavMenu label="Explore" items={EXPLORE_ITEMS} activeTab={tab} onSelect={setTab} />
-      <NavMenu label="Tinker" items={TINKER_ITEMS} activeTab={tab} onSelect={setTab} />
+      </button>}
+      {!phone && <NavMenu label="Explore" items={EXPLORE_ITEMS} activeTab={tab} onSelect={go} />}
+      {!phone && <NavMenu label="Tinker" items={TINKER_ITEMS} activeTab={tab} onSelect={go} />}
       <button type="button" className={`nav-btn${tab === "learn" ? " on" : ""}`} onClick={() => setTab("learn")}>
         Learn
       </button>
+      {phone && <NavMenu label="Pages" items={PHONE_ITEMS} activeTab={tab} onSelect={go} />}
     </nav>
   );
   const tools = (
-    <div key="tools" className="topright">
+    <div className="topright">
       {info?.model?.untrained && (
         <span className="pill warn" data-testid="topbar-untrained-pill" title="Randomly initialized from scratch; no training performed">
           untrained
@@ -358,9 +365,11 @@ export default function App() {
           </button>
         </>
       )}
-      <button type="button" className={`btn sm ${tab === "tour" ? "primary" : ""}`} onClick={() => setTab("tour")}>
-        Guided tour
-      </button>
+      {!phone && (
+        <button type="button" className={`btn sm ${tab === "tour" ? "primary" : ""}`} onClick={() => setTab("tour")}>
+          Guided tour
+        </button>
+      )}
       {narrow ? (
         <NavMenu label="More" items={moreItems} onSelect={openMore} triggerClass="btn sm ghost" />
       ) : (
@@ -384,9 +393,10 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <span className={`brand-dot ${trouble ? "off" : generating ? "busy" : ""}`} title={trouble ? "Glassbox does not answer right now" : "Glassbox is connected"} />
-          <span title={info?.model?.loaded ? `${info.model.name || info.model.model_id} · model revision ${info.model_revision ?? info.model?.model_revision ?? ""} (local Python)` : "no model loaded · choose a local checkpoint"}>glassbox</span>
+          <span title={info?.model?.loaded ? `${info.model.name || info.model.model_id} · model revision ${info.model_revision ?? info.model?.model_revision ?? ""} (local Python)` : "no model loaded · choose a local checkpoint"} className="brand-name">glassbox</span>
         </div>
-        {phone ? [tools, nav] : [nav, tools]}
+        {nav}
+        {tools}
       </header>
       {notice && (
         <div className="shell-notice" role="status" aria-live="polite">
@@ -396,7 +406,7 @@ export default function App() {
       )}
       <div className="work-area">
         <div className={`body${isCollapsed ? " collapsed" : ""}`}>
-          <aside ref={sideRef} className="side" aria-label={isCollapsed ? "Context (collapsed)" : "Context and generation"}>
+          <aside ref={sideRef} className="side" aria-label={isCollapsed ? "Prompt panel (closed)" : "Prompt panel"}>
             {modelUnloaded ? (
               <div className="side-body" style={{ padding: 12 }}>
                 <p className="muted small">
@@ -411,10 +421,10 @@ export default function App() {
                     type="button"
                     className="context-bar"
                     data-panel-toggle
-                    aria-label={`${isCollapsed ? "Open the context panel" : "Collapse context panel"}. ${tokenCount} tokens${prompt ? `. Prompt: ${prompt}` : ""}`}
+                    aria-label={`${isCollapsed ? "Open the Prompt panel" : "Close the Prompt panel"}. ${tokenCount} tokens${prompt ? `. Prompt: ${prompt}` : ""}`}
                     onClick={() => foldPanel(!isCollapsed)}
                   >
-                    <span className="context-bar-name">Context</span>
+                    <span className="context-bar-name">Prompt</span>
                     <span className="rail-count">{tokenCount} tokens</span>
                     <span className="context-bar-prompt">{prompt}</span>
                     <span className={`nav-caret${isCollapsed ? "" : " up"}`} aria-hidden="true">▾</span>
@@ -426,14 +436,14 @@ export default function App() {
                       type="button"
                       className="btn sm ghost"
                       data-panel-toggle
-                      aria-label="Open the context panel"
-                      title="Open the context panel"
+                      aria-label="Open the Prompt panel"
+                      title="Open the Prompt panel"
                       onClick={() => foldPanel(false)}
                     >
                       »
                     </button>
                     <span className="rail-count">{tokenCount}</span>
-                    <span className="rail-vert">Context · tokens</span>
+                    <span className="rail-vert">Prompt · tokens</span>
                   </div>
                 )}
                 {panelOpened.current && (
@@ -447,7 +457,7 @@ export default function App() {
           {!isCollapsed && !narrow && (
             <Resizer
               orientation={layout.dock === "bottom" ? "horizontal" : "vertical"}
-              label={`Resize context panel (${layout.dock} dock)`}
+              label={`Resize the Prompt panel (${layout.dock} dock)`}
               value={layout.sideWidth}
               min={layout.dock === "bottom" ? 160 : 240}
               max={layout.dock === "bottom" ? 480 : 620}

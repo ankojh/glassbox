@@ -810,7 +810,7 @@ export const useLab = create<Store>((set, get) => ({
   genLog: [],
   error: null,
   theme: initialTheme(),
-  colorBy: "surprisal",
+  colorBy: "none",
   lesson: null,
   tourOpen: true,
   tourDone: loadDone(),

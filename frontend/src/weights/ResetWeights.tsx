@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { DialogShell, useDialogFocus } from "../shell/Resizer";
+import { focusOn } from "../shell/followSection";
 import { useLab } from "../store";
 import { savedWorkspace, useLessonWait } from "../tour/actions";
 import { askToResetWeights, cancelWeightReset, resetAllWeights, useWeightReset, weightResetWait } from "./reset";
@@ -37,7 +38,7 @@ export function ResetWeightsDialog() {
   useEffect(() => {
     if (!open) return;
     return () => {
-      window.setTimeout(() => { if (document.activeElement === document.body) document.getElementById("active-edits")?.focus(); }, 0);
+      window.setTimeout(() => { if (document.activeElement === document.body) focusOn(document.getElementById("active-edits")); }, 0);
     };
   }, [open]);
   if (!open) return null;

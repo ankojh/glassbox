@@ -16,7 +16,7 @@ import {
   partToHash,
 } from "../flow/glass/parts";
 import { partEntry, termEntry, whereLabel } from "../flow/glass/search";
-import { conceptEntry, glossaryEntry, lessonEntry, operationEntry } from "../lib/catalog";
+import { closestTopics, conceptEntry, glossaryEntry, lessonEntry, operationEntry } from "../lib/catalog";
 import { CALLED, rankBy, type SearchEntry } from "../lib/search";
 import { CONCEPTS } from "../concepts";
 import { useModelShape, type ModelShape } from "../model/shape";
@@ -48,6 +48,18 @@ const OPENS_TOOL: Partial<Record<Item["group"], number>> = { Tabs: 32, Sections:
 export function searchItems(items: readonly Item[], query: string): Item[] {
   const best = rankBy(items, (i) => i.find, query, (i, score) => (score >= CALLED ? OPENS_TOOL[i.group] ?? 0 : 0)).slice(0, 60).map((x) => x.item);
   return [...new Set(best.map((i) => i.group))].flatMap((g) => best.filter((i) => i.group === g));
+}
+
+/** What to offer when nothing matches: Learn, and the topics that come closest. */
+export function closestItems(items: readonly Item[], query: string): Item[] {
+  const ids = ["tab:learn", ...closestTopics(query).map((c) => `topic:${c.id}`)];
+  return ids.flatMap((id) => items.find((i) => i.id === id) ?? []);
+}
+
+/** The list to show, and whether it holds answers or only the closest topics. */
+function answers(items: readonly Item[], query: string): { list: Item[]; found: boolean } {
+  const list = searchItems(items, query);
+  return list.length ? { list, found: true } : { list: closestItems(items, query), found: false };
 }
 
 function openFlowHash(hash: string) {
@@ -107,7 +119,7 @@ export function commandItems(arch: any, special: ModelShape["special"], operatio
   for (const t of DESTINATIONS) {
     out.push({
       id: `tab:${t.id}`, group: "Tabs", title: `Open ${t.title}`, desc: t.desc,
-      find: { names: [t.title, `Open ${t.title}`], body: t.desc },
+      find: { names: [t.title, `Open ${t.title}`], body: `${t.desc} ${t.words ?? ""}` },
       run: () => openPlace({ tab: t.id }),
     });
   }
@@ -179,8 +191,8 @@ export function commandItems(arch: any, special: ModelShape["special"], operatio
       run: () => { const st = useLab.getState(); st.set({ theme: st.theme === "dark" ? "light" : "dark" }); },
     },
     {
-      id: "action:rail", group: "Actions", title: "Collapse / open context panel", desc: "Toggle the context + generation side panel",
-      find: { names: ["Collapse / open context panel"], aliases: ["dock side rail"] },
+      id: "action:rail", group: "Actions", title: "Open or close the Prompt panel", desc: "Your text, Generate and the tokens, beside the page",
+      find: { names: ["Open or close the Prompt panel"], aliases: ["collapse / open context panel", "context generation dock side rail toggle"] },
       run: () => { const st = useLab.getState(); st.toggleRail(st.tab); },
     },
     {
@@ -228,7 +240,7 @@ export function CommandPalette() {
 
   const items = useMemo(() => commandItems(arch, special, lessons?.operations), [arch, special, lessons]);
 
-  const results = useMemo(() => searchItems(items, query), [items, query]);
+  const { list: results, found } = useMemo(() => answers(items, query), [items, query]);
 
   useEffect(() => { setActive(0); }, [query]);
   useEffect(() => {
@@ -245,7 +257,7 @@ export function CommandPalette() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    const live = searchItems(items, e.currentTarget.value);
+    const live = answers(items, e.currentTarget.value).list;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActive((i) => (live.length ? (i + 1) % live.length : 0));
@@ -265,17 +277,18 @@ export function CommandPalette() {
   };
 
   if (!open) return null;
-  const groups: { group: Item["group"]; items: { item: Item; index: number }[] }[] = [];
+  const groups: { group: Item["group"] | "Closest topics"; items: { item: Item; index: number }[] }[] = [];
   results.forEach((item, index) => {
-    let g = groups.find((x) => x.group === item.group);
-    if (!g) { g = { group: item.group, items: [] }; groups.push(g); }
+    const group = found ? item.group : "Closest topics";
+    let g = groups.find((x) => x.group === group);
+    if (!g) { g = { group, items: [] }; groups.push(g); }
     g.items.push({ item, index });
   });
 
   return (
     <DialogShell
       title="Command search"
-      subtitle="Search transformer parts, tabs, sections, topics, lessons, operations, glossary terms and layout actions. Arrow keys move, Enter runs, Escape closes."
+      subtitle="Ask a question in your own words, or type the name of a page, a topic, a lesson, a part of the model or a term. Arrow keys move, Enter opens, Escape closes."
       onClose={close}
       dialogRef={ref}
       wide
@@ -292,7 +305,7 @@ export function CommandPalette() {
           aria-controls="cmd-results"
           aria-activedescendant={results[active] ? `cmd-item-${active}` : undefined}
           aria-autocomplete="list"
-          placeholder="Search parts, terms, lessons, tabs… (e.g. logits, RoPE, why does it stop)"
+          placeholder="Ask in your own words, or type a name (e.g. why does it make things up, softmax, RAG)"
           value={query}
           data-autofocus
           onChange={(e) => setQuery(e.target.value)}
@@ -300,14 +313,12 @@ export function CommandPalette() {
           autoComplete="off"
         />
         <div className="cmd-meta small faint" role="status" aria-live="polite">
-          {results.length} result{results.length === 1 ? "" : "s"}
-          {query.trim() ? ` for “${query.trim()}”` : " · grouped catalog"}
+          {!found ? `Nothing matches “${query.trim()}”. Learn or one of these topics may help, or try a shorter word.` : (
+            <>{results.length} result{results.length === 1 ? "" : "s"}{query.trim() ? ` for “${query.trim()}”` : " · grouped catalog"}</>
+          )}
           <span className="cmd-hint"><kbd className="kbd">↑</kbd><kbd className="kbd">↓</kbd> move · <kbd className="kbd">Enter</kbd> open · <kbd className="kbd">Esc</kbd> close</span>
         </div>
         <div id="cmd-results" className="cmd-results" role="listbox" aria-label="Command results">
-          {results.length === 0 && (
-            <p className="empty">No matching commands. Try a shorter word, or “softmax”, “RAG”, “why does it stop” or a lesson title.</p>
-          )}
           {groups.map((g) => (
             <div key={g.group} className="cmd-group" role="group" aria-label={g.group}>
               <div className="cmd-group-title">{g.group}</div>

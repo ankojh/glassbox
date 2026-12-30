@@ -33,6 +33,10 @@ export function followSection(id: SectionId, done: () => void): () => void {
     if (tab !== section.tab) return finish();
     const box = main.querySelector<HTMLElement>(`[data-section="${id}"]`);
     if (!box) {
+      // It is inside a fold that was never opened. Opening it makes its content, and this looks again.
+      const fold = main.querySelector<HTMLDetailsElement>(`[data-holds~="${id}"]`);
+      if (fold && !fold.open) fold.open = true;
+      if (fold) return;
       const h1 = main.querySelector<HTMLElement>("h1");
       if (info?.model_state === "unloaded" || info?.model?.loaded === false) {
         if (section.tab === "builder") return; // The one page that works without a model. It is still loading.
@@ -50,7 +54,8 @@ export function followSection(id: SectionId, done: () => void): () => void {
     }
     const now = document.activeElement;
     // A tool can replace its heading when its data arrives. Only then, and only if nothing else has the focus, take it again.
-    const next = box.querySelector<HTMLElement>("h2, h3") ?? box;
+    const title = box.querySelector<HTMLElement>("h2, h3") ?? box;
+    const next = title.closest<HTMLElement>("summary") ?? title;
     if (next !== heading) {
       if (heading && now && now !== document.body && now !== heading) return finish();
       heading = next;
@@ -80,9 +85,15 @@ export function followSection(id: SectionId, done: () => void): () => void {
   return stop;
 }
 
-/** Headings do not take the focus by themselves. */
+/** Opens every closed fold around an element, so it can be seen and focused. */
+export function openAround(el: HTMLElement) {
+  for (let fold = el.closest<HTMLDetailsElement>("details:not([open])"); fold; fold = fold.closest<HTMLDetailsElement>("details:not([open])")) fold.open = true;
+}
+
+/** Headings do not take the focus by themselves, and nothing in a closed fold does. */
 export function focusOn(el: HTMLElement | null) {
   if (!el) return;
-  if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+  openAround(el);
+  if (!el.hasAttribute("tabindex") && el.tagName !== "SUMMARY") el.tabIndex = -1;
   el.focus({ preventScroll: true });
 }

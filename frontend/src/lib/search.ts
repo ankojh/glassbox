@@ -52,6 +52,21 @@ function findWord(words: readonly string[], token: string, inName: boolean): num
 }
 
 const wordsOf = (text: string) => text.split(" ").filter(Boolean);
+
+/** The words of a question that say what it is about. */
+export const meaningful = (query: string) => wordsOf(normalizeText(query)).filter((w) => w.length > 2 && !STOP_WORDS.has(w));
+
+const pairs = (w: string) => Array.from({ length: w.length - 1 }, (_, i) => w.slice(i, i + 2));
+/** How much a word looks like one of the words in some names, from 0 to 1, for words that are spelled wrong. Under 0.6 counts as 0. */
+export function alike(word: string, names: readonly string[]): number {
+  if (word.length < 4) return 0;
+  const mine = pairs(word);
+  const best = Math.max(0, ...names.flatMap((n) => wordsOf(normalizeText(n))).filter((w) => w.length > 3).map((w) => {
+    const other = pairs(w);
+    return (2 * mine.filter((x) => other.includes(x)).length) / (mine.length + other.length);
+  }));
+  return best >= 0.6 ? best : 0;
+}
 const compact = (text: string) => text.toLowerCase().replace(/−/g, "-").replace(/\s+/g, "");
 const isFormula = (raw: string) => /[^\p{L}\p{N}\s\-'’`"“”?!.,:;]|\s-\s/u.test(raw.trim());
 
@@ -86,7 +101,8 @@ export function scoreEntry(entry: SearchEntry, rawQuery: string): number {
     else if (holds(name, q)) score = Math.max(score, 58);
   }
   for (const alias of aliases) {
-    if (same(alias)) score = Math.max(score, CALLED);
+    // A whole question says more than one word of it that is also a name, as in "how does it learn".
+    if (same(alias)) score = Math.max(score, wordsOf(alias).length > 2 ? 112 : CALLED);
     else if (alias.startsWith(q)) score = Math.max(score, 62);
     else if (holds(alias, q)) score = Math.max(score, 48);
     else if (q.length >= 6 && alias.includes(" ") && holds(q, alias)) score = Math.max(score, 46);

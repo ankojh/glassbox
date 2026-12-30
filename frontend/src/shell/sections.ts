@@ -5,25 +5,25 @@ import { useUi } from "./store";
 /** Said where Sampling has none of its tools. */
 const NO_SAMPLING = "This page picks the next token of an ordinary text model.";
 
-/** Every page, in the order of the menus. */
-export const DESTINATIONS: { id: TabId; title: string; desc: string }[] = [
-  { id: "flow", title: "Flow", desc: "Follow one prediction step by step, from your text to the next token" },
-  { id: "debug", title: "Debug", desc: "Run the model one real operation at a time and pause where you like" },
-  { id: "overview", title: "Overview", desc: "The model’s architecture on one map, its size, and a 3D skyline" },
-  { id: "tokens", title: "Tokens", desc: "See your text cut into tokens and their ID numbers, with byte-pair encoding (BPE)" },
-  { id: "embeddings", title: "Embeddings", desc: "The list of numbers (vector) each token starts as, and its nearest neighbours" },
-  { id: "attention", title: "Attention", desc: "Which tokens each token looks at, head by head, and what changes without a head" },
-  { id: "mlp", title: "MLP", desc: "The small network (multi-layer perceptron) that works on each token alone, and its neurons" },
-  { id: "residual", title: "Residual", desc: "Watch the guess change layer by layer: logit lens, steering and direct attribution" },
-  { id: "cache", title: "KV cache", desc: "The saved keys and values (KV) that spare the model from redoing earlier tokens" },
-  { id: "sampling", title: "Sampling", desc: "How the next token is picked: temperature, top-k, top-p and a random draw" },
-  { id: "weights", title: "Weights", desc: "Look at, edit or shrink (quantize) the model’s learned numbers" },
-  { id: "surgery", title: "Surgery", desc: "Switch parts off or reorder them: norms, positions (RoPE), causal mask and layers" },
-  { id: "builder", title: "Model builder", desc: "Create, save and reload a tiny model of your own" },
-  { id: "training", title: "Training", desc: "Teach the model with small gradient steps and measure what changed" },
-  { id: "experiments", title: "Experiments", desc: "Compare with and without edits, swap activations (patching) and see which tokens mattered" },
+/** Every page, in the order of the menus, which is the order in which the model works. `words` are for search only. */
+export const DESTINATIONS: { id: TabId; title: string; desc: string; words?: string }[] = [
+  { id: "flow", title: "Flow", desc: "Start here: follow one prediction from your text to the next token", words: "step by step" },
+  { id: "debug", title: "Debug", desc: "Pause the model while it runs and look at each small calculation", words: "one real operation at a time breakpoint" },
+  { id: "overview", title: "Overview", desc: "The whole model on one map, from your text in to the next token out", words: "architecture size 3D skyline" },
+  { id: "tokens", title: "Tokens", desc: "See how your text is cut into small parts (tokens) that the model can read", words: "ID numbers byte-pair encoding BPE tokenizer" },
+  { id: "embeddings", title: "Embeddings", desc: "The list of numbers (vector) each token becomes, and which tokens are similar", words: "nearest neighbours starts as" },
+  { id: "attention", title: "Attention", desc: "Which earlier tokens each token looks back at, head by head", words: "what changes without a head" },
+  { id: "mlp", title: "MLP", desc: "What each layer works out for each token alone (multi-layer perceptron)", words: "small network neurons" },
+  { id: "residual", title: "Residual", desc: "Watch the best guess for the next token change from layer to layer", words: "running notes logit lens steering direct attribution" },
+  { id: "sampling", title: "Sampling", desc: "How one token is picked from the chances, and the settings that change it", words: "temperature top-k top-p random draw" },
+  { id: "cache", title: "KV cache", desc: "What the model saves (keys and values) so it need not redo earlier tokens", words: "KV spare" },
+  { id: "weights", title: "Weights", desc: "The numbers the model learned. Look at them, change them or shrink them", words: "edit quantize quantization parameters" },
+  { id: "surgery", title: "Surgery", desc: "Switch parts of the model off or change their order, and see what breaks", words: "reorder norms positions RoPE causal mask layers" },
+  { id: "training", title: "Training", desc: "Teach the model something new, and check what it learned or forgot", words: "small gradient steps measure what changed" },
+  { id: "builder", title: "Model builder", desc: "Make a tiny model of your own from scratch, then save it", words: "create reload" },
+  { id: "experiments", title: "Experiments", desc: "Test which tokens and parts of the model an answer depended on", words: "compare with and without edits swap activations patching mattered" },
   { id: "learn", title: "Learn", desc: "Start at the beginning, or look up any term, formula or tool" },
-  { id: "tour", title: "Guided tour", desc: "Short hands-on lessons that lead you through the tools" },
+  { id: "tour", title: "Guided tour", desc: "Short hands-on lessons that show you what to press", words: "lead you through the tools" },
 ];
 
 type Entry = {
@@ -41,7 +41,8 @@ type Entry = {
 
 /**
  * The places a reader can go to directly inside a tab, in the order the page has them. Command search, Learn and lesson
- * steps use these ids, and so do the lists under the headings of Training and Experiments. Going to one never runs anything.
+ * steps use these ids, and so do the lists under the headings of Training and Experiments and the folds of a `Page`. Going
+ * to one never runs anything.
  */
 export const SECTIONS = [
   { id: "quick-training", tab: "training", group: "Start here", label: "Quick training", words: "train teach the model something fact text learning rate steps adam sgd fine-tune" },
@@ -75,6 +76,15 @@ export const SECTIONS = [
   { id: "images", tab: "experiments", group: "Documents and images", label: "Image to tokens", words: "vision multimodal patches connector picture" },
   { id: "runtime", tab: "experiments", group: "Cost and saved work", label: "Memory, precision and speed", words: "runtime profile quantization cost" },
   { id: "saved-runs", tab: "experiments", group: "Cost and saved work", label: "Saved runs and sweeps", words: "notebook records manifest import export parameter sweep" },
+
+  { id: "why-tokens", tab: "tokens", group: "Start here", label: "Why can it miscount letters?", words: "tokens matter spelling backwards arithmetic long numbers count letters building bricks" },
+  { id: "try-text", tab: "tokens", group: "Start here", label: "How would any other text be cut?", words: "try type anything characters per token", names: ["tokenizer playground"] },
+  { id: "token-edits", tab: "tokens", group: "Start here", label: "Move or hide tokens and see what happens", words: "bulk context edits shift custom position offset mask unhide rope" },
+  { id: "bpe", tab: "tokens", group: "Where the tokens come from", label: "How does it decide where to cut?", words: "merge rules step by step bytes", names: ["byte-pair encoding, step by step"] },
+  { id: "chat-format", tab: "tokens", group: "Where the tokens come from", label: "What is added around your text?", words: "special tokens system message role generation prompt im_start im_end", names: ["chat template", "chat format"] },
+  { id: "vocabulary", tab: "tokens", group: "Where the tokens come from", label: "Which tokens does the model know?", words: "vocabulary search ids special" },
+  { id: "token-numbers", tab: "tokens", group: "Look closer", label: "The exact numbers of every token", words: "table id position source state cached stale pending hidden" },
+  { id: "text-tracks", tab: "tokens", group: "Look closer", label: "How the server cuts text, step by step", words: "raw rendered normalized pre-tokenized utf-8 merges decoded override", names: ["text sandbox", "tokenizer tracks"] },
 
   { id: "compare-models", tab: "overview", group: "Below the diagram", label: "Compare two models", words: "side by side same input tokenizers architectures" },
   { id: "sampler", tab: "sampling", group: "Next token", label: "Sampler settings", words: "sampling filters penalties", names: ["temperature", "top-k", "top-p", "min-p", "typical-p", "nucleus sampling", "repetition penalty", "mirostat"], textOnly: NO_SAMPLING },
