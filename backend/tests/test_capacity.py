@@ -198,6 +198,26 @@ def test_short_of_memory_refuses_even_with_places_left(places):
     assert Visitor().opened.status_code == 200
 
 
+@pytest.mark.parametrize("how", ["delete", "expire"])
+def test_a_closing_workspace_is_counted_before_its_place_is_free(places, how):
+    a = Visitor()
+    taken = []
+
+    class Watched(memory.Trimmer):
+        def released(self, close=None):
+            taken.append(server._WORKSPACES_LOCK._is_owned())
+            super().released(close)
+
+    places.setattr(server, "TRIMMER", Watched(trim=lambda: None))
+    if how == "delete":
+        a.post("/workspace/delete")
+    else:
+        a.leave_for(server.WORKSPACE_TTL + 1)
+        server._expire_stale_workspaces()
+    assert not server._WORKSPACES and taken == [True] and server.TRIMMER.closing()
+    server.TRIMMER.run_once()
+
+
 def test_the_last_one_closed_counts_until_its_memory_is_back(places):
     a = Visitor()
     trimmer = memory.Trimmer(trim=lambda: None)  # Its thread is not started, so nothing is cleaned up by itself.

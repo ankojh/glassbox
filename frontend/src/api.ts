@@ -50,10 +50,20 @@ function report(e: ApiError): ApiError {
   return e;
 }
 
+/** The page can't go on without these, so an answer that never comes is given up, and asked for again. */
+const NEEDED = ["/api/workspace/open", "/api/info", "/api/state"];
+export const patience = { ms: 30000 };
+function limited(url: string, signal?: AbortSignal | null): AbortSignal | null | undefined {
+  if (!NEEDED.includes(url) || !AbortSignal.timeout) return signal;
+  const limit = AbortSignal.timeout(patience.ms);
+  if (!signal) return limit;
+  return AbortSignal.any ? AbortSignal.any([signal, limit]) : signal;
+}
+
 /** fetch, with a plain sentence instead of the browser's own when no answer comes. A cancelled request stays cancelled. */
 async function reach(url: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init);
+    return await fetch(url, { ...init, signal: limited(url, init.signal) });
   } catch (e: any) {
     if (init.signal?.aborted || e?.name === "AbortError") throw e;
     throw report(new ApiError(UNREACHABLE));

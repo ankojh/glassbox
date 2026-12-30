@@ -251,24 +251,17 @@ export default function App() {
       }
     };
     // One question at a time, whoever asks. Nothing is well again before both answers arrive.
-    // An answer that never comes must not hold up the next question, and one that comes too late no longer counts.
-    let asking: Promise<void> | null = null, turn = 0;
-    const ask = (first = false) => {
-      if (asking) return asking;
-      const mine = ++turn;
-      const answer = (async () => {
-        const opened = first ? refresh() : null;
-        try {
-          applyBackendInfo(await api.get("/info"));
-          if (!first && useLab.getState().trouble) await refresh();
-        } catch (e) {
-          await opened;
-          if (turn === mine) set({ trouble: troubleOf(e) });
-        }
-      })();
-      return asking = Promise.race([answer, new Promise<void>((done) => window.setTimeout(done, 10000))])
-        .finally(() => { if (turn === mine) asking = null; });
-    };
+    let asking: Promise<void> | null = null;
+    const ask = (first = false) => asking ??= (async () => {
+      const opened = first ? refresh() : null;
+      try {
+        applyBackendInfo(await api.get("/info"));
+        if (!first && useLab.getState().trouble) await refresh();
+      } catch (e) {
+        await opened;
+        set({ trouble: troubleOf(e) });
+      }
+    })().finally(() => { asking = null; });
     askNow.current = () => ask();
     void ask(true);
     api.get("/last_step").then((d) => d.step && set({ lastStep: d.step, genLog: d.log })).catch(() => {});

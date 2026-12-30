@@ -1539,8 +1539,7 @@ def _expire_stale_workspaces(now: float | None = None) -> list[str]:
         ]
         for ws in expired:
             _WORKSPACES.pop(ws.id, None)
-    for ws in expired:
-        TRIMMER.released(functools.partial(_cleanup_workspace, ws))
+            TRIMMER.released(functools.partial(_cleanup_workspace, ws))  # Counted before anybody can look for a place.
     return [ws.id for ws in expired]
 
 
@@ -7042,8 +7041,8 @@ def workspace_delete():
         # A late second request to close must not take away what the same page has opened since.
         if _WORKSPACES.get(ws.id) is ws:
             _WORKSPACES.pop(ws.id)
-    if not already:
-        TRIMMER.released(functools.partial(_cleanup_workspace, ws))
+        if not already:
+            TRIMMER.released(functools.partial(_cleanup_workspace, ws))
     resp = JSONResponse(content={
         "ok": True, "deleted": True, "workspace_id": ws.id, "legacy": False,
         "persistent_saved_data_deleted": False,
