@@ -1382,6 +1382,7 @@ class LessonsManager:
             s.revision = int(snap.get("revision", s.revision))
             s.compute_revision = int(snap.get("compute_revision", s.compute_revision))
             s.last_step = copy.deepcopy(snap.get("last_step"))
+            s.run_end = copy.deepcopy(snap.get("run_end"))
             s.gen_log = copy.deepcopy(snap.get("gen_log", []))
             sampler_snap = snap.get("sampler") or {}
             if sampler_snap:

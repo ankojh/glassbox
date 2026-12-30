@@ -385,11 +385,11 @@ function Plan({ W }: { W: Walk }) {
           </p>
           <div className="wp-stream-strip">
             {[
-              { label: "In notes", val: stream.pre.norm, tone: "main", term: null },
+              { label: "In notes", val: stream.pre.norm, tone: "notes", term: null },
               { label: "Attn update", val: stream.attn.norm, tone: "attn", term: "Attention" },
-              { label: "Mid notes", val: stream.mid.norm, tone: "main", term: "First addition" },
+              { label: "Mid notes", val: stream.mid.norm, tone: "notes", term: "First addition" },
               { label: "MLP update", val: stream.mlp.norm, tone: "mlp", term: "MLP" },
-              { label: "Out notes", val: stream.post.norm, tone: "main", term: "Second addition" },
+              { label: "Out notes", val: stream.post.norm, tone: "notes", term: "Second addition" },
             ].map((item) => {
               const inner = (
                 <>

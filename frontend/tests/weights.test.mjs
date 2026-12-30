@@ -86,6 +86,25 @@ test("plain MLP (fc1/fc2) with LayerNorm (ln_1/ln_2/ln_f), fused qkv", () => {
   assert.equal(s.total, s.embedding + s.positions + s.output + s.finalNorm + s.layersTotal + s.other);
 });
 
+test("experts in some layers: each layer keeps its own count, and nothing lands under Other", () => {
+  const ts = llama(4, { tied: true }).filter((x) => !/layers\.[13]\.mlp\./.test(x.name));
+  for (const i of [1, 3]) {
+    const p = `model.layers.${i}.moe.`, g = `Layer ${i}`;
+    ts.push(t(p + "router.weight", g, [3, 16]), t(p + "shared.up_proj.weight", g, [8, 16]));
+    for (let e = 0; e < 3; e++) for (const [n, shape] of [["gate", [8, 16]], ["up", [8, 16]], ["down", [16, 8]]]) ts.push(t(`${p}experts.${e}.${n}_proj.weight`, g, shape));
+  }
+  const s = W.summarizeWeights(ts);
+  assert.equal(s.other, 0); assert.equal(s.byLayer[1].other, 0);
+  assert.deepEqual([s.byLayer[1].experts, s.byLayer[1].expertNumbers, s.byLayer[1].router, s.byLayer[1].shared], [3, 1152, 48, 128]);
+  assert.equal(s.byLayer[1].mlp, 1152 + 48 + 128);
+  assert.equal(s.byLayer[0].experts, 0); assert.equal(s.byLayer[0].mlp, 1536);
+  assert.equal(s.allMlp, 2 * 1536 + 2 * 1328);
+  assert.equal(s.total, s.embedding + s.finalNorm + s.layersTotal);
+  assert.deepEqual(W.layerKinds(s).map((k) => k.layers), [[0, 2], [1, 3]]);
+  assert.deepEqual(W.layerKinds(null), []);
+  assert.deepEqual([[4], [0, 1], [0, 1, 2, 5], [1, 3, 4, 6, 7, 8]].map(W.nameLayers), ["Layer 4", "Layers 0 and 1", "Layers 0 to 2 and 5", "Layers 1, 3, 4 and 6 to 8"]);
+});
+
 test("empty list and zero-size tensors", () => {
   const s = W.summarizeWeights([]);
   assert.equal(s.total, 0); assert.equal(s.layerCount, 0); assert.equal(s.sampleLayer, null);

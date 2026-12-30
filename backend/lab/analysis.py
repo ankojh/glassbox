@@ -230,6 +230,7 @@ class Analysis:
             "stops": stops,
             "stop_after": 0.0 if ignored else stop_after,
             "finished": not ignored and last["src"] == "gen" and last["id"] in stop_ids,
+            "run_end": s.last_run_end(),
             "cache_warning": self._cache_warning(),
             "final": {
                 "before": float(tr.h_final[pos].norm()),

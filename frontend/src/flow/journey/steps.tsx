@@ -1,7 +1,7 @@
 import React from "react";
 import { pct } from "../../lib/color";
 import { chance } from "../samplerPreview";
-import { ownStopChance, afterSettings, endState, stopTokens } from "../glass/out";
+import { ownStopChance, afterSettings, endState, stopTokens, whereChance } from "../glass/out";
 import { namedWord } from "../glass/partShared";
 import type { Journey } from "./data";
 import { quote, quoteAt, Tok } from "./parts";
@@ -322,7 +322,7 @@ export const STEPS: Step[] = [
     id: "dice", part: 4, station: 7, stale: 7, title: "The draw", term: "Sampling", info: "sample_mode", Visual: V.DiceVisual,
     plain: "Lay the remaining tokens along a line, each as wide as its chance. Pick a random point on the line. Whichever token it lands in comes next.",
     now: (j) => j.preview.chosen ? <>The pick is {quote(j.preview.chosen.text)}, which had a {chance(j.preview.chosen.p)} chance.</> : null,
-    maths: <>The random number comes from a seeded generator, so the same seed and settings give the same text again. All of the randomness in a reply comes from this one step. Everything before it is plain arithmetic.</>,
+    maths: (j) => <>The random number comes from a seeded generator, so the same seed and settings give the same text again. {whereChance(j)}</>,
     quiz: { q: "You ask the same question twice and get different answers. Why?", options: [
       { t: "The random point landed elsewhere", ok: true, why: "Yes. The chances for the first token were identical, and different picks then lead down different paths." },
       { t: "The model learned from the first question", why: "It learns nothing while you chat. Its numbers are fixed." },

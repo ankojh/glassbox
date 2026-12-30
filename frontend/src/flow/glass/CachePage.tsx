@@ -11,7 +11,8 @@ export function CachePage({ onOpen, weights }: OutPageProps) {
   const { j, d, arch } = useAttention();
   const { data } = useDetail<CacheData>("/cache", {});
   const step = stepFor("memory", j), T = j.flow.tokens.length, c = j.preview.chosen;
-  const warning = cacheWarning(j);
+  // With a warning, one new token is not enough for an exact answer, so nothing here may say so.
+  const warning = cacheWarning(j), ahead = j.flow.cache_warning === "ahead", next = c ? nameOf(c.text) : "the new token";
   const heads = Number(arch?.n_heads ?? d?.dims.heads ?? 0), kv = Number(arch?.n_kv_heads ?? d?.dims.kv_heads ?? 0), dh = Number(arch?.d_head ?? d?.dims.head_dim ?? 0);
   const room = Number(arch?.effective_context_limit ?? arch?.max_position_embeddings ?? 0);
   // Counted in the real store: its layers, its sets and its bytes, not what they ought to be.
@@ -29,15 +30,21 @@ export function CachePage({ onOpen, weights }: OutPageProps) {
     <>
       <div className="fi-picture">
         <Finished j={j} />
-        <div className="fo-cache" role="img" aria-label={`${kept} sets of keys and values are kept. Only ${c ? nameOf(c.text) : "the new token"} has to be worked out next.`}>
+        <div className="fo-cache" role="img" aria-label={`${kept} sets of keys and values are kept. ${warning ?? `Only ${next} has to be worked out next.`}`}>
           {before > 0 && <span className="more">{before.toLocaleString()} others</span>}
-          {shown.map((t, i) => <span key={i}><b>{nameOf(t.text)}</b><i>K</i><i>V</i></span>)}
+          {shown.map((t, i) => <span key={i} className={ahead ? "new" : undefined}><b>{nameOf(t.text)}</b><i>K{ahead && "?"}</i><i>V{ahead && "?"}</i></span>)}
           <span className="new"><b>{c ? nameOf(c.text) : "new"}</b><i>?</i><i>?</i></span>
         </div>
-        <div className="fi-eq" aria-label={`1 token to work out next instead of ${T + 1}`}>
-          <span>1<small>token to work out</small></span>
-          <span className="fi-eq-res"><u>not</u><span>{(T + 1).toLocaleString()}<small>the whole text again</small></span></span>
-        </div>
+        {warning ? (
+          <div className="fi-eq" data-testid="cache-work" aria-label={`${T + 1} tokens to work out for an exact answer`}>
+            <span>{(T + 1).toLocaleString()}<small>tokens to work out for an exact answer</small></span>
+          </div>
+        ) : (
+          <div className="fi-eq" data-testid="cache-work" aria-label={`1 token to work out next instead of ${T + 1}`}>
+            <span>1<small>token to work out</small></span>
+            <span className="fi-eq-res"><u>not</u><span>{(T + 1).toLocaleString()}<small>the whole text again</small></span></span>
+          </div>
+        )}
         <Say>K and V are the key and the value of each token: the lists other tokens look at. {warning ?? "Every layer keeps them, so in the next round only the new token goes through the model."}</Say>
       </div>
 
@@ -58,7 +65,7 @@ export function CachePage({ onOpen, weights }: OutPageProps) {
           ) : <p>{data ? "Nothing is kept right now. It fills up in the next round." : "Loading the size…"}</p>}
         </Sec>
         <Sec t="What does it save?">
-          <p>Say the model writes ten more tokens. With the store it works out {ten} tokens in all, one per round. Without it, every round would start from the first token again: {without.toLocaleString()} tokens.</p>
+          <p>Say the model writes ten more tokens. {warning ? "When the saved work fits, it" : "With the store it"} works out {ten} tokens in all, one per round. Without it, every round would start from the first token again: {without.toLocaleString()} tokens.</p>
           <p>{warning ?? "The result is the same either way. Only the time differs."}</p>
         </Sec>
         <Sec t="Why are the queries not kept?">

@@ -6,6 +6,7 @@ import { piecesOf } from "../glass/moments";
 import { ownStopChance, afterSettings, lineOf, stagesOn } from "../glass/out";
 import { cleanWord } from "../glass/partShared";
 import { ChanceLine, LitWords, WorkedNeuronSum, WorkedScore } from "../glass/pictures";
+import { ScoreRows, scoreRows } from "../glass/scoreRows";
 import { InsideData, KeyRow, Turn, useJourney } from "./data";
 import { Bar, LayerPicker, Note, Strip, Tok, TokenPick, quote, shownKeys } from "./parts";
 
@@ -289,18 +290,16 @@ function KeyRows({ d, value, bar }: { d: InsideData; value: (k: KeyRow) => React
 }
 
 export function ScoresVisual() {
+  const j = useJourney();
   return (
     <Inside>{(d) => {
-      const open = d.query.keys.filter((k) => k.allowed);
-      const best = open.reduce<KeyRow | undefined>((a, b) => (!a || b.score > a.score ? b : a), undefined);
-      const all = open.map((k) => k.score);
-      const lo = Math.min(...all), hi = Math.max(...all);
+      const { rows, best, rest } = scoreRows(j, d);
       return (
         <div className="jr-stack">
           <LayerPicker withHead />
           {best && <WorkedScore k={best} d={d} />}
-          <KeyRows d={d} bar={(k) => (k.score - lo) / Math.max(hi - lo, 1e-9)} value={(k) => k.score.toFixed(2)} />
-          <Note>Bars run from the worst match in the text ({lo.toFixed(2)}) to the best ({hi.toFixed(2)}).</Note>
+          <ScoreRows rows={rows} best={best} />
+          <Note>Bars to the right of zero are a good fit, bars to the left a bad one.{rest > 0 && ` ${rest.toLocaleString()} other tokens are not listed here.`}</Note>
         </div>
       );
     }}</Inside>
@@ -582,7 +581,9 @@ export function MemoryVisual() {
       </div>
       <div className="jr-stats">
         <div><b className="num">{T}</b><span>tokens whose keys and values are kept</span></div>
-        <div><b className="num">1</b><span>new token to work out next time</span></div>
+        {j.flow.fresh || j.flow.cache_warning
+          ? <div><b className="num">{T + 1}</b><span>tokens to work out next time for an exact answer</span></div>
+          : <div><b className="num">1</b><span>new token to work out next time</span></div>}
         {per && <div><b className="num">{per.toLocaleString()}</b><span>numbers stored per token, across all layers</span></div>}
       </div>
     </div>

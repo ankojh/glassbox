@@ -5,13 +5,11 @@ import { percent } from "./moments";
 import { cleanWord, quotedWord } from "./partShared";
 import { WorkedScore } from "./pictures";
 import {
-  AttnBar, EditedNote, RowName, Say, Sec, StepTail, ToolLink, Waiting,
-  pickRows, topScore, useAttention, useDetail, wordPlaces, type AttnPageProps,
+  AttnBar, EditedNote, Say, Sec, StepTail, ToolLink, Waiting,
+  useAttention, useDetail, type AttnPageProps,
   signed,
 } from "./attnShared";
-
-/** More rows than this are slow to read and to draw, so very long texts show the strongest ones. */
-const ALL = 200;
+import { MORE_ROWS, ScoreRows, scoreRows } from "./scoreRows";
 
 /** The products of query and key as bars, with the running total drawn over them. */
 export function Products({ m }: { m: Pick<MatchData, "products" | "dot"> }) {
@@ -65,24 +63,26 @@ function HowItAddsUp({ m, d }: { m: MatchData; d: InsideData }) {
 
 export const Worked = WorkedScore;
 
+/** What the button under the list brings next. */
+export const moreLabel = (all: number, rest: number, limit: number) =>
+  limit > 0 ? `Show the next ${Math.min(MORE_ROWS, rest).toLocaleString()} of ${all.toLocaleString()} tokens`
+    : all > MORE_ROWS ? `Show the strongest ${MORE_ROWS} of ${all.toLocaleString()} tokens` : `Show all ${all} tokens`;
+
 export function ScoresPage({ onOpen, weights }: AttnPageProps) {
   const { j, d } = useAttention();
   const step = stepById.scores;
   const [picked, setPicked] = useState<number | null>(null);
-  const [all, setAll] = useState(false);
+  /** 0 shows only the reader’s own words. Each press then brings more of the text, until every token is listed. */
+  const [limit, setLimit] = useState(0);
   // Another text, layer or head has another best match, so start from that again.
   useEffect(() => setPicked(null), [j.flow, d?.slot, d?.head]);
 
   const keys = d?.query.keys ?? [];
-  const best = topScore(keys);
-  const { rows, rest } = pickRows(keys, all ? keys.map((k) => k.i) : wordPlaces(j), all ? ALL : 10);
-  if (best && !rows.includes(best)) { rows.push(best); rows.sort((a, b) => a.i - b.i); }
+  const { rows, best, rest } = d ? scoreRows(j, d, limit) : { rows: [], best: undefined, rest: 0 };
   const k = (picked !== null ? keys[picked] : undefined) ?? best;
   const { data: m } = useDetail<MatchData>("/flow/match", { slot: d?.slot ?? 0, head: d?.head ?? 0, i: k?.i ?? 0 }, Boolean(d && k));
 
-  const vals = rows.filter((r) => r.allowed).map((r) => r.score);
-  const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals, 1e-9), span = hi - lo;
-  const zero = (-lo / span) * 100;
+  const worst = Math.min(...rows.filter((r) => r.allowed).map((r) => r.score));
   // What the best match would get if the scores were not divided first.
   const open = keys.filter((x) => x.allowed);
   const maxDot = Math.max(...open.map((x) => x.dot));
@@ -96,21 +96,13 @@ export function ScoresPage({ onOpen, weights }: AttnPageProps) {
         {d && k ? (
           <>
             <WorkedScore k={k} d={d} />
-            <div className="fa-rows" role="group" aria-label="Every token’s score. Pick one to see its sum.">
-              {rows.map((r) => (
-                <button key={r.i} type="button" disabled={!r.allowed || j.locked} aria-pressed={r.i === k.i} className={`${r === best ? "hot" : ""}${r.allowed ? "" : " off"}`} onClick={() => setPicked(r.i)}>
-                  <b><RowName k={r} rows={rows} /></b>
-                  <span className="fa-track">
-                    {r.allowed && <i style={r.score >= 0 ? { left: `${zero}%`, width: `${(r.score / span) * 100}%` } : { left: `${zero + (r.score / span) * 100}%`, width: `${(-r.score / span) * 100}%` }} />}
-                  </span>
-                  <em>{r.allowed ? r.score.toFixed(2) : "blocked"}</em>
-                </button>
-              ))}
-            </div>
-            {(rest > 0 || all) && (
-              <button type="button" className="fi-pill-link fa-more" aria-expanded={all} onClick={() => setAll(!all)}>
-                {all ? "Show only your words" : keys.length > ALL ? `Show the strongest ${ALL} of ${keys.length.toLocaleString()} tokens` : `Show all ${keys.length} tokens`}
-              </button>
+            <ScoreRows rows={rows} best={best} picked={k.i} locked={j.locked} onPick={setPicked} />
+            {/* The first button stays in place and changes its job, so the keyboard focus is never lost. */}
+            {(rest > 0 || limit > 0) && (
+              <button type="button" className="fi-pill-link fa-more" onClick={() => setLimit(rest > 0 ? limit + MORE_ROWS : 0)}>{rest > 0 ? moreLabel(keys.length, rest, limit) : "Show only your words"}</button>
+            )}
+            {rest > 0 && limit > 0 && (
+              <button type="button" className="fi-pill-link fa-more" onClick={(e) => { (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus(); setLimit(0); }}>Show only your words</button>
             )}
             <Say>A longer bar is a better fit; press a token to see its sum. Each list has {d.dims.head_dim} numbers, and dividing by the square root of that, {Number(Math.sqrt(d.dims.head_dim).toFixed(2))}, keeps the scores from growing too big.</Say>
           </>
@@ -123,7 +115,7 @@ export function ScoresPage({ onOpen, weights }: AttnPageProps) {
           <Sec t="In your text">
             <p>
               For head {d.head} in layer {d.layer}, {quotedWord(best.text)} (place {best.i}) fits best, with a score of {signed(best.score, 2)}.
-              {lo < 0 && <> A score below zero is a bad fit: the two lists point away from each other.</>}
+              {worst < 0 && <> A score below zero is a bad fit: the two lists point away from each other.</>}
             </p>
             <p>A score has no unit and no limit. Only the gaps between scores count, as the next steps show.</p>
           </Sec>

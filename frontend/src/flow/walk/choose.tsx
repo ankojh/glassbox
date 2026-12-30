@@ -7,7 +7,6 @@ import {
   afterSettings,
   candidateOf,
   endState,
-  hitPhrase,
   lineOf,
   OWN_CHANCES,
   PLAY_LIMIT,
@@ -16,6 +15,7 @@ import {
   stopOdds,
   stopTokens,
   talkOf,
+  whereChance,
   zoomOn,
   type Candidate,
 } from "../glass/out";
@@ -683,7 +683,7 @@ function DrawSum({ W }: Props) {
       )}
       <p>
         {seed != null ? <>Seed {String(seed)} makes this random point repeatable. </> : null}
-        This is the only step that uses chance. Every step before it is fixed arithmetic.
+        {whereChance(W.j)}
       </p>
     </>
   );
@@ -1195,19 +1195,22 @@ function MemorySum({ W }: Props) {
 
 /* ------------------------------------------------------------------ stop */
 
-function resolveStopReason(
-  j: Walk["j"],
-  phrases: string[],
-  room: number,
-  T: number,
-): StopReason {
-  const end = endState(j);
-  const { said } = talkOf(j);
+/** What ended the run, as the server saw it: it looks for stop phrases only in the words it wrote. */
+export function resolveStopReason(j: Walk["j"], room: number, T: number): StopReason {
+  const end = endState(j), run = j.flow.run_end;
   if (end === "closed") {
     return {
       kind: "eos",
       label: "End marker",
       detail: `Last token ${j.last.text} (ID ${j.last.id}) closed the reply.`,
+      halted: true,
+    };
+  }
+  if (run?.reason === "stop string") {
+    return {
+      kind: "stop_phrase",
+      label: `Stop phrase “${run.phrase}”`,
+      detail: `The model wrote your stop phrase “${run.phrase}”, and that ended the run.`,
       halted: true,
     };
   }
@@ -1219,14 +1222,8 @@ function resolveStopReason(
       halted: true,
     };
   }
-  const hit = hitPhrase(said, phrases);
-  if (hit) {
-    return {
-      kind: "stop_phrase",
-      label: `Stop phrase “${hit}”`,
-      detail: `Reply contains stop phrase “${hit}”.`,
-      halted: true,
-    };
+  if (run?.reason === "stopped") {
+    return { kind: "you", label: "You pressed Stop", detail: "You ended the last run. The reply is still open.", halted: true };
   }
   if (j.ignoreEnd) {
     return {
@@ -1247,7 +1244,9 @@ function resolveStopReason(
   return {
     kind: "continue",
     label: "Continue",
-    detail: "No stop trigger hit yet — ready for the next pass.",
+    detail: run?.reason === "length"
+      ? "The last run wrote as many tokens as it was asked for. Nothing else has stopped it."
+      : "Nothing has stopped the reply. It is ready for the next token.",
     halted: false,
   };
 }
@@ -1258,7 +1257,7 @@ function Stop({ W }: Props) {
   const room = W.contextLimit ?? 0;
   const lastTokenSrc = useLab((s) => s.state?.tokens?.[s.state.tokens.length - 1]?.src);
   const latestIsGenerated = lastTokenSrc ? lastTokenSrc === "gen" : j.written > 0;
-  const reason = resolveStopReason(j, phrases, room, W.T);
+  const reason = resolveStopReason(j, room, W.T);
   const stopChanceLabel =
     end === "closed"
       ? "Finished"
@@ -1335,10 +1334,12 @@ function Stop({ W }: Props) {
           )}
           <p>“Keep going” pauses after {many(PLAY_LIMIT, "token")}.</p>
         </div>
-        <div className={reason.kind === "stop_phrase" ? "hot" : ""}>
+        <div className={reason.kind === "stop_phrase" || reason.kind === "you" ? "hot" : ""}>
           <p className="w-note">You can end it</p>
           <p>
-            {phrases.length > 0 && <>“Keep going” stops at {phrases.map((p) => `“${p}”`).join(" or ")}. </>}
+            {reason.kind === "stop_phrase" && <>The model wrote “{j.flow.run_end?.phrase}”, so the run stopped. </>}
+            {reason.kind === "you" && <>You pressed Stop. </>}
+            {phrases.length > 0 && <>“Keep going” stops when the model writes {phrases.map((p) => `“${p}”`).join(" or ")}. </>}
             Press Stop while it writes.
           </p>
           {acts.playing && <button className="w-button" onClick={acts.stop}>Stop</button>}
@@ -1453,15 +1454,17 @@ function story(W: Walk): Record<Exclude<StepId, "recap">, string> {
 function Recap({ W }: Props) {
   const lines = story(W);
   const phrases: string[] = useLab((s) => s.state?.sampler?.stop_strings) ?? [];
-  const reason = resolveStopReason(W.j, phrases, W.contextLimit ?? 0, W.T);
+  const reason = resolveStopReason(W.j, W.contextLimit ?? 0, W.T);
   const recapStatus =
     reason.kind === "eos"
       ? "Stopped · End marker"
       : reason.kind === "context_limit"
         ? "Stopped · Full"
         : reason.kind === "stop_phrase"
-          ? reason.label
-          : `${many(W.T, "token")} · Open`;
+          ? `Stopped · ${reason.label}`
+          : reason.kind === "you"
+            ? "Stopped · By you"
+            : `${many(W.T, "token")} · Open`;
   const [draft, setDraft] = useState<string | null>(null);
   const [allOpen, setAllOpen] = useState(false);
   return (
@@ -1750,6 +1753,9 @@ export const views: Views = {
       const fullAt = fullLimitOf(W);
       if (end === "closed") return <>The model picked an end marker, <code>{W.j.last.text}</code>, a normal token that tells the app to stop.</>;
       if (fullAt !== null) return <>All {fullAt.toLocaleString()} places in this model’s context are full, so the reply stopped.</>;
+      const run = W.j.flow.run_end;
+      if (run?.reason === "stop string") return <>The model wrote your stop phrase <b>“{run.phrase}”</b>, so this run stopped. It looks for the phrase only in new words, not in your text.</>;
+      if (run?.reason === "stopped") return <>You pressed Stop, so this run ended. You can let it go on.</>;
       if (W.j.ignoreEnd) return <>Your settings ignore the end marker, so this reply runs until a length limit or you stop it.</>;
       return (
         <>

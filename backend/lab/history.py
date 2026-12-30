@@ -264,6 +264,7 @@ def session_snapshot(s: Any) -> dict[str, Any]:
             "revision": int(s.revision),
             "compute_revision": int(s.compute_revision),
             "last_step": copy.deepcopy(s.last_step),
+            "run_end": copy.deepcopy(s.run_end),
             "gen_log": copy.deepcopy(list(s.gen_log)[-40:]),
             "sampler": {
                 "cfg": copy.deepcopy(s.sampler.cfg),
@@ -330,6 +331,7 @@ def clone_session_from_snapshot(model: Any, tok: Any, snap: Mapping[str, Any]) -
     s.branch_ids = itertools.count(max(1, int(snap.get("branch_ids_next", 1))))
     s.branch = snap.get("branch")
     s.last_step = copy.deepcopy(snap.get("last_step"))
+    s.run_end = copy.deepcopy(snap.get("run_end"))
     s.gen_log = copy.deepcopy(snap.get("gen_log", []))
     s.run_id = str(snap.get("run_id", "run-branch"))
     s.revision = int(snap.get("revision", 0))
@@ -369,6 +371,7 @@ def adopt_session(live: Session, clone: Session) -> None:
         live.branch_ids = clone.branch_ids
         live.branch = clone.branch
         live.last_step = clone.last_step
+        live.run_end = clone.run_end
         live.gen_log = clone.gen_log
         live.run_id = clone.run_id
         live.revision = clone.revision

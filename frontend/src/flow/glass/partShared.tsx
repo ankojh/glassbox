@@ -4,8 +4,9 @@ import { layerName } from "../layerOrder";
 import { useJourney, type Journey } from "../journey/data";
 import { visible } from "../journey/parts";
 import { isPart } from "./moments";
+import { xtcChoice } from "./out";
 import { nextPart, parentOf, partById, partLabel, prevPart, type PartId } from "./parts";
-import { weightsForLayer, type WeightsSummary } from "./weights";
+import { layerKinds, weightsForLayer, type WeightsSummary } from "./weights";
 
 export type ShapeRow = { label: React.ReactNode; shape: React.ReactNode; note?: React.ReactNode };
 export type ShapesInfo = {
@@ -203,7 +204,7 @@ export function shapesForPart(
           { label: "Depth", shape: `${nLayers} layers`, note: "each layer has learned numbers of its own" },
         ],
         learned: weights
-          ? `${weights.layersTotal.toLocaleString()} learned numbers across all ${nLayers} layers${lw ? ` (${lw.total.toLocaleString()} per layer)` : ""}.`
+          ? `${weights.layersTotal.toLocaleString()} learned numbers across all ${nLayers} layers${lw ? layerKinds(weights).length < 2 ? ` (${lw.total.toLocaleString()} per layer)` : ". They are not all alike: see Model facts" : ""}.`
           : count(undefined),
       };
     case "layer":
@@ -403,7 +404,7 @@ export function shapesForPart(
           { label: "In", shape: `${vocab.toLocaleString()} scores`, note: "one for every token in the dictionary" },
           { label: "Out", shape: `${vocab.toLocaleString()} chances`, note: `${j.preview.alive.toLocaleString()} of them above zero` },
         ],
-        learned: "None: every setting is a fixed rule that you choose.",
+        learned: `None: every setting is a rule that you choose.${xtcChoice(j) ? " XTC also uses a random number." : ""}`,
       };
     case "draw":
       return {
@@ -411,7 +412,7 @@ export function shapesForPart(
           { label: "In", shape: `${vocab.toLocaleString()} chances`, note: j.preview.greedy ? "no random number in greedy mode" : "and one random number between 0 and 1" },
           { label: "Out", shape: "1 token ID", note: "the next piece of text" },
         ],
-        learned: "None: this is the one step where chance decides.",
+        learned: j.preview.greedy ? "None: greedy mode simply takes the best token." : `None: chance decides here${xtcChoice(j) ? ", and with your settings also in XTC before it" : ", and nowhere else"}.`,
       };
     case "next":
       return {

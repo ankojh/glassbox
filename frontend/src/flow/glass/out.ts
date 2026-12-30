@@ -133,10 +133,6 @@ export function talkOf(j: Pick<Journey, "flow" | "turns">) {
   return { asked: user?.content ?? null, said: joined(flow.tokens.slice(contentStart(flow, last), to + 1)) };
 }
 
-/** A stop phrase that the words written in this run contain, or null. */
-export const hitPhrase = (text: string, phrases: unknown): string | null =>
-  (Array.isArray(phrases) ? phrases : []).find((p): p is string => typeof p === "string" && p !== "" && text.includes(p)) ?? null;
-
 /** Bytes in everyday units. */
 export function size(bytes: number): string {
   if (bytes === 1) return "1 byte";
@@ -144,4 +140,22 @@ export function size(bytes: number): string {
   let n = bytes, u = 0;
   while (n >= 999.5 && u < units.length - 1) { n /= 1000; u++; }
   return `${u === 0 || n >= 100 ? Math.round(n) : Number(n.toFixed(1))} ${units[u]}`;
+}
+
+/**
+ * The random choice that XTC makes before the draw, or null when the settings in use make none.
+ * It is read from the server's record, so it holds for the run on the page.
+ */
+export function xtcChoice(j: { flow: Pick<FlowData, "sampler">; preview: Pick<SamplerPreview, "greedy"> }): { u: number; hit: boolean } | null {
+  const x = j.preview.greedy ? null : j.flow.sampler?.uniform_draws?.find?.((d: any) => d.kind === "xtc");
+  return x ? { u: Number(x.u), hit: Boolean(x.triggered) } : null;
+}
+
+/** Where chance comes in, for the settings in use. */
+export function whereChance(j: Parameters<typeof xtcChoice>[0]): string {
+  if (j.preview.greedy) return "Greedy mode is on, so nothing is left to chance: every step is arithmetic that comes out the same every time.";
+  const x = xtcChoice(j);
+  return x
+    ? `With your settings chance decides twice. First comes XTC: a random number says whether the most obvious tokens are dropped, and this time it said ${x.hit ? "yes" : "no"}. Then comes this draw. Everything else is arithmetic that comes out the same every time.`
+    : "This is the only step where chance decides. Everything before it is arithmetic that comes out the same every time.";
 }

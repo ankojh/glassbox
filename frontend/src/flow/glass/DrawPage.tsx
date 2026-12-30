@@ -3,7 +3,7 @@ import { useLab } from "../../store";
 import { stepById } from "../journey/steps";
 import { chance, pickSlices } from "../samplerPreview";
 import { Say, Sec, StepTail, ToolLink, useAttention } from "./attnShared";
-import { lineOf, sliceAt, zoomOn } from "./out";
+import { lineOf, sliceAt, whereChance, zoomOn } from "./out";
 import { ChanceLine, DrawButtons, Finished, Unsaved, nameOf, odds, spoken, useFollowed, useLine, useOut, type OutPageProps } from "./outShared";
 import { quotedWord } from "./partShared";
 
@@ -84,7 +84,7 @@ export function DrawPage({ onOpen, weights, stations, acts }: OutPageProps) {
         )}
         <Sec t="Chance, but repeatable">
           <p>The random point comes from a number generator that starts from a <strong>seed</strong>{seed != null ? <>, now {String(seed)}</> : ""}. The same text, settings and seed give the same points, and so the same reply. “Draw again” simply takes another seed.</p>
-          <p>This is the only step where chance decides. Everything before it is arithmetic that comes out the same every time.</p>
+          <p data-testid="where-chance">{whereChance(j)}</p>
         </Sec>
         <Sec t="Why not always take the favourite?">
           <p>You can: that is <strong>greedy mode</strong>. Replies are then steady, but often dull, and long ones tend to get stuck repeating themselves. A little chance keeps a text moving. Too much lets in tokens that make no sense.</p>
@@ -93,7 +93,7 @@ export function DrawPage({ onOpen, weights, stations, acts }: OutPageProps) {
         <Sec t="The exact maths">
           <p>Sort the tokens by chance and add the chances up along the way. The pick is the first token where the running total reaches the random number <code>u</code>, between 0 and 1.</p>
           {u !== null && hit && <p>Here <code>{hit.start.toFixed(4)} &lt; {u.toFixed(4)} ≤ {(hit.start + hit.p).toFixed(4)}</code>, which is the stretch of {spoken(hit.text)}.</p>}
-          <p>{step.maths as React.ReactNode}</p>
+          <p>{typeof step.maths === "function" ? step.maths(j) : step.maths}</p>
         </Sec>
         <StepTail
           partId="draw" onOpen={onOpen} weights={weights} quiz={step.quiz}

@@ -7666,7 +7666,7 @@ def generate(body: dict = Body(...)):
     ws_obj = current_workspace()
 
     def stream():
-        for rec in s_obj.generate(n):
+        for rec in s_obj.generate(n, continues=bool(body.get("continues"))):
             if rt.superseded or ws_obj.runtime is not rt:
                 # The workspace swapped models while this old stream was running.
                 yield json.dumps({"type": "error", "code": "stale", "reason": "model_revision_changed",

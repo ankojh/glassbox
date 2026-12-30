@@ -208,15 +208,6 @@ test("talkOf: a last turn that is not a reply, and plain text", () => {
   assert.equal(talk("The").turns, null);
 });
 
-test("hitPhrase finds a stop phrase in the words written", () => {
-  assert.equal(O.hitPhrase("one two three", ["four", "two", "three"]), "two");
-  assert.equal(O.hitPhrase("one", ["two"]), null);
-  assert.equal(O.hitPhrase("one", ["", 3, null]), null);
-  assert.equal(O.hitPhrase("one 3", [3, "3"]), "3");
-  assert.equal(O.hitPhrase("", ["a"]), null);
-  for (const none of [undefined, null, "one", {}, []]) assert.equal(O.hitPhrase("one", none), null);
-});
-
 test("size in everyday units", () => {
   const cases = [
     [0, "0 bytes"], [512, "512 bytes"], [999, "999 bytes"], [1000, "1 KB"], [1500, "1.5 KB"], [12_340, "12.3 KB"],
