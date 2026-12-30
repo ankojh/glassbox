@@ -209,7 +209,7 @@ a { color: var(--accent); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .scroll-x { overflow-x: auto; max-width: 100%; }
 .scroll-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* A long tab's list of sections, and where each one starts (shell/Sections). */
+/* A long tab's list of sections, and where each one starts (shell/SectionNavigation). */
 .section-stop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; scroll-margin-top: 10px; }
 .section-list { display: grid; gap: 4px; }
 .section-group { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 2px 8px; align-items: baseline; }

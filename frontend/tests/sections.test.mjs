@@ -14,7 +14,7 @@ let SECTIONS, sectionsOf, sectionById, sectionBlocked, openSection, followSectio
 before(async () => {
   ({ SECTIONS, sectionsOf, sectionById, sectionBlocked, openSection } = await load("/src/shell/sections.ts"));
   ({ followSection } = await load("/src/shell/followSection.ts"));
-  ({ SectionList } = await load("/src/shell/Sections.tsx"));
+  ({ SectionList } = await load("/src/shell/SectionNavigation.tsx"));
   ({ LESSONS } = await load("/src/tour/lessons.tsx"));
   ({ useLab } = await load("/src/store.ts"));
   ({ useUi } = await load("/src/shell/store.ts"));

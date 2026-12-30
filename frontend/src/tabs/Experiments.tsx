@@ -18,7 +18,7 @@ import { RetrievalWorkbench } from "../retrieval/RetrievalWorkbench";
 import { MultimodalWorkbench } from "../multimodal/MultimodalWorkbench";
 import { RuntimeWorkbench } from "../runtime/RuntimeWorkbench";
 import { FeaturesWorkbench } from "../features/FeaturesWorkbench";
-import { Section, SectionList } from "../shell/Sections";
+import { Section, SectionList } from "../shell/SectionNavigation";
 
 function Compare() {
   const { state } = useLab();

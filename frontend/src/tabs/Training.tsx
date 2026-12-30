@@ -16,7 +16,7 @@ import { AdaptWorkbench } from "../adapt/AdaptWorkbench";
 import { EvaluationWorkbench } from "../eval/EvaluationWorkbench";
 import { PreferenceWorkbench } from "../preference/PreferenceWorkbench";
 import { DistillWorkbench } from "../distill/DistillWorkbench";
-import { Section, SectionList } from "../shell/Sections";
+import { Section, SectionList } from "../shell/SectionNavigation";
 import { sectionBlocked } from "../shell/sections";
 import { ResetWeightsButton } from "../weights/ResetWeights";
 import { useWeightReset, useWeightsCleared } from "../weights/reset";
