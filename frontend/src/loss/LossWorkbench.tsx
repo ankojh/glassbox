@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTrainingLists } from "../data/changed";
 import { api } from "../api";
 import { Card, Check, ErrorBox, Field, Loading } from "../components/ui";
 
@@ -193,12 +194,7 @@ export function LossWorkbench() {
     }
   }, []);
 
-  useEffect(() => {
-    void (async () => {
-      await refresh();
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useTrainingLists(refresh);
 
   useEffect(() => {
     if (planChoice) void loadPlanDetail(planChoice);

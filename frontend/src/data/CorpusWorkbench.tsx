@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { trainingDataChanged } from "./changed";
 import { api } from "../api";
 import { Card, Check, ErrorBox, Field, Loading } from "../components/ui";
 import { fmt } from "../lib/color";
@@ -235,6 +236,7 @@ export function CorpusWorkbench() {
         await refreshState();
         if (noticeFor) setNotice(noticeFor(r));
       }
+      if (r) trainingDataChanged();
     } catch (e: any) {
       setError(errText(e));
     } finally {
@@ -398,7 +400,7 @@ export function CorpusWorkbench() {
       near_threshold: Number.isFinite(nt) ? nt : 0.8, expected_revision: detail.dataset_revision,
     }), (r) => {
       const c = r.split?.summary?.row_counts || {};
-      return `Split generated (seed ${seed}, ${r.split?.config?.grouping} grouping): train ${c.train ?? 0}, validation ${c.validation ?? 0}, test ${c.test ?? 0}; leakage-safe ${String(r.split?.leakage?.safe)}; rev ${r.dataset_revision}.`;
+      return `Split generated (seed ${seed}, ${r.split?.config?.grouping} grouping): train ${c.train ?? 0}, validation ${c.validation ?? 0}, test ${c.test ?? 0}; leakage-safe ${String(r.split?.leakage?.safe)}; rev ${r.dataset_revision}.${r.split?.ready_for_training === false ? " It is not ready for training yet: the leakage checks below say why. Often “exact + near-duplicates” as the grouping fixes it." : ""}`;
     });
   };
 

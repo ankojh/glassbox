@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
+import { trainingDataChanged, useTrainingLists } from "../data/changed";
 import { api } from "../api";
 import { useLab } from "../store";
 import { Card, Check, ErrorBox, Field, Loading } from "../components/ui";
@@ -72,6 +74,9 @@ function alignSeries(points: AnyRec[], steps: number[], val: (p: AnyRec) => numb
   }
   return steps.map((s) => byStep.get(s) ?? null);
 }
+
+/** Whether the training job on the server was still going when it was last seen. */
+export const useFitRunning = create<{ running: boolean }>(() => ({ running: false }));
 
 export function FitWorkbench() {
   const [env, setEnv] = useState<AnyRec | null>(null);
@@ -174,7 +179,7 @@ export function FitWorkbench() {
     }
   }, [jobId, applyJob]);
 
-  useEffect(() => { void refreshEnv(); }, [refreshEnv]);
+  useTrainingLists(refreshEnv);
   useEffect(() => {
     if (!jobId) return;
     void refreshJob(jobId);
@@ -191,6 +196,8 @@ export function FitWorkbench() {
   }, [job?.binding?.model_version, job?.status, job?.progress?.updates_completed]);
 
   const running = !!job && (job.status === "running" || job.progress?.running);
+  // Only what this workbench has seen: a job goes on by itself after the reader leaves the page.
+  useEffect(() => { if (job) useFitRunning.setState({ running }); }, [job, running]);
   useEffect(() => {
     if (!running || !jobId) return;
     const t = setInterval(() => {
@@ -294,6 +301,7 @@ export function FitWorkbench() {
     }
     const r = await api.post<AnyRec>("/fit/start", body);
     setCompareRows(null);
+    trainingDataChanged();
     return r;
   }, (r) => `Started training job ${r.job_id}; initial validation and fixed-prompt samples are bound to model rev ${r.model_revision}.`);
 

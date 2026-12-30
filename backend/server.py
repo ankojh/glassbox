@@ -8687,7 +8687,7 @@ def train(body: dict = Body(...)):
         res = Wt.train(
             body["text"], int(body.get("steps", 10)), float(body.get("lr", 1e-4)), body.get("scope", "all"),
             body.get("layer"), body.get("optimizer", "adam"), bool(body.get("only_last", False)), body.get("prompt"),
-            trainable_groups=body.get("trainable_groups"), targets=body.get("targets"),
+            guess=bool(body.get("guess", False)), trainable_groups=body.get("trainable_groups"), targets=body.get("targets"),
             groups=body.get("groups"), layer_rates=body.get("layer_rates"),
             layer_lr_multipliers=body.get("layer_lr_multipliers"), lora=body.get("lora"),
             adapter_name=body.get("adapter_name"), exclude=body.get("exclude"),

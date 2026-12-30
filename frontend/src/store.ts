@@ -54,6 +54,8 @@ export type LabState = {
   knobs: Record<string, any>;
   default_knobs: Record<string, any>;
   modified_weights: string[];
+  /** Goes up with every change to the weights or to the switches of Surgery. */
+  weights_version?: number;
   compose: { mode: "chat" | "raw"; messages: { role: string; content: string; open?: boolean }[]; raw: string; template?: Record<string, any> };
   /** How the live tokens relate to `compose`: see Session.prompt_view. `holds` while they are exactly that prompt, plus what was generated. */
   prompt: { holds: boolean; length: number; text: string; messages: { role: string; content: string; open?: boolean }[] | null; own: [number, number] | null; marks: number };

@@ -2278,8 +2278,27 @@ class Weights:
             loss = -lp.gather(1, torch.tensor(ids[1:])[:, None]).squeeze(1)
         return loss.tolist()
 
+    def _continue(self, ids: list[int], n: int) -> dict | None:
+        """The likeliest continuation of ``ids``, one token at a time. A full run each time, so it reads no cache and
+        leaves the session alone. None when the scores are no longer numbers."""
+        tok, cfg = self.s.tok, self.m.cfg
+        room = int(cfg.get("max_position_embeddings") or 0) or None
+        stop, out, ended = {int(tok.eos_id), 0}, [], False
+        with torch.no_grad():
+            while len(out) < n and (room is None or len(ids) + len(out) <= room):
+                seq = ids + out
+                row = self.m.forward(torch.tensor([seq]), torch.arange(len(seq)).float()).logits[0]
+                if not bool(torch.isfinite(row).all()):
+                    return None
+                nxt = int(row.argmax())
+                if nxt in stop:
+                    ended = True
+                    break
+                out.append(nxt)
+        return {"text": tok.decode(out), "ended": ended}
+
     def train(self, text: str, steps=10, lr=1e-4, scope="all", layer=None, optimizer="adam", only_last=False, prompt_text=None,
-              *, trainable_groups=None, targets=None, groups=None, layer_rates=None,
+              *, guess=False, trainable_groups=None, targets=None, groups=None, layer_rates=None,
               layer_lr_multipliers=None, lora=None, adapter_name=None, exclude=None,
               clip_norm=None, weight_decay=0.0):
         extended = any(x is not None for x in (
@@ -2309,6 +2328,10 @@ class Weights:
             return {"error": "no parameters in scope"}
         params = [self.m.W[n] for n in names]
         before = self.token_losses(ids)
+        # What it says after the prompt, about as long as the answer it is taught.
+        asked = ids[:prompt_len] if guess and 0 < prompt_len < len(ids) else []
+        n_guess = max(8, min(24, len(ids) - prompt_len))
+        said = self._continue(asked, n_guess) if asked else None
         for p in params:
             p.requires_grad_(True)
         opt = torch.optim.Adam(params, lr=lr) if optimizer == "adam" else torch.optim.SGD(params, lr=lr)
@@ -2339,7 +2362,14 @@ class Weights:
         self.m.modified.update(names)
         self.s.weights_changed()
         after = self.token_losses(ids)
+        # Each loss above was measured before its step, so this one is the only one after the last step.
+        loss_after = float((torch.tensor(after) * mask).sum() / mask.sum())
+        # Too large a learning rate can push the numbers past what the computer can write down. JSON has no word for
+        # that, so such a value goes out as None instead of failing after the weights have already changed.
+        losses, gnorms, before, after = ([v if math.isfinite(v) else None for v in x] for x in (losses, gnorms, before, after))
         return {
+            "loss_after": loss_after if math.isfinite(loss_after) else None,
+            "guess": {"before": said, "after": self._continue(asked, n_guess)} if asked else None,
             "losses": losses, "grad_norms": gnorms, "before": before, "after": after,
             "tokens": [tok.text(i) for i in ids], "params": sum(self.m.W[n].numel() for n in names),
             "n_tensors": len(names), "seconds": time.time() - t0,

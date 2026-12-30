@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { trainingDataChanged, useTrainingLists } from "../data/changed";
 import { api } from "../api";
 import { Card, Check, ErrorBox, Field, Loading } from "../components/ui";
 
@@ -330,13 +331,13 @@ export function BatchWorkbench() {
     }
   }, []);
 
-  useEffect(() => {
-    void (async () => {
-      const id = await refreshState();
-      if (id) await loadPlan(id);
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Again after a change in another part of the page, but a plan that is already open stays as it is.
+  const readLists = useRef(async () => {});
+  readLists.current = async () => {
+    const id = await refreshState();
+    if (id && id !== plan?.plan_id) await loadPlan(id);
+  };
+  useTrainingLists(useCallback(() => readLists.current(), []));
 
   const datasets: AnyRec[] = corpusState?.datasets || [];
   const chosenDataset = datasets.find((d) => d.id === datasetChoice) || null;
@@ -349,7 +350,7 @@ export function BatchWorkbench() {
     setBusy(label);
     setError(null);
     setNotice(null);
-    try { await fn(); }
+    try { await fn(); if (label === "create") trainingDataChanged(); }
     catch (e: any) { setError(errText(e)); }
     finally { setBusy(null); }
   };

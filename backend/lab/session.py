@@ -1724,6 +1724,8 @@ class Session:
                 "knobs": self.m.knobs,
                 "default_knobs": self.m.default_knobs,
                 "modified_weights": sorted(self.m.modified),
+                # Goes up with every change to the weights or the switches, so a page can tell whether its result still holds.
+                "weights_version": int(self.m.version),
                 "compose": self.compose,
                 "prompt": self.prompt_view(),
                 "pos_offset": self.pos_offset,

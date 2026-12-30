@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTrainingLists } from "../data/changed";
 import { api, workspaceFetch } from "../api";
 import { Card, Check, ErrorBox, Field, Loading } from "../components/ui";
 import { LineChart } from "../components/charts";
@@ -252,7 +253,7 @@ export function DistillWorkbench() {
     }
   }, []);
 
-  useEffect(() => { void refreshEnv(); }, [refreshEnv]);
+  useTrainingLists(refreshEnv);
 
   const run = useCallback(async (label: string, fn: () => Promise<AnyRec | void>, okMsg?: (r?: AnyRec) => string) => {
     if (busy) return;

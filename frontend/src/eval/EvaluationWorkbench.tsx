@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { splitReady, splitTrouble, useTrainingLists } from "../data/changed";
 import { api, workspaceFetch } from "../api";
+import { openSection, sectionById } from "../shell/sections";
 import { useLab } from "../store";
 import { Card, Check, ErrorBox, Field, Loading } from "../components/ui";
 
@@ -65,6 +67,30 @@ function parseIntList(s: string, field: string): number[] {
     if (!out.includes(n)) out.push(n);
   }
   return out;
+}
+
+/** What has to exist before anything can be evaluated, which of it does, and the way to each. */
+export function EvalNeeds({ env, error, onRetry }: { env: AnyRec | null; error: string | null; onRetry: () => void }) {
+  if (!env) return error ? <button type="button" className="btn sm" onClick={onRetry}>Try again</button> : <Loading on label="reading the saved snapshots…" />;
+  const texts: AnyRec[] = env.datasets || [];
+  const split = texts.some(splitReady), trouble = splitTrouble(texts);
+  const steps: { done: boolean; text: string; to: "corpus" | "fit" }[] = [
+    { done: split, text: "A text of yours, split so that some of it is kept aside", to: "corpus" },
+    { done: false, text: "A training job on that text: start it, train a few updates, and pause it or let it finish", to: "fit" },
+    { done: false, text: "A saved snapshot of that job: press “Save named snapshot” under its saved checkpoints", to: "fit" },
+  ];
+  return (
+    <div className="need" data-testid="eval-no-checkpoints">
+      <p><b>There is nothing to evaluate yet.</b> Evaluation measures a saved snapshot of a model you trained, on text it has not seen. It needs, in this order:</p>
+      <ol>
+        {steps.map((s) => (
+          <li key={s.text}>{s.text}. {s.done ? <b>Done ✓</b> : <button type="button" className="link-btn" onClick={() => openSection(s.to)}>{sectionById(s.to).label} →</button>}</li>
+        ))}
+      </ol>
+      {trouble && <p className="small">{trouble}</p>}
+      <button type="button" className="btn sm" data-testid="eval-refresh" onClick={onRetry}>Look for snapshots again</button>
+    </div>
+  );
 }
 
 export function EvaluationWorkbench() {
@@ -135,7 +161,7 @@ export function EvaluationWorkbench() {
     }
   }, []);
 
-  useEffect(() => { void refreshEnv(); }, [refreshEnv]);
+  useTrainingLists(refreshEnv);
 
   const checkpoints: AnyRec[] = (env?.checkpoints || []).filter((c: AnyRec) => c.valid);
   const datasets: AnyRec[] = env?.datasets || [];
@@ -396,9 +422,7 @@ export function EvaluationWorkbench() {
         {notice && <div className="pill ok" role="status" data-testid="eval-notice" style={{ display: "block", whiteSpace: "normal", marginTop: 6 }}>{notice}</div>}
 
         {checkpoints.length === 0 ? (
-          <div className="pill warn" data-testid="eval-no-checkpoints" style={{ display: "block", whiteSpace: "normal", marginTop: 8 }}>
-            No valid saved checkpoints yet. Train a job in the Fit workbench above, pause it, and save a named snapshot in Saved checkpoints; then evaluate or compare checkpoints here.
-          </div>
+          <EvalNeeds env={env} error={error} onRetry={() => { setError(null); void refreshEnv(); }} />
         ) : (
           <>
             <div className="grid3" style={{ marginTop: 10, alignItems: "start" }}>

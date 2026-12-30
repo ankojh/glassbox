@@ -201,7 +201,7 @@ test("sectionBlocked matches textOnly for special models and Training guards opt
   let guarded = false;
   walkAst(parseSource("tabs/Training.tsx"), (n) => {
     if (n.type !== "LogicalExpression" || n.operator !== "&&" || n.right?.type !== "JSXElement") return;
-    if (n.right.openingElement.name?.name !== "Section" || attrLit(n.right.openingElement, "id") !== "optimizer") return;
+    if (!["Section", "Fold"].includes(n.right.openingElement.name?.name) || attrLit(n.right.openingElement, "id") !== "optimizer") return;
     const call = n.left?.type === "UnaryExpression" && n.left.operator === "!" ? n.left.argument : null;
     if (call?.type === "CallExpression" && call.callee?.name === "sectionBlocked" && call.arguments[0]?.value === "optimizer") guarded = true;
   });

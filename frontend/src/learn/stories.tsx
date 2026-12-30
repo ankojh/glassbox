@@ -541,9 +541,9 @@ export const LEARN_STORIES: Record<string, LearnStory> = {
         place: { tab: "training", section: "quick-training" },
         steps: [
           "Leave everything as it is. The text teaches the model the name of a mascot, Ziggy.",
-          "Press Train and wait until it finishes (it may stay grey for a few seconds while loading).",
+          "Press Train and wait until it finishes. While the button is grey, the page says why.",
           "Look at the loss. It says how surprised the model was by the right next token. Does it go down?",
-          "To see it answer that question and then reset the weights, try the lesson “Break it, then teach it”.",
+          "Go to the top of the page and compare what the model said before and after. Press Undo there to put its numbers back.",
         ],
         lessonId: "break-teach",
         lessonLabel: "Open lesson: Break it, then teach it →",
@@ -845,7 +845,7 @@ export const LEARN_STORIES: Record<string, LearnStory> = {
       },
       {
         q: "Go further: held-out evaluation",
-        a: <>Once you have trained a job, paused it, and saved a snapshot, you can open Evaluation and checkpoints in Training to compare it on kept-aside rows.</>,
+        a: <>Once you have trained a job, paused it, and saved a snapshot, you can open “How good is it on text it has not seen?” in Training to compare it on kept-aside rows. Until then, that part lists what is still missing.</>,
       },
     ],
     tryIts: [

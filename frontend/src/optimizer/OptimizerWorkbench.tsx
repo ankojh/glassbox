@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useTrainingLists } from "../data/changed";
 import { api } from "../api";
 import { Card, ErrorBox, Field, Loading } from "../components/ui";
 
@@ -163,7 +164,7 @@ export function OptimizerWorkbench() {
     }
   }, [session]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useTrainingLists(refresh);
 
   const applySession = useCallback((res: AnyRec, opts?: { loadConfig?: boolean }) => {
     const s = res?.session || res;

@@ -48,26 +48,26 @@ type Entry = {
 
 /**
  * The places a reader can go to directly inside a tab, in the order the page has them. Command search, Learn and lesson
- * steps use these ids, and so do the lists under the headings of Training and Experiments and the folds of a `Page`. Going
+ * steps use these ids, and so do the list under the heading of Experiments and the folds of a `Page`. Going
  * to one never runs anything.
  */
 export const SECTIONS = [
-  { id: "quick-training", tab: "training", group: "Start here", label: "Quick training", words: "train teach the model something fact text learning rate steps adam sgd fine-tune" },
-  { id: "forgetting", tab: "training", group: "Start here", label: "Check what it forgot", words: "did it forget anything catastrophic forgetting measure loss perplexity" },
-  { id: "evaluation", tab: "training", group: "Start here", label: "Evaluation and checkpoints", words: "evaluate held-out compare checkpoint snapshot calibration accuracy" },
-  { id: "corpus", tab: "training", group: "Prepare text", label: "Training corpus", words: "data dataset import split duplicates local file" },
-  { id: "tokenizer", tab: "training", group: "Prepare text", label: "Train a tokenizer", words: "vocabulary byte pair encoding bpe merges" },
-  { id: "batches", tab: "training", group: "Prepare text", label: "Batches and masks", words: "training batches targets padding packing" },
-  { id: "loss", tab: "training", group: "One update", label: "Training loss", words: "scalar cross entropy label smoothing" },
-  { id: "backward", tab: "training", group: "One update", label: "Backward pass", words: "backpropagation gradient reverse" },
+  { id: "quick-training", tab: "training", group: "Start here", label: "Teach it something else", words: "train teach the model something fact text learning rate steps adam sgd fine-tune what training actually does", names: ["quick training", "gradient descent"] },
+  { id: "forgetting", tab: "training", group: "Start here", label: "Did it forget anything?", words: "catastrophic forgetting measure loss perplexity", names: ["check what it forgot"] },
+  { id: "corpus", tab: "training", group: "Prepare text", label: "Prepare your own text", words: "data dataset import split duplicates local file", names: ["training corpus"] },
+  { id: "tokenizer", tab: "training", group: "Prepare text", label: "Learn where to cut the text", words: "vocabulary byte pair encoding bpe merges", names: ["train a tokenizer"] },
+  { id: "batches", tab: "training", group: "Prepare text", label: "Make practice pieces from the text", words: "training batches targets padding packing", names: ["batches and masks"] },
+  { id: "loss", tab: "training", group: "One update, up close", label: "How wrong was the guess?", words: "scalar cross entropy label smoothing", names: ["training loss"] },
+  { id: "backward", tab: "training", group: "One update, up close", label: "Which numbers caused the mistake?", words: "backpropagation gradient reverse", names: ["backward pass", "backpropagation"] },
   {
-    id: "optimizer", tab: "training", group: "One update", label: "Optimizer step", words: "adamw sgd momentum weight decay update inspector",
+    id: "optimizer", tab: "training", group: "One update, up close", label: "How far does each number move?", words: "adamw sgd momentum weight decay update inspector", names: ["optimizer step"],
     textOnly: "It continues from a backward trace, which this kind of model cannot make.",
   },
-  { id: "fit", tab: "training", group: "Longer training", label: "Fit a tiny model", words: "training job schedule curves" },
-  { id: "adapters", tab: "training", group: "Longer training", label: "Fine-tuning and LoRA", words: "adapters low rank layer rates selective" },
-  { id: "preference", tab: "training", group: "Longer training", label: "Preference learning", words: "dpo reward chosen rejected rlhf policy" },
-  { id: "distillation", tab: "training", group: "Longer training", label: "Distillation", words: "knowledge distill teacher student" },
+  { id: "fit", tab: "training", group: "Longer training", label: "Train a tiny model for longer", words: "training job schedule curves saved checkpoints pause resume", names: ["fit a tiny model", "saved checkpoints"] },
+  { id: "adapters", tab: "training", group: "Longer training", label: "Change only a small part of the model", words: "adapters low rank layer rates selective", names: ["fine-tuning and lora", "lora", "fine-tuning"] },
+  { id: "preference", tab: "training", group: "Longer training", label: "Learn which of two answers is better", words: "dpo reward chosen rejected rlhf policy", names: ["preference learning", "dpo"] },
+  { id: "distillation", tab: "training", group: "Longer training", label: "Let a small model copy a bigger one", words: "knowledge distill teacher student", names: ["distillation"] },
+  { id: "evaluation", tab: "training", group: "Longer training", label: "How good is it on text it has not seen?", words: "evaluate held-out compare checkpoint snapshot calibration accuracy", names: ["evaluation and checkpoints", "evaluation"] },
 
   { id: "compare", tab: "experiments", group: "Start here", label: "Compare with and without edits", words: "with vs without your edits difference kl" },
   { id: "patching", tab: "experiments", group: "Start here", label: "Activation patching", words: "patch clean corrupted circuit eiffel ioi" },
@@ -147,9 +147,14 @@ export const SECTIONS = [
   { id: "weights-svd", tab: "weights", group: "Look", label: "How much of a table is really used?", words: "rank svd energy directions low-rank", names: ["singular values", "svd"] },
   { id: "weights-edit", tab: "weights", group: "Change", label: "Change the numbers exactly", words: "edit noise scale add zero flip shuffle prune quantize bits low-rank region reset tensor", names: ["edit weights", "quantization", "pruning", "low-rank approximation"] },
   { id: "weights-audit", tab: "weights", group: "Change", label: "Precision, shared tables and undo history", words: "audit inventory alias tied storage dtype bf16 float32 precision patch preview apply undo redo", names: ["weights audit", "precision diagnostics", "tied embeddings storage"] },
-  { id: "cross-attention", tab: "builder", group: "Below the specification", label: "Encoders and cross-attention", words: "encoder-decoder source target seq2seq translation bidirectional", names: ["cross-attention", "encoder", "encoder-decoder"] },
-  { id: "state-space", tab: "builder", group: "Below the specification", label: "State-space models (SSM)", words: "mamba recurrent hybrid selective", names: ["mamba"] },
-  { id: "experts", tab: "builder", group: "Below the specification", label: "Mixture of experts (MoE)", words: "router expert routing capacity load balance" },
+  { id: "builder-fields", tab: "builder", group: "Choose", label: "Choose every size yourself", words: "layers width heads vocabulary seed initializer norm activation every field preset create save load", names: ["model specification", "every field"] },
+  { id: "builder-families", tab: "builder", group: "Choose", label: "Copy the style of a known model", words: "llama qwen mistral gpt-2 gpt2 style preset", names: ["model families", "presets"] },
+  { id: "builder-tokens", tab: "builder", group: "Choose", label: "Use a token list you trained", words: "vocabulary export tokenizer binding reinitialize row remap", names: ["trained vocabulary", "tokenizer binding"] },
+  { id: "cross-attention", tab: "builder", group: "Other kinds of model", label: "One part reads, another part writes", words: "encoder-decoder source target seq2seq translation bidirectional", names: ["encoders and cross-attention", "cross-attention", "encoder", "encoder-decoder"] },
+  { id: "state-space", tab: "builder", group: "Other kinds of model", label: "A model that keeps a running summary", words: "mamba recurrent hybrid selective", names: ["state-space models (ssm)", "state-space models", "mamba"] },
+  { id: "experts", tab: "builder", group: "Other kinds of model", label: "Many small specialists, a few used at a time", words: "router expert routing capacity load balance", names: ["mixture of experts (moe)", "mixture of experts"] },
+  { id: "builder-saved", tab: "builder", group: "Look closer", label: "Models you have made", words: "saved reload export zip snapshot edited weights last created untrained", names: ["saved models", "last created model"] },
+  { id: "builder-shapes", tab: "builder", group: "Look closer", label: "Exact shapes and memory", words: "derived geometry parameter table resident active bytes kv cache preview tensors", names: ["derived preview", "parameter count table"] },
 ] as const satisfies readonly Entry[];
 
 export type SectionId = (typeof SECTIONS)[number]["id"];

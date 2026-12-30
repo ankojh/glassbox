@@ -5,6 +5,8 @@ import { layerOf, nLayers, startLayer, useLab, LabState, TabId } from "../store"
 import { layerPrefix, modelShape, repeatTestBlocked, type ModelShape } from "../model/shape";
 import { fmt, pct, vis } from "../lib/color";
 import type { SectionId } from "../shell/sections";
+import { lossText } from "../training/TeachPicture";
+import { FIRST_LESSON, lossSteps, teach } from "../training/teach";
 
 export type Ctx = {
   s: LabState;
@@ -279,13 +281,13 @@ const LESSON_LIST: Lesson[] = [
       { text: "Now 3 bits (8 values). Quality falls off a cliff.", action: { label: "3-bit + generate", run: async () => { await act("/weights/edit", { op: "reset_all" }); await act("/weights/edit", { op: "quantize", names: [layerPrefix(shape(), "*")], bits: 3 }); await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); remember({ q3: true }); } }, check: (c) => !!c.data.q3 },
       { text: "Restore the original weights.", action: { label: "Reset all weight changes", run: async () => { await act("/weights/edit", { op: "reset_all" }); remember({ restored: true }); } }, check: (c) => !!c.data.restored && c.s.modified_weights.length === 0 },
       {
-        text: (c) => <>Teach it a fact: 10 steps of Adam on one Q&A pair, changing only the MLPs. Watch the loss on this pair in the <b>Training</b> tab. It should fall close to zero.{c.data.train && <Hint>Loss {fmt(c.data.train.losses[0], 2)} → {fmt(c.data.train.losses.at(-1), 3)} in {fmt(c.data.train.seconds, 0)} s.</Hint>}</>,
+        text: (c) => <>Teach it a fact: 10 steps of Adam on one Q&A pair, changing only the MLPs. Watch the loss on this pair at the top of <b>Training</b>. It should fall close to zero.{c.data.train && <Hint>Loss {fmt(c.data.train.losses[0], 2)} → {lossText(lossSteps(c.data.train).at(-1))} in {fmt(c.data.train.seconds, 0)} s.</Hint>}</>,
         tab: "training", section: "quick-training",
-        action: { label: "Train (≈10 s)", run: async () => { const prompt = "Q: What is the name of the lab's mascot?\nA:"; const r = await api.post("/train", { text: prompt + " The lab's mascot is a purple axolotl named Ziggy.", prompt, steps: 10, lr: 3e-4, scope: "mlp", optimizer: "adam" }); L().setState(r.state); remember({ train: r }); } },
+        action: { label: "Train (≈10 s)", run: async () => { remember({ train: await teach(FIRST_LESSON) }); } },
         check: (c) => !!c.data.train && c.s.modified_weights.length > 0,
       },
       { text: "Ask again. It now answers with the fact you taught it. Then ask “Q: Who is Ziggy?” in raw mode: it generalises a little.", action: { label: "Ask again", run: async () => { await raw("Q: What is the name of the lab's mascot?\nA:"); await generate(14); } }, check: (c) => c.s.text.includes("Ziggy") || c.s.text.includes("axolotl") },
-      { text: <>In <b>Did it forget anything?</b>, measure the loss on unrelated text. Press <b>Reset all weight changes</b>, measure again, and compare. Then leave the weights reset.</>, tab: "training", section: "forgetting" },
+      { text: <>In <b>Did it forget anything?</b>, measure the loss on unrelated text. Press <b>Undo</b> at the top of the page, or <b>Reset all weight changes</b>, measure again, and compare. Then leave the weights reset.</>, tab: "training", section: "forgetting" },
     ],
     takeaway: "Weights are just numbers. Coarse rounding destroys them quickly, while a few gradient steps rewrite them precisely. That second process, at enormous scale, is all of training.",
   },
@@ -458,7 +460,7 @@ const LESSON_LIST: Lesson[] = [
         challenge: "build_tiny_model_challenge",
       },
       {
-        text: "To really make a model, open Model builder. You do not have to. Press Escape to leave the lesson.",
+        text: <>To really make a model, open Model builder, choose a size and press <b>Create this model</b>. You do not have to. Press Escape to leave the lesson.</>,
         tab: "builder",
         challenge: "build_tiny_model_challenge",
       },
@@ -484,7 +486,7 @@ const LESSON_LIST: Lesson[] = [
         challenge: "trace_weight_update_challenge",
       },
       {
-        text: "To change real weights, open Training and run a few steps on a sentence. Escape undoes those changes when you leave this lesson.",
+        text: <>To change real weights, open Training and press <b>Teach it this sentence</b>. Escape undoes those changes when you leave this lesson.</>,
         tab: "training", section: "quick-training",
         challenge: "trace_weight_update_challenge",
       },

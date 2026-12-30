@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { trainingDataChanged, useTrainingLists } from "../data/changed";
 import { api } from "../api";
 import { Card, ErrorBox, Field, Loading } from "../components/ui";
 import { useLab, type ViewportScope } from "../store";
@@ -138,9 +139,7 @@ export function BackwardWorkbench() {
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useTrainingLists(refresh);
 
   useEffect(() => {
     let cancelled = false;
@@ -231,6 +230,7 @@ export function BackwardWorkbench() {
     setBusy(count > 1 ? "run" : "step"); setError(null); setNotice(null);
     try {
       const res = await api.post<AnyRec>("/backward/step", { trace_id: session.trace_id, count: n });
+      trainingDataChanged(); // The optimizer continues from a finished trace.
       const newResults: AnyRec[] = res.results || [];
       if (newResults.length) {
         setResults((prev) => {

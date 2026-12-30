@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, workspaceFetch } from "../api";
-import { Section } from "../shell/SectionNavigation";
-import { useLab } from "../store";
-import { Card, Check, Empty, Explain, Field, Stat, TabHead } from "../components/ui";
+import { Fold, Page } from "../shell/Page";
+import { openSection } from "../shell/sections";
+import { BuildPicture } from "../builder/BuildPicture";
+import { SIZES, sizeOf, STYLES, useBuild, withSize, type SizeId } from "../builder/build";
+import { useApi, useLab } from "../store";
+import { Card, Check, Empty, Explain, Field, Seg, Stat } from "../components/ui";
 import { big, bytes, fmt } from "../lib/color";
 import { MoeWorkbench } from "../moe/MoeWorkbench";
 import { CrossWorkbench } from "../cross/CrossWorkbench";
@@ -201,13 +204,12 @@ function SpecField({ def, spec, update, schema }: { def: FieldDef; spec: any; up
   );
 }
 
-function PreviewPane({ data }: { data: any }) {
-  if (!data) return <Card title="Preview"><Empty>Loading derived preview…</Empty></Card>;
-  const p = data.preview;
-  const errors: any[] = data.errors || [];
-  const warnings: any[] = data.warnings || [];
+/** What is wrong with the choices, field by field, and what the server warns about. */
+function SpecProblems({ data }: { data: any }) {
+  const errors: any[] = data?.errors || [];
+  const warnings: any[] = data?.warnings || [];
   return (
-    <div className="col" style={{ gap: 14 }} data-testid="builder-preview">
+    <>
       {errors.length > 0 && (
         <div className="dbg-alert dbg-alert-error" role="alert" data-testid="builder-errors">
           <strong>Validation errors ({errors.length})</strong>
@@ -228,8 +230,18 @@ function PreviewPane({ data }: { data: any }) {
           </ul>
         </div>
       )}
+    </>
+  );
+}
+
+function PreviewPane({ data }: { data: any }) {
+  if (!data) return <Card title="Preview"><Empty>Loading derived preview…</Empty></Card>;
+  const p = data.preview;
+  const errors: any[] = data.errors || [];
+  return (
+    <div className="col" style={{ gap: 14 }} data-testid="builder-preview">
       {!p ? (
-        <Card title="Derived preview"><Empty>{errors.length ? "Fix the field errors above to see the derived shapes and parameter counts." : "No preview available."}</Empty></Card>
+        <Card title="Derived preview"><Empty>{errors.length ? "Fix the errors listed under “Choose every size yourself” to see the derived shapes and parameter counts." : "No preview available."}</Empty></Card>
       ) : (
         <>
           <Card
@@ -547,19 +559,31 @@ function SavedModels({
   );
 }
 
+/** The way to a model of the kind a fold is about, while the loaded one is of another kind. */
+function MakeOne({ styles }: { styles: string }) {
+  return (
+    <p className="small">
+      The loaded model is not of this kind. To make one, choose {styles} under{" "}
+      <button type="button" className="link-btn" onClick={() => openSection("builder-families")}>Copy the style of a known model →</button>{" "}
+      and press <b>Create this model</b> at the top.
+    </p>
+  );
+}
+
 export function Builder() {
   const info = useLab((s) => s.info);
   const state = useLab((s) => s.state);
   const [schema, setSchema] = useState<BuilderSchema | null>(null);
-  const [spec, setSpec] = useState<any>(null);
-  const [preset, setPreset] = useState("");
+  const { spec, preset, created, previous } = useBuild();
+  const setSpec = useCallback((next: any) => useBuild.setState((b) => ({ spec: typeof next === "function" ? next(b.spec) : next })), []);
+  const setPreset = useCallback((next: string) => useBuild.setState({ preset: next }), []);
+  const setCreated = useCallback((next: any) => useBuild.setState({ created: next }), []);
   const [models, setModels] = useState<BuiltModel[]>([]);
   const [preview, setPreview] = useState<any>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [created, setCreated] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
@@ -567,7 +591,8 @@ export function Builder() {
   const [vocabPolicy, setVocabPolicy] = useState("");
   const [vocabInfo, setVocabInfo] = useState<any>(null);
   const previewSeq = useRef(0);
-  const initRef = useRef(false);
+  const main = useRef<HTMLButtonElement>(null);
+  const [tries, setTries] = useState(0);
 
   const selectVocabExport = useCallback((eid: string, info: any) => {
     setVocabExportId(eid);
@@ -600,7 +625,8 @@ export function Builder() {
         setSchema(s);
         setModels(s.models || []);
         const def = s.presets.find((p) => p.id === s.default_preset) || s.presets[0];
-        if (def) {
+        // Choices made earlier are still there after a look at another page.
+        if (def && !useBuild.getState().spec) {
           setPreset(def.id);
           setSpec(def.spec);
         }
@@ -610,7 +636,7 @@ export function Builder() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [tries, setPreset, setSpec]);
 
   useEffect(() => {
     const onLoad = (ev: any) => {
@@ -649,7 +675,7 @@ export function Builder() {
       }
     }, 220);
     return () => { window.clearTimeout(handle); ctrl.abort(); };
-  }, [spec, preset, schema]);
+  }, [spec, preset, schema, tries]);
 
   const chosenPreset = useMemo(() => schema?.presets.find((p) => p.id === preset), [schema, preset]);
   const activeId = String(info?.model?.model_id || "");
@@ -661,6 +687,19 @@ export function Builder() {
     if (!ps) return;
     setPreset(pid);
     setSpec({ ...ps.spec, name: spec?.name && spec.name !== chosenPreset?.spec?.name ? spec.name : ps.spec.name });
+    setNotice(null); setActionError(null);
+  };
+
+  // A size, then a style: the style keeps the size that was chosen before it.
+  const chooseSize = (id: SizeId) => { if (spec) { setSpec(withSize(spec, id)); setActionError(null); } };
+  const chooseStyle = (pid: string) => {
+    const ps = schema?.presets.find((p) => p.id === pid);
+    if (!ps) return;
+    const own = spec?.name && !/^tiny-/.test(String(spec.name)) ? { name: spec.name } : {};
+    const next = { ...ps.spec, ...own };
+    const size = sizeOf(spec);
+    setPreset(pid);
+    setSpec(size ? withSize(next, size) : next);
     setNotice(null); setActionError(null);
   };
 
@@ -692,6 +731,7 @@ export function Builder() {
     setBusy(true); setActionError(null); setNotice(null);
     try {
       const st = useLab.getState();
+      const replaced = st.info?.model?.model_id ? { id: String(st.info.model.model_id), name: String(st.info.model.name || st.info.model.model_id) } : null;
       const rev = Number(st.info?.model_revision ?? st.info?.model?.model_revision ?? st.modelRevision ?? 0);
       const body: any = { spec, activate: true, expected_model_revision: rev };
       if (preset) body.preset = preset;
@@ -704,6 +744,8 @@ export function Builder() {
       }
       const res = await api.post<any>("/builder/create", body);
       setCreated(res);
+      // Making a second model still leads back to the one the reader came with.
+      if (!previous || !replaced || !models.some((x) => x.id === replaced.id)) useBuild.setState({ previous: replaced });
       const boundNote = res.vocab_binding ? ` · bound trained vocabulary ${res.vocab_binding.export_id} (${res.weights_policy})` : "";
       const rowNote = res.row_remap ? ` · row remap copied ${Number(res.row_remap.copied_rows || 0).toLocaleString()} row(s), initialized ${Number(res.row_remap.initialized_rows || 0).toLocaleString()}` : "";
       setNotice(`Created and loaded ${res.model_id} at model revision ${res.model_revision} (${Number(res.saved?.params || 0).toLocaleString()} parameters)${boundNote}${rowNote}. It is untrained — randomly initialized weights, no training performed.`);
@@ -726,11 +768,27 @@ export function Builder() {
       const res = await api.post<any>("/model/swap", {
         model_id: m.id, expected_model_revision: activeRev, swap_id: sid,
       });
-      setNotice(`Reloaded ${m.id} at model revision ${res.model_revision} (previous revision ${res.previous_model_revision ?? activeRev}). Checkpoint verified by the registry; weights are untrained.`);
+      setNotice(`Reloaded ${m.id} at model revision ${res.model_revision} (previous revision ${res.previous_model_revision ?? activeRev}). Checkpoint verified by the registry.${m.untrained ? " Its weights are untrained." : ""}`);
       await syncAfterModelChange(Number(res.model_revision), m.id);
     } catch (e: any) {
       setActionError(`Reload rejected: ${errText(e)}. The active model state was preserved.`);
       await loadModels();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const goBack = async () => {
+    if (!previous || busy || busyId) return;
+    setBusyId(previous.id); setActionError(null); setNotice(null);
+    try {
+      const res = await api.post<any>("/model/swap", { model_id: previous.id, expected_model_revision: activeRev, swap_id: `bld-${Date.now().toString(36)}` });
+      main.current?.focus(); // The button that was pressed goes away with the model.
+      await syncAfterModelChange(Number(res.model_revision), previous.id);
+      setNotice(`${previous.name} is loaded again. The model you made is kept under “Models you have made”.`);
+      useBuild.setState({ previous: null });
+    } catch (e: any) {
+      setActionError(`${previous.name} could not be loaded: ${errText(e)}. The model you have now is still loaded.`);
     } finally {
       setBusyId(null);
     }
@@ -771,25 +829,83 @@ export function Builder() {
     }
   };
 
-  return (
+  const size = sizeOf(spec);
+  const arch = info?.arch;
+  const invalid = !!preview && !preview.valid && !preview.fetch_error;
+  const justMade = created && String(created.model_id) === activeId;
+  const replaces = info?.model?.model_id && !justMade ? String(info.model.name || info.model.model_id) : null;
+  const edits = state?.modified_weights?.length || 0;
+  const why = busy ? null : !schema || !spec ? null : invalid ? "The button is grey because these choices do not fit together." : !preview ? "The button is grey until the sizes have been worked out." : null;
+  const canCreate = !busy && !busyId && !!preview?.valid;
+  // Only promise a way back to a model this server can really load again.
+  const { data: catalog } = useApi<any>("/models");
+  const listed = (id?: string) => !!id && (catalog?.models || []).some((x: any) => x.id === id);
+  const outcome = (
     <>
-      <TabHead
-        title="Model builder"
-        sub="Choose the sizes of a tiny model and create it. You see how many numbers it will hold (parameters) and how much memory it needs first. It starts with random numbers, so it writes nonsense until you train it. Then save, export or reload it."
-        analogy="Like building a tiny engine from a drawing, with every part counted first."
-      />
-      {schemaError && <div className="error" role="alert">Builder schema unavailable: {schemaError}</div>}
-      {!schema && !schemaError && <Empty>Loading builder schema…</Empty>}
-      {schema && spec && (
+      {actionError && <div className="error" role="alert" data-testid="builder-action-error">{actionError}</div>}
+      {notice && !justMade && <div className="pill ok" role="status" data-testid="builder-notice" style={{ display: "block", whiteSpace: "normal" }}>{notice}</div>}
+    </>
+  );
+
+  return (
+    <Page
+      tab="builder"
+      sentence="Choose a size and build a tiny model from scratch."
+      picture={schemaError ? (
+        <div className="row">
+          <span className="error" role="alert">The choices could not be loaded. {schemaError}</span>
+          <button type="button" className="btn sm" onClick={() => { setSchemaError(null); setTries((n) => n + 1); }}>Try again</button>
+        </div>
+      ) : (
         <>
-          {activeUntrained && (
-            <div className="dbg-alert dbg-alert-warn" role="status" data-testid="builder-active-untrained">
-              <strong>Active model is untrained</strong>
-              <span>The active model <span className="mono">{activeId}</span> was randomly initialized from scratch by the builder. Its outputs are meaningless tokens, not useful language yet.</span>
+          <div className="row build-sizes">
+            <Seg label="Size of the model" value={size ?? ""} onChange={(v) => { if (v) chooseSize(v as SizeId); }} options={SIZES.map((s) => ({ v: s.id as string, l: s.label }))} />
+            <span className="small muted">{size ? STYLES[preset]?.name ?? "Your own choices" : spec ? "Your own sizes" : ""}</span>
+          </div>
+          <BuildPicture data={preview} busy={previewLoading} />
+          {preview?.fetch_error && (
+            <div className="row">
+              <span className="error" role="alert">The sizes could not be worked out. {preview.fetch_error}</span>
+              <button type="button" className="btn sm" onClick={() => setTries((n) => n + 1)}>Try again</button>
             </div>
           )}
-          <div className="grid2 list-and-detail" style={{ "--list-min": "320px", "--list-max": "460px" } as React.CSSProperties}>
-            <div className="col" style={{ gap: 14 }}>
+          {invalid && (
+            <div className="error" role="alert" data-testid="build-invalid">
+              These choices do not fit together. {preview.errors?.[0]?.message}{" "}
+              <button type="button" className="link-btn" onClick={() => openSection("builder-fields")}>Change them →</button>
+            </div>
+          )}
+        </>
+      )}
+      next={(
+        <>
+          <button ref={main} type="button" className="btn primary" data-testid="build-now" aria-disabled={!canCreate || undefined} onClick={() => { if (canCreate) void createModel(); }}>
+            {busy ? "Making it…" : justMade ? "Create another one" : "Create this model"}
+          </button>
+          {justMade && <button type="button" className="btn" onClick={() => openSection("quick-training")}>Teach it a sentence →</button>}
+          {justMade && previous && listed(previous.id) && (
+            <button type="button" className="btn" data-testid="build-back" aria-disabled={busy || !!busyId || undefined} onClick={() => void goBack()}>{busyId === previous.id ? "Loading…" : `Go back to ${previous.name}`}</button>
+          )}
+          {why && <span className="small" role="status" data-testid="build-why">{why}</span>}
+          {justMade ? (
+            <p className="small build-line" role="status" data-testid="build-made">
+              You made <b>{String(created.resolved?.name || created.model_id)}</b>, and it is loaded now: {Number(created.saved?.params || 0).toLocaleString()} numbers, all random, so it writes nonsense until you train it.
+            </p>
+          ) : replaces && (
+            <p className="small muted build-line">
+              It is saved for you and takes the place of {replaces}{!catalog ? "." : listed(info?.model?.model_id) ? ", which you can load again afterwards." : ". This server does not list that model, so it could not be loaded again here."}{edits > 0 && " The changes you made to its numbers would be lost."}
+            </p>
+          )}
+          {outcome}
+        </>
+      )}
+      about="Choose the sizes of a tiny model and create it. You see how many numbers it will hold (parameters) and how much memory it needs first. It starts with random numbers, so it writes nonsense until you train it. Then save, export or reload it."
+      analogy="Like building a tiny engine from a drawing, with every part counted first."
+    >
+      <Fold id="builder-fields" hint="layers, width, heads, vocabulary, seed and more">
+        {schema && spec ? (
+          <>
+            <SpecProblems data={preview} />
               <Card
                 title="Model specification"
                 hint={`${schema.schema} v${schema.version} · math in Python`}
@@ -803,16 +919,9 @@ export function Builder() {
                     aria-label="Builder preset"
                     onChange={(e) => choosePreset(e.target.value)}
                   >
-                    {schema.presets.map((p) => <option key={p.id} value={p.id}>{p.label} — {p.description}</option>)}
+                    {schema.presets.map((p) => <option key={p.id} value={p.id}>{STYLES[p.id]?.name ?? p.label} — {p.label} — {p.description}</option>)}
                   </select>
                 </Field>
-                <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                  {schema.presets.map((p) => (
-                    <button key={p.id} type="button" className={`btn sm ${preset === p.id ? "primary" : "ghost"}`} onClick={() => choosePreset(p.id)}>
-                      {p.family}
-                    </button>
-                  ))}
-                </div>
                 <p className="faint small" style={{ marginTop: 6 }}>
                   {chosenPreset?.description || "Custom specification"} · all fields below are editable; unsupported combinations are rejected with field-level diagnostics rather than ignored.
                 </p>
@@ -833,7 +942,7 @@ export function Builder() {
                 <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                   <button
                     type="button"
-                    className="btn primary"
+                    className="btn"
                     disabled={busy || !preview?.valid}
                     data-testid="builder-create-btn"
                     onClick={() => void createModel()}
@@ -850,7 +959,28 @@ export function Builder() {
                   Creating validates everything before allocation, initializes tensors deterministically on CPU, saves <span className="mono">config.json</span>, <span className="mono">tokenizer.json</span> and safe <span className="mono">model.safetensors</span> into this owner-private workspace, then activates it through the registry swap path. Any failure preserves the current model. Built models are always labelled <b>untrained</b>.
                 </p>
               </Card>
-              <div style={{ height: 14 }} />
+            {actionError && <p className="error">{actionError}</p>}
+            {notice && <p className="small">{notice}</p>}
+          </>
+        ) : <Empty>Loading the list of choices…</Empty>}
+      </Fold>
+      <Fold id="builder-families" hint="Llama, Qwen2, Mistral, GPT-2, encoders, state-space">
+        {schema ? (
+          <ul className="build-styles">
+            {schema.presets.map((p) => (
+              <li key={p.id}>
+                <button type="button" className="build-style" aria-pressed={preset === p.id} data-testid={`build-style-${p.id}`} onClick={() => chooseStyle(p.id)}>
+                  <b>{STYLES[p.id]?.name ?? p.label}{preset === p.id && " ✓"}</b>
+                  <span>{STYLES[p.id]?.about ?? p.description}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <Empty>Loading the list of choices…</Empty>}
+        <p className="small muted">These are small models in the style of each family. They do not contain its trained numbers. The size you chose above stays the same.</p>
+      </Fold>
+      <Fold id="builder-tokens" hint="from “Learn where to cut the text” in Training">
+        {schema && spec ? (
               <BuilderBindingPanel
                 spec={spec}
                 exportId={vocabExportId}
@@ -859,8 +989,20 @@ export function Builder() {
                 onPolicyChange={setVocabPolicy}
                 onApplySpec={applyBuilderPatch}
               />
-              {actionError && <div className="error" role="alert" data-testid="builder-action-error">{actionError}</div>}
-              {notice && <div className="pill ok" role="status" data-testid="builder-notice" style={{ display: "block", whiteSpace: "normal" }}>{notice}</div>}
+        ) : <Empty>Loading the list of choices…</Empty>}
+      </Fold>
+      <Fold id="cross-attention" hint="encoders and cross-attention">{!arch?.cross?.enabled && <MakeOne styles="Encoder or Encoder and decoder" />}<CrossWorkbench /></Fold>
+      <Fold id="state-space" hint="state-space models (SSM)">{!arch?.state?.enabled && <MakeOne styles="State-space or Hybrid" />}<StateWorkbench /></Fold>
+      <Fold id="experts" hint="mixture of experts (MoE)">{!arch?.moe?.enabled && <MakeOne styles="Llama style with experts" />}<MoeWorkbench /></Fold>
+      <Fold id="builder-saved" hint="load, export or save them">
+        {actionError && <p className="error">{actionError}</p>}
+        {notice && <p className="small">{notice}</p>}
+          {activeUntrained && (
+            <div className="dbg-alert dbg-alert-warn" role="status" data-testid="builder-active-untrained">
+              <strong>Active model is untrained</strong>
+              <span>The active model <span className="mono">{activeId}</span> was randomly initialized from scratch by the builder. Its outputs are meaningless tokens, not useful language yet.</span>
+            </div>
+          )}
               {created && (
                 <Card title="Last created model" hint={`${created.model_id} · model rev ${created.model_revision}`}>
                   <div className="grid3">
@@ -906,17 +1048,12 @@ export function Builder() {
                     </div>
                   </details>
                   <div className="row" style={{ marginTop: 8, gap: 6, flexWrap: "wrap" }}>
-                    <button type="button" className="btn sm primary" onClick={() => useLab.getState().setTab("debug")} data-testid="builder-open-debug">Open Debug to step this model</button>
+                    <button type="button" className="btn sm" onClick={() => useLab.getState().setTab("debug")} data-testid="builder-open-debug">Open Debug to step this model</button>
                     <button type="button" className="btn sm" onClick={() => useLab.getState().setTab("weights")}>Edit weights</button>
                     <button type="button" className="btn sm ghost" onClick={() => useLab.getState().setTab("overview")}>Overview</button>
                   </div>
                 </Card>
               )}
-            </div>
-            <div className="col" style={{ gap: 14 }}>
-              <PreviewPane data={preview} />
-            </div>
-          </div>
           {activeUntrained && (state?.modified_weights?.length || 0) > 0 && (
             <div style={{ marginTop: 14 }}>
               <Card
@@ -927,7 +1064,7 @@ export function Builder() {
                   The active untrained model has workspace weight edits. Saved checkpoints stay immutable; snapshot the current live weights into a new checkpoint to export or reload them later without training.
                 </p>
                 <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" className="btn primary" disabled={snapshotBusy} data-testid="builder-snapshot-edits" onClick={() => void snapshotEdits()}>
+                  <button type="button" className="btn" disabled={snapshotBusy} data-testid="builder-snapshot-edits" onClick={() => void snapshotEdits()}>
                     {snapshotBusy ? "Saving snapshot…" : "Save edited weights as new checkpoint"}
                   </button>
                   <span className="small faint">Modified: {String((state?.modified_weights || []).slice(0, 3).join(", "))}{(state?.modified_weights?.length || 0) > 3 ? "…" : ""}</span>
@@ -935,13 +1072,6 @@ export function Builder() {
               </Card>
             </div>
           )}
-          <div style={{ height: 14 }} />
-          <Section id="cross-attention"><CrossWorkbench /></Section>
-          <div style={{ height: 14 }} />
-          <Section id="state-space"><StateWorkbench /></Section>
-          <div style={{ height: 14 }} />
-          <Section id="experts"><MoeWorkbench /></Section>
-          <div style={{ height: 14 }} />
           <SavedModels
             models={models}
             activeId={activeId}
@@ -951,7 +1081,6 @@ export function Builder() {
             onExport={(m) => void exportModel(m)}
             busyId={busyId}
           />
-          <div style={{ height: 14 }} />
           <Card title="Working with an untrained model" hint="what is real vs not yet useful">
             <p className="muted small">
               The created model is a real transformer with real parameter tensors, a real byte tokenizer, and real forward passes: prefill, single-token decode, weight edits, activation inspection, Debug stepping and export/reload all execute the same Python model code as other checkpoints. When the optional sparse MoE block is enabled, its router and expert tensors are real trainable checkpoint weights; the workbench routes tokens from live hidden states, changes routing knobs, and computes true gradient probes without mutating weights. Its weights are random, so predictions are not coherent language until you train it in a later step. Every surface (model picker, runtime status, builder, Overview and Surgery) labels this state explicitly.
@@ -963,9 +1092,9 @@ export function Builder() {
               <span className={`pill ${activeUntrained ? "warn" : "ghost"}`}>{activeUntrained ? "untrained" : "not built-from-scratch"}</span>
             </div>
           </Card>
-        </>
-      )}
-    </>
+      </Fold>
+      <Fold id="builder-shapes" hint="every table, its shape and its bytes"><PreviewPane data={preview} /></Fold>
+    </Page>
   );
 }
 

@@ -178,7 +178,7 @@ export function scopeAvailable(tensors: readonly TensorRow[], scope: TrainScope,
 /** Why this training run would fail, in words for the reader, or null when it can start. */
 export function trainBlocked(tensors: readonly TensorRow[], scope: TrainScope, layer: number, m: ModelShape, order: number[] | null): string | null {
   if (m.special) return "Quick training needs an ordinary text model that predicts the next token. This model is a different kind.";
-  if (!tensors.length || m.layers === null) return "Reading the loaded model's weights…";
+  if (!tensors.length || m.layers === null) return "The button is grey until this model’s list of weights has arrived. That takes a few seconds, or longer when the server is busy.";
   if (needsLayer(scope)) {
     if (!Number.isInteger(layer) || layer < 0 || layer >= m.layers) {
       return m.layers === 1 ? "This model has one layer, layer 0." : `Choose a whole layer number from 0 to ${m.layers - 1}.`;

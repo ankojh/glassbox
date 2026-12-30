@@ -216,7 +216,8 @@ a { color: var(--accent); }
 .cut-tokens.first-rows { max-height: 164px; overflow: hidden; }
 .cut-tokens.first-rows li { height: 50.5px; align-content: center; }
 .cut-tokens.first-rows li span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.cut .link-btn, .page-first .link-btn { min-height: 24px; }
+.cut .link-btn, .page-first .link-btn, .fold-body .link-btn { min-height: 24px; }
+.fold-body :is(sup, sub) { font-size: max(12px, 0.8em); }
 .cut-all { justify-self: start; }
 .cut-own { display: grid; gap: 8px; flex: 1; min-width: 0; }
 
@@ -319,6 +320,49 @@ a { color: var(--accent); }
 .samp-head strong { color: var(--text); font-weight: 600; }
 .samp-temp { display: grid; gap: 4px; min-width: 0; }
 .samp-temp p { margin: 0; }
+
+/* Training: the loss after every step, and what the model said before and after. */
+.teach-pic { margin: 0; display: grid; gap: 10px; min-width: 0; }
+.teach-pic > p { margin: 0; }
+.teach-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13.5px; color: var(--text-2); }
+.teach-loss { display: grid; gap: 4px; min-width: 0; }
+.teach-bars { display: flex; align-items: flex-end; gap: 4px; height: 112px; border-bottom: 1px solid var(--border-strong); }
+.teach-bars.tight { gap: 1px; }
+.teach-bars span { flex: 1 1 0; min-width: 0; background: var(--accent); border-radius: 3px 3px 0 0; }
+.teach-bars .gone { background: repeating-linear-gradient(45deg, var(--danger) 0 3px, transparent 3px 7px); }
+.teach-axis { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 12.5px; color: var(--text-2); }
+.teach-axis b { color: var(--text); }
+.teach-talk { margin: 0; display: grid; gap: 4px; }
+.teach-said { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 14px; }
+.teach-said dt { font-size: 12.5px; color: var(--text-2); }
+.teach-said dd { margin: 0; overflow-wrap: anywhere; max-height: 4.4em; overflow-y: auto; }
+.teach-why, .teach-sentence { flex-basis: 100%; margin: 0; }
+.teach-sentence { max-width: 82ch; overflow-wrap: anywhere; }
+/* What a workbench needs before it can do anything, with the way there. */
+.need { display: grid; gap: 6px; justify-items: start; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
+.need p, .need ol { margin: 0; }
+.need ol { padding-left: 20px; display: grid; gap: 4px; }
+
+/* Model builder: the parts of the model in the order the text goes through them. */
+.build-sizes { gap: 6px 12px; }
+.build-pic { margin: 0; display: grid; gap: 6px; min-width: 0; }
+.build-pic p { margin: 0; }
+.build-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; font-size: 14px; }
+.build-head strong { font-size: 19px; }
+.build-end { font-size: 12px; color: var(--text-2); text-align: center; }
+.build-stack { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; justify-items: center; }
+.build-block { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; min-width: min(170px, 100%); padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 13px; transition: width 0.2s; }
+.build-block.layer { background: var(--accent-soft); border-color: var(--accent); }
+.build-block small { font-size: 12px; color: var(--text-2); }
+.build-stack.tight { max-height: 300px; overflow-y: auto; }
+.build-stack.tight .build-block { padding: 1px 10px; font-size: 12px; }
+.build-line { flex-basis: 100%; margin: 0; max-width: 82ch; }
+.build-styles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 8px; }
+.build-style { display: grid; gap: 3px; align-content: start; width: 100%; height: 100%; padding: 9px 11px; text-align: left; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
+.build-style[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.build-style:hover { border-color: var(--accent); }
+.build-style span { color: var(--text-2); font-size: 12.5px; }
+@media (prefers-reduced-motion: reduce) { .build-block { transition: none; } }
 
 /* KV cache: the reader's tokens marked saved or new, and the work compared. */
 .cache-pic { margin: 0; display: grid; gap: 10px; min-width: 0; }

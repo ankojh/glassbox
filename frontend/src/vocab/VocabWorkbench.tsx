@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { trainingDataChanged, useTrainingLists } from "../data/changed";
 import { api } from "../api";
 import { Card, ErrorBox, Field, Loading } from "../components/ui";
 import { useLab } from "../store";
@@ -72,9 +73,7 @@ export function VocabWorkbench() {
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useTrainingLists(refresh);
 
   const datasets: AnyRec[] = corpusState?.datasets || [];
   const chosenDataset = datasets.find((d) => d.id === datasetChoice) || null;
@@ -87,6 +86,7 @@ export function VocabWorkbench() {
     setNotice(null);
     try {
       await fn();
+      trainingDataChanged();
     } catch (e: any) {
       setError(errText(e));
     } finally {

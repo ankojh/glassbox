@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { splitReady, splitTrouble, useTrainingLists } from "../data/changed";
 import { api, workspaceFetch } from "../api";
+import { openSection, sectionById } from "../shell/sections";
 import { Card, Check, ErrorBox, Field, Loading } from "../components/ui";
 
 type AnyRec = Record<string, any>;
@@ -135,7 +137,13 @@ export function PreferenceWorkbench() {
     }
   }, []);
 
-  useEffect(() => { void refreshEnv(); }, [refreshEnv]);
+  useTrainingLists(refreshEnv);
+  const [reading, setReading] = useState(false);
+  const refreshList = async () => {
+    setReading(true); setError(null);
+    await refreshEnv();
+    setReading(false);
+  };
 
   const run = useCallback(async (label: string, fn: () => Promise<AnyRec | void>, okMsg?: (r?: AnyRec) => string) => {
     if (busy) return;
@@ -378,6 +386,17 @@ export function PreferenceWorkbench() {
             {env?.reason === "model_unloaded" ? "Load a compatible model to use preference learning." : `Preference learning unavailable: ${env?.reason || "unknown"}`}
           </div>
         )}
+        {env && !datasets.some(splitReady) && (
+          <div className="need" data-testid="pref-needs-data">
+            <p><b>{splitTrouble(datasets) ?? (datasets.length ? "The text is not split yet." : "There are no example answers to learn from yet.")}</b> To get some that work:</p>
+            <ol>
+              <li>Open “{sectionById("corpus").label}” and press <b>Create corpus</b> to make an empty dataset.</li>
+              <li>Import the bundled <b>tiny-preferences</b> text. It holds pairs of a better and a worse answer.</li>
+              <li>Press <b>Generate grouped split</b>. The dataset then appears in the list below.</li>
+            </ol>
+            <button type="button" className="btn sm" onClick={() => openSection("corpus")}>{sectionById("corpus").label} →</button>
+          </div>
+        )}
         <div className="grid3" style={{ marginTop: 10 }}>
           <Field label="Local preference dataset (ticket 40 corpus)">
             <select className="input" aria-label="Preference dataset" value={datasetId} onChange={(e) => setDatasetId(e.target.value)}>
@@ -388,6 +407,7 @@ export function PreferenceWorkbench() {
                 </option>
               ))}
             </select>
+            <button type="button" className="btn sm" data-testid="pref-refresh" aria-disabled={reading || undefined} onClick={() => { if (!reading) void refreshList(); }}>{reading ? "Reading…" : "Refresh the list"}</button>
           </Field>
           <Field label="DPO β (editable)">
             <input className="input" aria-label="DPO beta" value={beta} onChange={(e) => setBeta(e.target.value)} />

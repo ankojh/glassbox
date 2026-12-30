@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { trainingDataChanged, useTrainingLists } from "../data/changed";
 import { api, setKnownModelRevision, workspaceFetch } from "../api";
 import { Card, Check, ErrorBox, Field, Loading } from "../components/ui";
 
@@ -148,7 +149,7 @@ export function AdaptWorkbench() {
     }
   }, [editsList]);
 
-  useEffect(() => { void refreshEnv(); }, [refreshEnv]);
+  useTrainingLists(refreshEnv);
 
   useEffect(() => {
     setMaskEdits({});
@@ -166,6 +167,7 @@ export function AdaptWorkbench() {
       const r: any = await fn();
       if (okMsg) setNotice(okMsg(r));
       await refreshEnv();
+      if (label !== "evaluate") trainingDataChanged();
     } catch (e: any) {
       setError(errText(e));
     } finally {

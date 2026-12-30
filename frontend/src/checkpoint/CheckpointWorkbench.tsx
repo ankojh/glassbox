@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { trainingDataChanged } from "../data/changed";
 import { api, setKnownModelRevision, workspaceFetch } from "../api";
 import { useLab } from "../store";
 import { Card, ErrorBox, Field, Loading } from "../components/ui";
@@ -90,6 +91,7 @@ export function CheckpointWorkbench({
       const r: any = await fn();
       if (noticeFn) setNotice(noticeFn(r || {}));
       await refresh();
+      trainingDataChanged();
     } catch (e: any) {
       setError(errText(e));
     } finally {

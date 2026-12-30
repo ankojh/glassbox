@@ -45,6 +45,8 @@ export function LineChart({
   const y = (v: number) => padT + (1 - (tr(v) - lo) / (hi - lo)) * (H - padT - padB);
   const colors = ["var(--accent)", "#d97706", "#16a34a", "#9333ea", "#dc2626", "#0891b2"];
   const ticks = [0, 0.5, 1].map((t) => lo + t * (hi - lo));
+  // Labels that would run into each other are left out evenly.
+  const every = xLabels ? Math.max(1, Math.ceil(((Math.max(...xLabels.map((l) => l.length), 1) * 7.5 + 6) * Math.max(1, n - 1)) / (W - padL - padR))) : 1;
   const yf = yFormat ?? ((v: number) => fmt(v, 2));
   return (
     <div ref={ref} style={{ position: "relative" }}>
@@ -81,8 +83,8 @@ export function LineChart({
             </g>
           );
         })}
-        {xLabels && n <= 40 && xLabels.map((l, i) => (
-          <text key={i} x={x(i)} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--text-3)">{l}</text>
+        {xLabels && n <= 40 && xLabels.map((l, i) => i % every === 0 && (
+          <text key={i} x={x(i)} y={H - 6} textAnchor={n > 1 && i === n - 1 ? "end" : "middle"} fontSize="12" fill="var(--text-3)">{l}</text>
         ))}
         {xLabels && n > 40 && [0, Math.floor(n / 2), n - 1].map((i) => (
           <text key={i} x={x(i)} y={H - 6} textAnchor={i === n - 1 ? "end" : "middle"} fontSize="12" fill="var(--text-3)">{xLabels[i]}</text>
