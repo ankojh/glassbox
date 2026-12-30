@@ -10,6 +10,7 @@ const P = await load("/src/flow/walk/plan.ts");
 const L = await load("/src/flow/walk/look.tsx");
 const Q = await load("/src/flow/walk/qkv3d.tsx");
 const C = await load("/src/flow/walk/cache3d.tsx");
+const D = await load("/src/flow/walk/look3d.tsx");
 const R = await load("/src/flow/walk/residual3d.tsx");
 const T = await load("/src/flow/walk/think3d.tsx");
 const { quizFor } = await load("/src/flow/walk/quizzes.ts");
@@ -696,6 +697,7 @@ const walkFor = (words, over = {}) => {
     sel: words.length > 1 ? 1 : 0,
     picks: [],
     opened: { slot: 0, head: 0, i: words.length - 1 },
+    me: `“${words[words.length - 1]}”`,
     rows: words.map((label, i) => ({ i, label, name: `“${label}”`, asks: i === words.length - 1 })),
     name: (i) => `“${words[i]}”`,
     setSel() {},
@@ -741,7 +743,8 @@ test("shares fold, picture and what cover score-to-share wording, blocked vs 0%,
   assert.match(visible, /Score 1\b/);
   assert.match(visible, /Score blocked/);
   assert.match(visible, /60%/);
-  const table = html.match(/<div class="w-scene-list"[\s\S]*?<\/table>/)?.[0] ?? "";
+  assert.doesNotMatch(html, /w-scene/, "3D waits in its fold");
+  const table = renderToString(h(D.Shares3D, { W: base() })).match(/<div class="w-scene-list"[\s\S]*?<\/table>/)?.[0] ?? "";
   for (const s of ["score 3", "score 1", "score 0.5"]) assert.ok(table.includes(s), s);
 
   const expectedRatio = Math.exp(3 - 1).toFixed(2);
@@ -849,7 +852,8 @@ test("level fold, picture and what show ratios on one scale, update with sel, no
   assert.match(visible, /Same scale: 0 to 40/);
   assert.match(visible, /The largest list was 5 times the size of the smallest\. After levelling, it is 1\.2 times\s*\./);
   assert.doesNotMatch(visible, /Largest, not drawn here/);
-  assert.match(visible, /The largest, “huge” \(#1\), is not drawn\./);
+  const in3d = (W) => plain(renderToString(h(Q.Level3D, { W, ...levels, mode: "both", other: W.sel })));
+  assert.match(in3d(make(1, partialRows)), /The largest, “huge” \(#1\), is not drawn\./);
   assert.match(visible, /Before 20/);
   assert.match(visible, /After 10/);
   assert.match(visible, /Before 40/);
@@ -862,7 +866,7 @@ test("level fold, picture and what show ratios on one scale, update with sel, no
   const switched = plain(renderToString(h(L.views.level.picture, { W: make(0) })));
   assert.match(switched, /Same scale: 0 to 100/);
   assert.match(switched, /“huge” #1 · compared/);
-  assert.doesNotMatch(switched, /is not drawn/);
+  assert.doesNotMatch(in3d(make(0)), /is not drawn/);
 
   const single = renderToString(h(L.views.level.picture, {
     W: walkFor(["only"], { more: { slot: 0, head: 0, pos: 0, levels: { before: [20], after: [10] } } }),

@@ -3,7 +3,10 @@ import { useDetail } from "../glass/attnShared";
 import { quotedWord } from "../glass/partShared";
 import type { InsideData } from "../journey/data";
 import type { Walk, Views, AttnWalk } from "./data";
-import { Addition, BidiStrip, Machine, Slider, Strip, Switch, Waiting, WordPicker } from "./kit";
+import { BidiStrip, Slider, Strip, Switch, Waiting, WordPicker } from "./kit";
+import { Extra, Key as Legend, Line } from "./StepFrame";
+import { Card, Clocks, Heights, Labelled, ListRow, Made, OurWords, Path } from "./look2d";
+import type { StepId } from "./plan";
 import "./look.css";
 
 import { groupVector } from "./math";
@@ -13,6 +16,7 @@ import {
   maskRowSummary,
   scoreScaleStats,
   shareExamples,
+  selectHeadSlice,
   softmaxByScore,
   subsetShareSummary,
   type MaskCellKind,
@@ -24,7 +28,6 @@ import {
   Level3D,
   matchFor,
   moreFor,
-  QkvContext,
   QkvVectors3D,
   ScoreProducts3D,
   TableFlow3D,
@@ -50,6 +53,10 @@ const sample = (a: number[]) => a.slice(0, 3).map((v) => fmt(v, 3)).join(", ") +
 const divisor = (d: InsideData) => Math.sqrt(d.dims.head_dim);
 const scaleFactor = (d: InsideData) => d.query.scale * divisor(d);
 const standard = (d: InsideData) => Math.abs(scaleFactor(d) - 1) < 1e-6;
+/** A name such as “a space” at the start of a sentence. */
+const first = (name: string) => name && name[0].toUpperCase() + name.slice(1);
+/** An edit’s own name, in words. */
+const editName = (type: string) => type === "attn_force" ? "attention held on one token" : type.replace(/_/g, " ");
 const place = (W: Walk, i: number) => W.name(i) + (W.j.flow.tokens.some(t => t.i !== i && t.text === W.j.flow.tokens[i].text) ? ` (#${i + 1})` : "");
 
 function Equation({ children }: { children: ReactNode }) {
@@ -128,15 +135,16 @@ function Level({ W }: Props) {
       <div className="wl-pairs-head"><b>Size of the token’s list</b><span>Same scale: 0 to {size(scale)}</span></div>
       <ul>{drawn.map(i => <SizePair key={i} W={W} i={i} before={before[i]} after={after[i]} scale={scale} mode={mode}
         note={i === W.pos ? "asking" : "compared"} />)}</ul>
-      {spread(before) && spread(after) && <p className="wl-caption">The largest list was <b>{spread(before)}</b> the size of the smallest. After levelling, it is <b>{spread(after)}</b>.</p>}
-      {other !== null && <WordPicker W={W} label="Compare with" selected={other} skip={W.pos} />}
     </section>
+    <Line>{spread(before) && spread(after) ? <>The largest list was <b>{spread(before)}</b> the size of the smallest. After levelling, it is <b>{spread(after)}</b>.</>
+      : <>Levelling takes this list from size <b>{size(before[W.pos])}</b> to <b>{size(after[W.pos])}</b>.</>}</Line>
+    {other !== null && <WordPicker W={W} label="Compare with" selected={other} skip={W.pos} />}
     <Switch label="Level the notes" value={mode} onChange={set} options={[
       { value: "both", label: "Compare both" },
       { value: "before", label: "Before" },
       { value: "after", label: "After levelling" },
     ]} />
-    <Level3D W={W} before={before} after={after} mode={mode} other={other} />
+    <Extra title="See it in 3D"><Level3D W={W} before={before} after={after} mode={mode} other={other} /></Extra>
   </>;
 }
 
@@ -155,9 +163,12 @@ function NormMath({ W }: Props) {
 // Match gives the lists after the positional turn. Undo it until the reader gets to RoPE.
 const original = unrotate;
 
-function posRole(W: Walk, phase: "pre" | "post") {
-  if (!W.has.rope) return W.has.learnedPlaces ? "Learned positions (no rotation)" : "Unrotated positions";
-  return phase === "pre" ? "Pre-position (before RoPE)" : "Post-position (after RoPE)";
+/** Where the numbers of a step come from. It opens "The exact numbers" of every step that follows one head. */
+function Where({ W, sel = false, turned }: Props & { sel?: boolean; turned?: boolean }) {
+  const layer = /^(layer|l\d|embed)/i.test(W.layer) ? W.layer : `Layer ${W.layer}`;
+  return <p>{layer}, head {W.opened.head}. {W.me} is token {W.pos + 1} of {W.T}{sel && W.sel !== W.pos && <>, {W.name(W.sel)} is token {W.sel + 1}</>}.
+    {turned !== undefined && <> {W.has.rope ? turned ? "These lists have been turned by place (RoPE)." : "These lists are shown before they are turned by place (RoPE)."
+      : W.has.learnedPlaces ? "This model added places to the tokens at the start, so nothing is turned here." : "Nothing is turned by place here."}</>}</p>;
 }
 
 function Query({ W }: Props) {
@@ -168,18 +179,15 @@ function Query({ W }: Props) {
   const { notes, query } = d;
   const col = picked?.key === scope ? picked.col : 0;
   return <>
-    <QkvContext W={W} role={`Query (ask) · ${posRole(W, "pre")}`} tone="pre" />
-    <p className="wl-lead">{W.me} asks <span>“What do I need?”</span></p>
-    <Machine input={{ label: `${W.dim} notes`, values: notes }} table="Learned Q table"
-      output={{ label: "Question (Q)", values: query, caption: `${query.length} numbers` }} />
-    <QkvVectors3D
-      W={W}
-      stage="query"
-      queryVec={query}
-      selectedComp={col}
-      onSelectComp={(c) => setPicked({ key: scope, col: c })}
-      roleNote={<>Row 1 of 3: the <b>Query</b> vector before Key or Value are revealed.</>}
-    />
+    <Made via="a learned table turns them into" from={<ListRow name={<>Notes of <bdi>{W.me}</bdi></>} note={`${W.dim} numbers`} values={notes} />}>
+      <Card kind="q" owner={W.me} values={query} />
+      <OurWords />
+    </Made>
+    <Line>{first(W.meLong)} needs something it doesn’t have yet. Its question, the <b>query</b>, is a list of {query.length} numbers.</Line>
+    <Extra title="See it in 3D">
+      <QkvVectors3D W={W} stage="query" queryVec={query} selectedComp={col} onSelectComp={(c) => setPicked({ key: scope, col: c })}
+        roleNote="Only the question so far. The label and the offer join it in the next steps." />
+    </Extra>
   </>;
 }
 
@@ -188,20 +196,21 @@ function Key({ W }: Props) {
   const [picked, setPicked] = useState<{ key: string; col: number } | null>(null);
   const ins = W.ins, more = moreFor(W), match = matchFor(W);
   const col = picked?.key === scope ? picked.col : 0;
+  if (!ins || !more) return waiting;
+  const label = match && original(match.key, ins, W.sel);
   return <>
-    <QkvContext W={W} role={`Query + Key · ${posRole(W, "pre")}`} showSel tone="key" />
+    {W.has.several && <Labelled W={W} />}
+    <div className="wq-pair">
+      <Card kind="q" owner={W.me} values={more.query} />
+      {label ? <Card kind="k" owner={W.name(W.sel)} values={label} /> : waiting}
+    </div>
+    <Line>{W.has.several ? "Every token wears a label" : "The token wears a label of its own"}, the <b className="wl-key">key</b>. It has {more.query.length} numbers too, so the question can be checked against it.</Line>
+    <OurWords />
     <WordPicker W={W} label="See the label for" />
-    {ins && more && match ? <>
-      <QkvVectors3D
-        W={W}
-        stage="key"
-        queryVec={more.query}
-        keyVec={original(match.key, ins, W.sel)}
-        selectedComp={col}
-        onSelectComp={(c) => setPicked({ key: scope, col: c })}
-        roleNote={<>Row 2 of 3: <b className="wl-key">Key</b> on {W.name(W.sel)} lines up straight under the Query on the same {more.query.length} component slots. Value is still separate.</>}
-      />
-    </> : waiting}
+    {label && <Extra title="See it in 3D">
+      <QkvVectors3D W={W} stage="key" queryVec={more.query} keyVec={label} selectedComp={col} onSelectComp={(c) => setPicked({ key: scope, col: c })}
+        roleNote={<>The label on {W.name(W.sel)} lines up under the question, number by number. The offer is still separate.</>} />
+    </Extra>}
   </>;
 }
 
@@ -212,42 +221,36 @@ function Value({ W }: Props) {
   const ins = W.ins, more = moreFor(W), match = matchFor(W);
   const col = picked?.key === scope ? picked.col : 0;
   const own = W.sel === W.pos;
-  const qVec = ins && more && match
+  if (!ins || !more) return waiting;
+  const qVec = match
     ? (view === "compare" || own ? more.query : original(match.own_query, ins, W.sel))
     : [];
-  const kVec = ins && match
+  const kVec = match
     ? original(view === "own" && own ? ins.query.own_key : match.key, ins, W.sel)
     : [];
-  const vVec = ins && match
+  const vVec = match
     ? (view === "own" && own ? ins.query.own_value : match.value)
     : [];
   return <>
-    <QkvContext W={W} role={`Query · Key · separate Value · ${posRole(W, "pre")}`} showSel tone="value" />
-    <div className="wl-controls-row">
+    {match ? <div className="wq-pair">
+      <Card kind="q" owner={view === "own" ? W.name(W.sel) : W.me} values={qVec} />
+      <Card kind="k" owner={W.name(W.sel)} values={kVec} />
+      <p className="wq-meet">These two are checked against each other. That sets <b>how much</b> to take.</p>
+      <Card kind="v" owner={W.name(W.sel)} values={vVec} />
+    </div> : waiting}
+    <Line>The <b>query</b> asks. The <b className="wl-key">key</b> is what it is checked against. The <b className="wl-value">value</b> is what gets handed over.</Line>
+    <OurWords />
+    <div className="w-lead-tools">
       <WordPicker W={W} label="Compare with" />
-      <Switch label="Which vectors to show" value={view} onChange={setView} options={[
-        { value: "compare", label: `${W.me} → ${W.name(W.sel)}` },
-        { value: "own", label: `${W.name(W.sel)}’s own Q/K/V` },
+      <Switch label="Whose question to show" value={view} onChange={setView} options={[
+        { value: "compare", label: `${W.me} asks ${W.name(W.sel)}` },
+        { value: "own", label: `All three of ${W.name(W.sel)}` },
       ]} />
     </div>
-    <div className="wl-three wl-role-cards">
-      <div className="wl-role-card is-q"><b>Query</b><small>Ask · in dot product</small></div>
-      <div className="wl-role-card is-k"><b className="wl-key">Key</b><small>Be found · in dot product</small></div>
-      <div className="wl-role-card is-v"><b className="wl-value">Value</b><small>Give · never in dot product</small></div>
-    </div>
-    {ins && more && match ? <>
-      <QkvVectors3D
-        W={W}
-        stage="value"
-        queryVec={qVec}
-        keyVec={kVec}
-        valueVec={vVec}
-        selectedComp={col}
-        onSelectComp={(c) => setPicked({ key: scope, col: c })}
-        roleNote={<>Row 3 of 3: <b className="wl-value">Value</b> (size {fmt(Math.hypot(...vVec))}) is drawn separately on the same axis. It is <b>never</b> rotated and <b>never</b> enters the Query · Key dot product.</>}
-      />
-      <p className="wl-caption">The question meets the <b className="wl-key">label</b>. Only the <b className="wl-value">offer</b> is carried forward once shares are set.</p>
-    </> : waiting}
+    {match && <Extra title="See it in 3D">
+      <QkvVectors3D W={W} stage="value" queryVec={qVec} keyVec={kVec} valueVec={vVec} selectedComp={col} onSelectComp={(c) => setPicked({ key: scope, col: c })}
+        roleNote={<>The offer (size {fmt(Math.hypot(...vVec))}) has a row of its own. It never takes part in the comparison{W.has.rope && " and is never turned by place"}.</>} />
+    </Extra>}
   </>;
 }
 
@@ -267,27 +270,27 @@ function Table({ W }: Props) {
   if (!more) return waiting;
   if (!start) return <Strip label="Question · the table is unavailable" values={more.query} />;
   return <>
-    <QkvContext W={W} role={`Learned Q table · entry ${n ?? start.n}`} tone="pre" />
-    <label className="w-word-picker">Question entry (from 0)
-      <select value={n} disabled={W.j.locked} onChange={e => setChoiceState({ key: scope, n: +e.target.value })}>
-        {more.query.map((v, i) => <option key={i} value={i}>{i} · {fmt(v)}</option>)}
-      </select>
-    </label>
     {made ? <>
-      <TableFlow3D W={W} made={made} activeRow={activeRow} onSelectRow={(idx) => setActiveState({ key: rowScope, idx })} />
       <div className="wl-products">
-        <div className="w-note"><span>Note</span><span>× Weight</span><span>Product</span></div>
-        {made.parts.map((p, k) => <button key={p.i} type="button" className={k === activeRow ? "wl-prod-btn is-on" : "wl-prod-btn"} aria-pressed={k === activeRow} title={`Note ${p.i + 1}`} onClick={() => setActiveState({ key: rowScope, idx: k })}>
+        <p className="wq-heading"><b>Number {made.n + 1}</b> of the question from <bdi>{W.me}</bdi></p>
+        <div className="w-note"><span>Note</span><span>× Weight</span><span /><span>Product</span></div>
+        {made.parts.map((p, k) => <button key={p.i} type="button" className={k === activeRow ? "wl-prod-btn is-on" : "wl-prod-btn"} aria-pressed={k === activeRow} title={`Note ${p.i + 1}`} aria-label={`Note ${p.i + 1}: ${fmt(p.x, 3)} times ${fmt(p.w, 3)} is ${fmt(p.product)}`} onClick={() => setActiveState({ key: rowScope, idx: k })}>
           <span>#{p.i + 1} · {fmt(p.x, 3)}</span><span className="wl-weight">× {fmt(p.w, 3)}</span>
           <i className={p.product < 0 ? "wl-neg" : ""} style={{ width: Math.abs(p.product) / peak(made.parts.map(x => x.product)) * 100 + "%" }} />
           <b>{fmt(p.product)}</b>
         </button>)}
-        {made.rest_n > 0 && <div><span>Other {made.rest_n} products together</span><b>{fmt(made.rest)}</b></div>}
+        {made.rest_n > 0 && <div><span>The other {made.rest_n} together</span><b>{fmt(made.rest)}</b></div>}
         {(made.bias !== 0 || W.ins?.biases?.includes("q")) && <div><span>Learned offset (bias)</span><b>{fmt(made.bias)}</b></div>}
+        <div className="wq-total"><span>All added up</span><b>{fmt(made.total)}</b></div>
       </div>
-      <Equation><Term value={fmt(made.total)} label={`Sum for entry q[${made.n}]`} /></Equation>
-      <p className="wl-sum-line">{made.parts.slice(0, 3).map((p, i) => i ? signed(p.product) : fmt(p.product)).join("")}{made.parts.length > 3 || made.rest_n > 0 ? " + …" : ""}{made.bias ? signed(made.bias) : ""} = <b>{fmt(made.total)}</b></p>
-      <p className="w-note">{made.matches ? "Top contributors by size; remaining terms and bias are kept so the total matches the recorded pre-position query entry." : "This table sum differs from the recorded question."}</p>
+      <Line>{W.dim} notes, each times its own learned <b>weight</b>, add up to <b>{fmt(made.total)}</b>. The label and the offer have tables of their own.</Line>
+      <label className="w-word-picker">Make another number
+        <select value={n} disabled={W.j.locked} onChange={e => setChoiceState({ key: scope, n: +e.target.value })}>
+          {more.query.map((v, i) => <option key={i} value={i}>{i + 1} · {fmt(v)}</option>)}
+        </select>
+      </label>
+      {!made.matches && <p className="w-note" role="status">This table’s sum differs from the recorded question.</p>}
+      <Extra title="See it in 3D"><TableFlow3D W={W} made={made} activeRow={activeRow} onSelectRow={(idx) => setActiveState({ key: rowScope, idx })} /></Extra>
     </> : error ? <p role="alert">{error}</p> : waiting}
   </>;
 }
@@ -300,10 +303,9 @@ function Position({ W }: Props) {
   if (!W.ins || !rope) return waiting;
   if (!rope.enabled || !rope.speeds?.length) {
     return <>
-      <QkvContext W={W} role="Learned positions · rotation skipped" showSel tone="neutral" />
       <div className="wl-skip-rope" role="status">
-        <b>No rotation is applied in this model.</b>
-        <p className="w-note">Position information was added to each token’s embedding before layer 0, so Query, Key and Value stay unrotated here.</p>
+        <b>This model turns nothing by place.</b>
+        <p className="w-note">Places were added to each token’s first list, before the first layer. The question, label and offer are not turned here.</p>
       </div>
     </>;
   }
@@ -315,12 +317,14 @@ function Position({ W }: Props) {
   const diff = Math.abs(keys[W.pos].position - keys[W.sel].position);
   const angle = Math.acos(Math.max(-1, Math.min(1, Math.cos(diff * speeds[pair])))) * 180 / Math.PI;
   return <>
-    <QkvContext W={W} role={`RoPE turn · pair ${pair + 1}/${speeds.length}`} showSel tone="post" />
+    <Clocks W={W} speed={speeds[pair]} shift={shift} />
+    <Line>{W.sel === W.pos ? <>Every place turns a hand a little further, so the turn says where a token stands. This is <b>RoPE</b>.</>
+      : <>Every place turns the hand a little further. {fmt(diff)} {diff === 1 ? "place" : "places"} apart means <b>{fmt(angle, angle < 10 ? 2 : 0)}° between the turns</b>. This is <b>RoPE</b>.</>}</Line>
     <WordPicker W={W} label="Compare turns with" />
-    <TurnPicture W={W} pair={pair} shift={shift} />
-    <p className="wl-caption">{fmt(diff)} places apart · <b>{fmt(angle)}° between the turns</b> · <span className="wl-value">Value unrotated</span></p>
-    <Slider label="Hand · fast to slow" value={pair} max={speeds.length - 1} onChange={(v) => setHandState({ key: scope, v })} format={i => `${i + 1} of ${speeds.length}`} />
+    <Slider label="Which hand, fast to slow" value={pair} max={speeds.length - 1} onChange={(v) => setHandState({ key: scope, v })} format={i => `${i + 1} of ${speeds.length}`} />
     <Slider label="Move the whole text along" value={shift} max={20} onChange={(v) => setShiftState({ key: scope, v })} format={n => "+" + n} />
+    {W.sel !== W.pos && <Legend items={[{ color: "var(--fi-ink)", label: "Turn of the question", shape: "line" }, { color: blue, label: "Turn of the label, dotted beside the question", shape: "line" }]} />}
+    <Extra title="See it in 3D"><TurnPicture W={W} pair={pair} shift={shift} /></Extra>
   </>;
 }
 
@@ -331,9 +335,8 @@ function Score({ W }: Props) {
   const m = matchFor(W);
   const maxCols = 24;
   if (!m) return <>
-    <QkvContext W={W} role={posRole(W, "post")} showSel tone="post" />
-    <WordPicker W={W} label="Try the label on" />
     {waiting}
+    <WordPicker W={W} label="Try the label on" />
   </>;
   const order = m.products.map((v, i) => ({ i, v })).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
   const limit = limitState?.key === scope ? limitState.n : order.length;
@@ -360,38 +363,39 @@ function Score({ W }: Props) {
   const kv = m.key[compIdx] ?? 0;
   const pv = m.products[compIdx] ?? 0;
   return <>
-    <QkvContext W={W} role={`Dot product · ${posRole(W, "post")}`} showSel tone="post" />
-    <WordPicker W={W} label="Try the label on" />
-    <ScoreProducts3D W={W} match={m} selectedCol={selectedCol} onSelectCol={pickCol} />
-    <div className="wl-mult-card" role="group" aria-label="Selected component multiplication">
-      <div className="wl-mult-head">
-        <span>Component <b>c{compIdx}</b>{grouped.grouped ? ` (in slot c${rangeStart}–${rangeEnd - 1})` : ""}</span>
-        <div className="wl-mult-nav">
-          <button type="button" className="w-quiet" disabled={compIdx <= 0} aria-label="Previous component" onClick={() => setCompState({ key: scope, idx: compIdx - 1 })}>‹</button>
-          <button type="button" className="w-quiet" disabled={compIdx >= m.products.length - 1} aria-label="Next component" onClick={() => setCompState({ key: scope, idx: compIdx + 1 })}>›</button>
-        </div>
-      </div>
-      <div className="wl-mult-eq" aria-live="polite">
-        <span>{fmt(qv, 3)}<small>Query {W.me}</small></span>
-        <b>×</b>
-        <span className="wl-key">{fmt(kv, 3)}<small>Key {W.name(W.sel)}</small></span>
-        <b>=</b>
-        <span className={pv >= 0 ? "wl-ink" : "wl-weight"}>{fmt(pv, 3)}<small>Product</small></span>
-      </div>
-      <p className="w-note">Contributes <b>{fmt(pv, 3)}</b> toward the full dot product of <b>{fmt(m.dot, 2)}</b>. Value never enters this sum.</p>
-    </div>
     <div className="wl-products">
-      <div className="w-note"><span>Query</span><span>× Key</span><span>Product</span></div>
-      {topShown.map(({ i, v }) => <button key={i} type="button" className={i === compIdx ? "wl-prod-btn is-on" : "wl-prod-btn"} aria-pressed={i === compIdx} title={`Component c${i}`} onClick={() => setCompState({ key: scope, idx: i })}>
-        <span>c{i} · {fmt(m.query[i])}</span><span className="wl-key">× {fmt(m.key[i])}</span>
+      <div className="w-note"><span>Question</span><span>× Label</span><span /><span>Product</span></div>
+      {topShown.map(({ i, v }) => <button key={i} type="button" className={i === compIdx ? "wl-prod-btn is-on" : "wl-prod-btn"} aria-pressed={i === compIdx} title={`Pair ${i + 1}`} aria-label={`Pair ${i + 1}: ${fmt(m.query[i])} times ${fmt(m.key[i])} is ${fmt(v)}`} onClick={() => setCompState({ key: scope, idx: i })}>
+        <span>{fmt(m.query[i])}</span><span className="wl-key">× {fmt(m.key[i])}</span>
         <i className={v < 0 ? "wl-neg" : ""} style={{ width: Math.abs(v) / barMax * 100 + "%" }} />
         <b>{fmt(v)}</b>
       </button>)}
-      {n > 3 && <div><span>Next {n - 3} together</span><b>{fmt(sum(order.slice(3, n).map(x => x.v)))}</b></div>}
+      {n > 3 && <div><span>The next {n - 3} together</span><b>{fmt(sum(order.slice(3, n).map(x => x.v)))}</b></div>}
+      <div className="wq-total"><span>{n === order.length ? `All ${n} products added up` : `${n} of ${order.length} products so far`}</span><b>{fmt(running, 1)}</b></div>
     </div>
-    <Equation><Term value={fmt(running, 1)} label={`Sum of ${n} of ${order.length} products`} /></Equation>
-    <p className="wl-sum-line">{topShown.map((x, i) => i ? signed(x.v) : fmt(x.v)).join("")}{n > 3 ? signed(sum(order.slice(3, n).map(x => x.v))) : ""} ≈ <b>{fmt(running, 1)}</b></p>
+    <Line>Multiply the question from {W.me} with the label on {W.name(W.sel)}, pair by pair, and add up: <b>{fmt(m.dot, 1)}</b>. A bigger sum means a better fit.</Line>
+    <WordPicker W={W} label="Try the label on" />
     <Slider label="Add one pair at a time" value={n} min={1} max={order.length} onChange={(v) => setLimitState({ key: scope, n: v })} />
+    <Extra title="Look at one pair">
+      <div className="wl-mult-card" role="group" aria-label="The chosen pair">
+        <div className="wl-mult-head">
+          <span>Pair <b>{compIdx + 1}</b> of {m.products.length}</span>
+          <div className="wl-mult-nav">
+            <button type="button" className="w-quiet" disabled={compIdx <= 0} aria-label="Previous pair" onClick={() => setCompState({ key: scope, idx: compIdx - 1 })}>‹</button>
+            <button type="button" className="w-quiet" disabled={compIdx >= m.products.length - 1} aria-label="Next pair" onClick={() => setCompState({ key: scope, idx: compIdx + 1 })}>›</button>
+          </div>
+        </div>
+        <div className="wl-mult-eq" aria-live="polite">
+          <span>{fmt(qv, 3)}<small>Question {W.me}</small></span>
+          <b>×</b>
+          <span className="wl-key">{fmt(kv, 3)}<small>Label {W.name(W.sel)}</small></span>
+          <b>=</b>
+          <span className={pv >= 0 ? "wl-ink" : "wl-weight"}>{fmt(pv, 3)}<small>Product</small></span>
+        </div>
+        <p className="w-note">This adds <b>{fmt(pv, 3)}</b> to the full sum of <b>{fmt(m.dot, 2)}</b>. The offer never enters it.{grouped.grouped && <> In 3D it is part of the bar for pairs {rangeStart + 1}–{rangeEnd}.</>}</p>
+      </div>
+    </Extra>
+    <Extra title="See it in 3D"><ScoreProducts3D W={W} match={m} selectedCol={selectedCol} onSelectCol={pickCol} /></Extra>
   </>;
 }
 
@@ -400,17 +404,10 @@ function Reach({ W }: Props) {
   const qSize = more?.reach.size ?? 0;
   const reachVal = more?.reach.keys[W.sel]?.[0] ?? 0;
   return <>
-    <QkvContext W={W} role={`Projection · ${posRole(W, "post")}`} showSel tone="post" />
+    {more ? <Heights W={W} size={qSize} reach={(i) => more.reach.keys[i]?.[0] ?? 0} /> : waiting}
+    {more && match && <Line>The label on {W.name(W.sel)} reaches <b>{fmt(reachVal)}</b> along the question. Times the question’s length, {fmt(qSize, 1)}, that is the same sum: <b>{fmt(match.dot, 1)}</b>.</Line>}
     <WordPicker W={W} label="Measure the label on" />
-    {more && match ? <>
-      <ReachPicture W={W} />
-      <Equation>
-        <Term value={fmt(reachVal)} label="Reach (along Q)" tone="wl-key" /> ×
-        <Term value={fmt(qSize, 1)} label="Question size (‖Q‖)" /> ≈
-        <Term value={fmt(match.dot, 1)} label="Dot product" />
-      </Equation>
-      <p className="w-note">What the 3D view omits: only height along the question axis is exact. The remaining {Math.max(0, (W.ins?.dims.head_dim ?? 1) - 1)} perpendicular dimensions are compressed into two sideways axes, and Value is excluded.</p>
-    </> : waiting}
+    {more && match && <Extra title="See it in 3D"><ReachPicture W={W} /></Extra>}
   </>;
 }
 
@@ -446,43 +443,49 @@ function Scores({ W }: Props) {
   const softScaled = softmaxByScore(keys, false);
   const activeSoft = mode === "raw" ? softRaw : softScaled;
   const edited = !d.checks.attention;
-  const scaleLabel = scaled ? `√${d.dims.head_dim}` : "Scale";
   const stats = scoreScaleStats(keys, W.rows.map(r => r.i), mode === "raw");
   const hasPartial = W.rows.length < W.T;
 
+  const tall = Math.max(1e-12, ...W.rows.flatMap(({ i }) => [mode !== "scaled" ? Math.abs(keys[i].dot) : 0, mode !== "raw" ? Math.abs(keys[i].score) : 0]));
+  const negative = W.rows.some(({ i }) => keys[i].dot < 0);
+  const bar = (v: number, cls: string) => {
+    const w = Math.min(1, Math.abs(v) / tall) * (negative ? 50 : 100);
+    return <span className={negative ? "is-signed" : undefined}><i className={cls} style={{ width: `${w}%`, marginLeft: `${negative ? 50 - (v < 0 ? w : 0) : 0}%` }} /></span>;
+  };
   return <>
-    <div className="wl-ctx">
-      <span className="wl-chip">Axis: <b>signed score</b> (separate from %)</span>
-      {edited && <span className="wl-chip wl-chip-warn">Edited · recorded shares differ from softmax</span>}
-      {hasPartial && <span className="wl-chip">Showing <b>{W.rows.length} of {W.T}</b> tokens</span>}
-    </div>
+    <ul className="wq-scores" aria-label="The sum and the score of each token">
+      {W.rows.map(({ i, label }) => <li key={i} className={i === best.i ? "is-best" : ""}>
+        <span><bdi>{label}</bdi></span>
+        <span className="wq-two" aria-hidden="true">{mode !== "scaled" && bar(keys[i].dot, "is-sum")}{mode !== "raw" && bar(keys[i].score, "is-score")}</span>
+        <span className="wq-from-to">{mode !== "scaled" && <span><span className="w-sr">Sum </span>{fmt(keys[i].dot, 1)}</span>}{mode === "both" && " → "}{mode !== "raw" && <b><span className="w-sr">Score </span>{fmt(keys[i].score)}</b>}</span>
+      </li>)}
+    </ul>
+    <Line>{scaled ? <>Every sum is divided by {fmt(divisor(d))}</> : <>Every sum is multiplied by {fmt(d.query.scale, 4)}</>}, so big leads shrink. {first(W.bestName)} goes from {fmt(best.dot, 1)} to a <b>score</b> of <b>{fmt(best.score)}</b>.</Line>
     <Switch label="Scale the sums" value={mode} onChange={set} options={[
       { value: "both", label: "Compare both" },
-      { value: "scaled", label: scaled ? "Divide" : "Model scale" },
-      { value: "raw", label: "Without scaling" },
+      { value: "scaled", label: scaled ? "Divided" : "Scaled" },
+      { value: "raw", label: "Not scaled" },
     ]} />
-    <Equation>
-      <Term value={fmt(best.dot, 1)} label={`Raw dot (${place(W, best.i)})`} />
-      {mode !== "raw" && <>
-        {scaled ? "÷" : "×"}
-        <Term value={fmt(scaled ? divisor(d) : d.query.scale, 4)} label={scaleLabel} /> ≈
-        <Term value={fmt(best.score)} label="Scaled score" />
-      </>}
-      <Term
-        value={activeSoft.allBlocked ? "—" : pct(activeSoft.shares[best.i])}
-        label={mode === "raw" ? "Softmax (raw dot)" : "Softmax by score"}
-        tone="wl-key"
-      />
-      {edited && <Term value={pct(best.w)} label="Used after edit" tone="wl-value" />}
-    </Equation>
-    <Scores3D W={W} mode={mode} />
-    <section className="wl-sep-shares" aria-label="Resulting softmax shares (separate 0% to 100% axis)">
+    <Legend items={[mode !== "scaled" && { color: "var(--fi-line)", label: "Sum of the products" }, mode !== "raw" && { color: blue, label: "Score" }]} />
+    {hasPartial && <p className="w-note">Showing {W.rows.length} of {W.T} tokens.</p>}
+    <Extra title="What does scaling change?">
+      <Equation>
+        <Term value={fmt(best.dot, 1)} label={`Sum (${place(W, best.i)})`} />
+        {mode !== "raw" && <>
+          {scaled ? "÷" : "×"}
+          <Term value={fmt(scaled ? divisor(d) : d.query.scale, 4)} label={scaled ? `√${d.dims.head_dim}` : "Scale"} /> ≈
+          <Term value={fmt(best.score)} label="Score" />
+        </>}
+        <Term value={activeSoft.allBlocked ? "—" : pct(activeSoft.shares[best.i])} label={mode === "raw" ? "Share without scaling" : "Share it leads to"} tone="wl-key" />
+        {edited && <Term value={pct(best.w)} label="Share used after the edit" tone="wl-value" />}
+      </Equation>
+    <section className="wl-sep-shares" aria-label="The shares these numbers lead to">
       <div className="wl-sep-head">
-        <span><b>Separate axis · Softmax share (0% to 100%)</b> {mode === "raw" ? "from unscaled dots" : "from scaled scores"}</span>
-        <span className="w-note">{mode === "both" ? `Unscaled top share: ${softRaw.allBlocked ? "—" : pct(softRaw.shares[best.i])}` : "Not mixed with signed score axis"}</span>
+        <span><b>Shares of attention, 0% to 100%,</b> {mode === "raw" ? "from the sums as they are" : "from the scores"}</span>
+        {mode === "both" && <span className="w-note">Without scaling, the top share would be {softRaw.allBlocked ? "—" : pct(softRaw.shares[best.i])}</span>}
       </div>
       {activeSoft.allBlocked ? (
-        <p className="w-note" role="status">Every token is blocked, so no softmax share can be assigned.</p>
+        <p className="w-note" role="status">Every token is blocked, so no share can be given.</p>
       ) : (
         <div className="wl-bars">
           {W.rows.map(({ i, label }) => {
@@ -510,11 +513,13 @@ function Scores({ W }: Props) {
         </div>
       )}
       <p className="w-note wl-scale">
-        <span>0% to 100% proportion scale{hasPartial ? ` · Showing ${W.rows.length} of ${W.T} tokens (not re-normalized)` : ""}.</span>
-        {stats.blockedShown > 0 && <span>Blocked tokens are marked instead of 0%.</span>}
-        {edited && <span>Recorded shares after edits are shown on the Shares step.</span>}
+        {hasPartial && <span>Showing {W.rows.length} of {W.T} tokens, so these need not add up to 100%.</span>}
+        {stats.blockedShown > 0 && <span>Blocked tokens are marked and get no share.</span>}
+        {edited && <span>An edit changes the shares. The step “Softmax” shows what was used.</span>}
       </p>
     </section>
+    </Extra>
+    <Extra title="See it in 3D"><Scores3D W={W} mode={mode} /></Extra>
   </>;
 }
 
@@ -531,31 +536,17 @@ function Mask({ W }: Props) {
   const hasHidden = mask.hidden.length > 0;
   const hasWindow = Boolean(mask.window);
   const hasAhead = summary.byReason.ahead > 0 || rows.some(r => rows.some(c => maskCellState(mask, r.i, c.i, at) === "ahead"));
+  const drawn = (kind: MaskCellKind) => rows.some(r => rows.some(c => maskCellState(mask, r.i, c.i, at, W.pos, query.keys) === kind));
   const reasonParts: string[] = [];
-  if (summary.byReason.later > 0) reasonParts.push(`${summary.byReason.later} later`);
-  if (summary.byReason.hidden > 0) reasonParts.push(`${summary.byReason.hidden} hidden`);
-  if (summary.byReason.window > 0) reasonParts.push(`${summary.byReason.window} outside window`);
-  if (summary.byReason.ahead > 0) reasonParts.push(`${summary.byReason.ahead} place ahead`);
+  if (summary.byReason.later > 0) reasonParts.push(`${summary.byReason.later} that ${summary.byReason.later === 1 ? "comes" : "come"} later`);
+  if (summary.byReason.hidden > 0) reasonParts.push(`${summary.byReason.hidden} hidden by an edit`);
+  if (summary.byReason.window > 0) reasonParts.push(`${summary.byReason.window} too far back`);
+  if (summary.byReason.ahead > 0) reasonParts.push(`${summary.byReason.ahead} with a place number ahead`);
   const isMeasuredRow = chosen.i === W.pos;
 
   return <>
-    <div className="wl-ctx">
-      <span className="wl-chip">{mask.causal ? "Causal mask on" : "Causal mask off"}</span>
-      {hasWindow && <span className="wl-chip">Window: <b>{mask.window}</b></span>}
-      {hasHidden && <span className="wl-chip wl-chip-warn">Hidden: <b>{mask.hidden.length}</b></span>}
-      {rows.length < W.T && <span className="wl-chip">Showing <b>{rows.length} of {W.T}</b> tokens</span>}
-    </div>
-    <p className="wl-caption">Pick a row. Filled squares are allowed; patterned symbols are blocked (never treated as measured zeros).</p>
-    <ul className="wl-mask-legend" aria-label="Mask cell key">
-      <li><i className="wl-cell wl-open" aria-hidden="true" />Allowed</li>
-      <li><i className="wl-cell wl-open-zero" aria-hidden="true">0</i>Allowed, measured 0%</li>
-      <li><i className="wl-cell wl-blocked-later" aria-hidden="true">×</i>Blocked: later</li>
-      {hasHidden && <li><i className="wl-cell wl-blocked-hidden" aria-hidden="true">⊘</i>Blocked: hidden</li>}
-      {hasWindow && <li><i className="wl-cell wl-blocked-window" aria-hidden="true">↔</i>Blocked: window</li>}
-      {hasAhead && <li><i className="wl-cell wl-blocked-ahead" aria-hidden="true">›</i>Blocked: ahead</li>}
-    </ul>
     <div className="wl-grid-scroll">
-      <div className="wl-grid wl-mask-grid" role="group" aria-label="Attention eligibility matrix">
+      <div className="wl-grid wl-mask-grid" role="group" aria-label="Which tokens each token may look at">
         <div className="w-note"><span>Token</span>{rows.map(r => <small key={r.i} title={place(W, r.i)}>{r.i + 1}</small>)}</div>
         {rows.map(({ i, label }) => <button key={i} type="button" aria-pressed={i === chosen.i} onClick={() => setChoiceState({ key: scope, i })}>
           <span title={place(W, i)}><small>{i + 1}</small> <bdi>{label}</bdi></span>
@@ -567,17 +558,21 @@ function Mask({ W }: Props) {
         </button>)}
       </div>
     </div>
-    <p className="wl-mask-summary" aria-live="polite">
-      {place(W, chosen.i)} can see <b>{summary.allowed} of {summary.total}</b> tokens
-      {summary.blocked > 0 ? <> ({summary.blocked} blocked: {reasonParts.join(", ")})</> : " (none blocked)"}.
-      {isMeasuredRow && summary.measuredZeroCount !== null && (
-        summary.measuredZeroCount > 0
-          ? <> Among the allowed tokens, <b>{summary.measuredZeroCount}</b> measured 0% attention share.</>
-          : <> None of the allowed tokens measured an exact 0% share.</>
-      )}
-    </p>
-    {!isMeasuredRow && <p className="w-note">Measured attention shares (and exact 0% entries) are only recorded for the asking token, {place(W, W.pos)}. Other rows show eligibility only.</p>}
-    {rows.length < W.T && <p className="w-note">Grid displays {rows.length} of {W.T} tokens; counts above cover all {W.T} tokens.</p>}
+    <Line>{first(place(W, chosen.i))} may look at <b>{summary.allowed} of {summary.total}</b> tokens
+      {summary.blocked > 0 ? <>. Crossed out: {reasonParts.join(", ")}.</> : isMeasuredRow && W.T > 1 ? ". Nothing comes after it." : "."}</Line>
+    <p className="w-note">{W.has.several && "Pick a row to see what that token may look at. "}{isMeasuredRow && summary.measuredZeroCount !== null ? summary.measuredZeroCount > 0
+      ? <>Of the allowed tokens, <b>{summary.measuredZeroCount}</b> got a share of exactly 0%.</>
+      : <>None of the allowed tokens got a share of exactly 0%.</>
+      : !isMeasuredRow && <>The run records shares only for {place(W, W.pos)}, so this row shows only what is allowed.</>}</p>
+    <ul className="wl-mask-legend" aria-label="What the squares mean">
+      <li><i className="wl-cell wl-open" aria-hidden="true" />Allowed</li>
+      {drawn("open-zero") && <li><i className="wl-cell wl-open-zero" aria-hidden="true">0</i>Allowed, but got 0%</li>}
+      {drawn("later") && <li><i className="wl-cell wl-blocked-later" aria-hidden="true">×</i>Comes later</li>}
+      {hasHidden && <li><i className="wl-cell wl-blocked-hidden" aria-hidden="true">⊘</i>Hidden by an edit ({mask.hidden.length})</li>}
+      {hasWindow && <li><i className="wl-cell wl-blocked-window" aria-hidden="true">↔</i>Too far back (this layer sees {mask.window} places)</li>}
+      {hasAhead && <li><i className="wl-cell wl-blocked-ahead" aria-hidden="true">›</i>Its place number is ahead</li>}
+    </ul>
+    {rows.length < W.T && <p className="w-note">The grid shows {rows.length} of {W.T} tokens. The counts cover all {W.T}.</p>}
   </>;
 }
 
@@ -617,7 +612,7 @@ function Shares({ W }: Props) {
 
   return <>
     <section className={"wl-compare" + (edited ? " is-edited" : "")} aria-label="Scores and the attention shares they give">
-      {edited && <div className="wl-ctx"><span className="wl-chip wl-chip-warn">Edited · {editNotes.length ? editNotes.map(e => e.type).join(", ") : "differs from softmax"}</span></div>}
+      {edited && <div className="wl-ctx"><span className="wl-chip wl-chip-warn">Edited · {editNotes.length ? editNotes.map(e => editName(e.type)).join(", ") : "differs from softmax"}</span></div>}
       <div className="wl-compare-head" aria-hidden="true"><span>Token</span><span>Score <small>1 tick = 1 point</small></span>{!edited && <span>Attention share</span>}</div>
       <ul>
         {rows.map((r, n) => {
@@ -644,8 +639,6 @@ function Shares({ W }: Props) {
         })}
       </ul>
       {allBlocked ? <p className="w-note" role="status">Every token is blocked, so the scores give no shares.</p> : <>
-        <p className="wl-caption">{allowedCount > 1 ? edited ? "By score, a higher score takes a larger part of 100%." : "A higher score takes a larger part of 100%."
-          : "Only one token is available, so it gets all 100%."}</p>
         <WholeBar title={(edited ? "By score, " : "") + whole} restLabel={restLabel} rest={others.byScore}
           parts={rows.map(r => ({ i: r.i, w: r.byScore }))} />
       </>}
@@ -653,9 +646,11 @@ function Shares({ W }: Props) {
         ? <WholeBar title={"Used after the edit, " + whole} restLabel={restLabel} rest={others.used} parts={rows.map(r => ({ i: r.i, w: r.used }))} />
         : used.sumsToOne ? <p className="w-note">The edit left a used share below 0%, so the used shares are not parts of one whole.</p>
         : <p className="w-note">Used shares add up to <b>{pct(used.totalSum)}</b> after the edit, so they are not parts of one whole.</p>)}
-      {keys.length > 1 && <WordPicker W={W} />}
     </section>
-    <Shares3D W={W} />
+    {!allBlocked && <Line>{allowedCount > 1 ? edited ? "By score, a higher score takes a larger part of 100%." : "A higher score takes a larger part of 100%."
+      : "Only one token is available, so it gets all 100%."} {W.best.allowed && <>This head’s answer: <b>{W.best.i === W.pos ? "the token itself" : W.bestName}</b>.</>}</Line>}
+    {keys.length > 1 && <WordPicker W={W} />}
+    <Extra title="See it in 3D"><Shares3D W={W} /></Extra>
   </>;
 }
 
@@ -669,29 +664,41 @@ function Take({ W }: Props) {
   const n = entry !== null && entry < q.mixed.length ? entry : strongest;
   const inTopArrows = W.more.arrows.tokens.includes(W.sel);
   const resultEdits = q.edits.filter(e => e.where === "result");
+  // The three largest parts get a line each. All others are added into one, so the lines still make the whole answer.
+  const top = q.blend.rows.slice(0, 3), more = q.blend.rows.slice(3);
+  const rest = q.blend.rest.map((v, k) => v + sum(more.map(r => r.part[k])));
+  const restCount = q.blend.rest_n + more.length, restShare = q.blend.rest_w + sum(more.map(r => q.keys[r.i].w));
+  const scale = peak([...top.flatMap(r => r.part), ...(restCount ? rest : []), ...q.mixed]);
   return <>
-    <div className="wl-ctx">
-      <span className="wl-chip">Total ‖mixed‖: <b>{fmt(q.mixed_norm)}</b></span>
-      {!W.ins.checks.mix && <span className="wl-chip wl-chip-warn">Edited output: <b>{fmt(q.used_norm)}</b></span>}
-      {W.T === 1 && <span className="wl-chip">Single token (100% self)</span>}
+    <div className="wq-sum">
+      {top.map((r, k) => <ListRow key={r.i} op={k ? "+" : ""} name={`${pct(q.keys[r.i].w)} of ${W.name(r.i)}`} values={r.part} color={orange} scale={scale} />)}
+      {restCount > 0 && <ListRow op={top.length ? "+" : ""} name={`${restCount} other${restCount === 1 ? "" : "s"}`} note={`${pct(restShare)} together`} values={rest} color="var(--fi-mute)" scale={scale} />}
+      <ListRow op="=" name={`What ${W.me} gets`} note={`size ${fmt(q.mixed_norm)}`} values={q.mixed} scale={scale} />
+      {!W.ins.checks.mix && <ListRow op="" name="After the edit" note={`size ${fmt(q.used_norm)}`} values={q.used} />}
     </div>
-    <TakePicture W={W} />
-    <WordPicker W={W} label="Take from" />
-    {!inTopArrows && q.blend.rest_n > 0 && (
-      <p className="w-note">{place(W, W.sel)} is grouped inside “other {q.blend.rest_n}” in the 3D arrows (combined share {pct(q.blend.rest_w)}).</p>
-    )}
-    {m && q.mixed.length ? <>
-      <Equation>
-        <Term value={pct(m.w)} label={`Share (${place(W, W.sel)})`} tone="wl-key" /> ×
-        <Term value={fmt(m.value[n])} label={`Offer v[${n}]`} tone="wl-value" /> ≈
-        <Term value={fmt(m.w * m.value[n])} label="Its part" tone="wl-value" />
-      </Equation>
-      <p className="wl-caption">Adding the rest gives <b>{fmt(m.w * m.value[n], 3)}{signed(q.mixed[n] - m.w * m.value[n])} ≈ {fmt(q.mixed[n], 3)}</b> (entry {n + 1} of {q.mixed.length}).</p>
-      <Slider label="Entry in the answer" min={1} max={q.mixed.length} value={n + 1} onChange={v => setEntryState({ key: scope, n: v - 1 })} />
-    </> : waiting}
+    <Line>{W.has.several ? <>Each token hands over its share of its offer. {W.best && <>{W.best.i === W.pos ? "The token itself" : first(W.bestName)} gives the largest share, <b>{pct(W.best.w)}</b>. </>}Added up, the parts are the answer.</>
+      : <>There is only one token, so its whole offer is the answer.</>}</Line>
+    <Extra title="Follow one number">
+      <WordPicker W={W} label="Take from" />
+      {m && q.mixed.length ? <>
+        <Equation>
+          <Term value={pct(m.w)} label={`Share (${place(W, W.sel)})`} tone="wl-key" /> ×
+          <Term value={fmt(m.value[n])} label={`Number ${n + 1} of its offer`} tone="wl-value" /> ≈
+          <Term value={fmt(m.w * m.value[n])} label="Its part" tone="wl-value" />
+        </Equation>
+        <p className="wl-caption">Adding the rest gives <b>{fmt(m.w * m.value[n], 3)}{signed(q.mixed[n] - m.w * m.value[n])} ≈ {fmt(q.mixed[n], 3)}</b> (number {n + 1} of {q.mixed.length}).</p>
+        <Slider label="Which number" min={1} max={q.mixed.length} value={n + 1} onChange={v => setEntryState({ key: scope, n: v - 1 })} />
+      </> : waiting}
+    </Extra>
+    <Extra title="See it in 3D">
+      <TakePicture W={W} />
+      {!inTopArrows && q.blend.rest_n > 0 && (
+        <p className="w-note">{place(W, W.sel)} is part of “other {q.blend.rest_n}” among the arrows (share together {pct(q.blend.rest_w)}).</p>
+      )}
+    </Extra>
     {!W.ins.checks.mix && (
       <p className="w-note">
-        An edit ({resultEdits.length ? resultEdits.map(e => e.type).join(", ") : "result intervention"}) changes this mixture from size <b>{fmt(q.mixed_norm)}</b> to <b>{fmt(q.used_norm)}</b> before it goes on.
+        An edit ({resultEdits.length ? resultEdits.map(e => editName(e.type)).join(", ") : "change to the result"}) turns this answer from size <b>{fmt(q.mixed_norm)}</b> to <b>{fmt(q.used_norm)}</b> before it goes on.
       </p>
     )}
   </>;
@@ -707,20 +714,22 @@ function Heads({ W }: Props) {
   const matrix = buildHeadsMatrix(d.heads, d.heads_rows, W.T, rowIndices);
   const h = d.heads.find(x => x.head === choice) ?? d.heads.find(x => x.head === d.head) ?? d.heads[0];
   if (!h) return <p className="w-note" role="status">Head summary data is unavailable for this layer.</p>;
-  const hm = matrix.rows.find(x => x.head === h.head);
   const isFollowing = h.head === d.head;
-  const kvGroup = d.heads.filter(x => x.kv_head === h.kv_head).length;
   const setPreview = (head: number) => setChoiceState({ key: scope, head });
 
+  const { visible: listed, hiddenCount } = selectHeadSlice(d.heads.map(x => x.head), h.head, d.head, 9);
   return <>
-    <div className="wl-ctx">
-      <span className="wl-chip">Following: <b>head {d.head}</b></span>
-      {matrix.quantized && <span className="wl-chip">Grid: <b>approx. 8-bit</b></span>}
-      {matrix.isPartial && <span className="wl-chip">Showing <b>{W.rows.length} of {W.T}</b> tokens · not re-normalized</span>}
-      {!matrix.hasDecoded && <span className="wl-chip wl-chip-warn">Decoded grid missing</span>}
-    </div>
+    <ul className="wq-heads" aria-label="What each head looks at most">
+      {listed.map(head => d.heads.find(x => x.head === head)!).map(x => <li key={x.head}>
+        <button type="button" className={x.head === d.head ? "is-following" : ""} aria-pressed={x.head === h.head} onClick={() => setPreview(x.head)}>
+          <span>Head {x.head}</span><b><bdi>{W.name(x.top.i)}</bdi></b>
+          <span className="wl-track"><span aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(1, x.top.w)) * 100}%` }} /></span><b>{pct(x.top.w)}</b></span>
+        </button>
+      </li>)}
+    </ul>
+    <Line>{matrix.singleHead ? "This layer asks one question." : "Each head asks its own question."} Head <b>{h.head}</b>{isFollowing && !matrix.singleHead && ", the one we follow,"} looks most at <b>{place(W, h.top.i)}</b>: <b>{pct(h.top.w)}</b>.</Line>
     {!matrix.singleHead && (
-      <div className="wl-head-pick" role="group" aria-label="Preview a head (does not change walkthrough until Follow)">
+      <div className="wl-head-pick" role="group" aria-label="Look at another head">
         <span className="w-note">Head</span>
         {d.heads.map(({ head }) => (
           <button
@@ -728,7 +737,7 @@ function Heads({ W }: Props) {
             type="button"
             className={head === d.head ? "is-following" : ""}
             aria-pressed={h.head === head}
-            aria-label={`Preview head ${head}${head === d.head ? " (currently followed)" : ""}`}
+            aria-label={`Look at head ${head}${head === d.head ? " (the one we follow)" : ""}`}
             onClick={() => setPreview(head)}
           >
             {head}
@@ -736,31 +745,25 @@ function Heads({ W }: Props) {
         ))}
       </div>
     )}
-    <p className="wl-head-result" aria-live="polite">
-      Head <b>{h.head}</b> looks most at <b>{place(W, h.top.i)}</b> — <b>{pct(h.top.w)}</b>
-      <span className="w-note"> (exact summary across all {W.T} tokens{hm?.winnerOutsideRows ? "; outside the displayed subset" : ""}{kvGroup > 1 ? `; shares K/V group ${h.kv_head}` : ""}).</span>
-    </p>
-    <Heads3D W={W} matrix={matrix} previewHead={h.head} followedHead={d.head} onPreviewHead={setPreview} />
     <div className="wl-head-actions">
       {matrix.singleHead ? (
         <span className="w-note">This layer has a single head (head {h.head}).</span>
       ) : isFollowing ? (
-        <span className="w-note">Following head {h.head} · Preview any other head without changing the walkthrough.</span>
+        <span className="w-note">{hiddenCount > 0 && `The list shows ${listed.length} of ${d.heads.length} heads. `}Looking at another head changes nothing until you follow it.</span>
       ) : (
         <>
           <button type="button" className="w-button" disabled={W.j.locked} onClick={() => W.openLayer(d.slot, h.head)}>
             Follow head {h.head} instead
           </button>
-          <span className="w-note">Previewing only — walkthrough is still on head {d.head}.</span>
+          <span className="w-note">The other steps still follow head {d.head}.</span>
         </>
       )}
     </div>
-    <details className="wl-heat-fold" open>
-      <summary>Accessible heatmap ({W.rows.length} of {W.T} tokens · {matrix.quantized ? "approx. shares" : "shares"})</summary>
-      {!matrix.hasDecoded && <p className="w-note" role="status">Per-token decoded attention shares (ins.heads_rows) are unavailable. Missing cells are marked — rather than 0%. Exact winners remain from ins.heads.</p>}
+    <Extra title="Where does every head look?">
+      {!matrix.hasDecoded && <p className="w-note" role="status">The shares of each token are missing here and marked “—”. The top token of each head is still exact.</p>}
       <div className="wl-grid-scroll">
-        <div className="wl-grid wl-heads" role="group" aria-label="Attention share heatmap by head and token">
-          <div className="w-note"><span>Head</span>{W.rows.map(r => <small key={r.i} title={place(W, r.i)}>{r.i + 1}</small>)}<span>Top token (exact)</span></div>
+        <div className="wl-grid wl-heads" role="group" aria-label="Share of each token in each head">
+          <div className="w-note"><span>Head</span>{W.rows.map(r => <small key={r.i} title={place(W, r.i)}>{r.i + 1}</small>)}<span>Looks most at</span></div>
           {matrix.rows.map((hr) => (
             <button
               key={hr.head}
@@ -793,11 +796,12 @@ function Heads({ W }: Props) {
         </div>
       </div>
       <p className="w-note">
-        Brighter squares show larger {matrix.quantized ? "approximate (8-bit quantized) " : ""}shares.
-        {matrix.rows.some(hr => hr.winnerOutsideRows) && " ↗ marks heads whose exact winner lies outside the displayed subset."}
-        {matrix.isPartial && ` Showing ${W.rows.length} of ${W.T} tokens (not re-normalized).`}
+        A stronger blue means a larger share{matrix.quantized ? ", rounded a little" : ""}.
+        {matrix.rows.some(hr => hr.winnerOutsideRows) && " ↗ marks a head whose top token is not among the ones shown."}
+        {matrix.isPartial && ` Showing ${W.rows.length} of ${W.T} tokens.`}
       </p>
-    </details>
+    </Extra>
+    <Extra title="See it in 3D"><Heads3D W={W} matrix={matrix} previewHead={h.head} followedHead={d.head} onPreviewHead={setPreview} /></Extra>
   </>;
 }
 
@@ -811,46 +815,33 @@ function Join({ W }: Props) {
   const setHead = (h: number) => setFocusState({ key: scope, head: h });
   const parts = o.parts && o.parts.length === dims.heads ? o.parts : null;
   const part = parts?.find(p => p.head === selected) ?? parts?.[selected] ?? null;
-  const subLen = o.joined[0]?.length ?? 0;
-  const isJoinedPooled = subLen > 0 && subLen < dims.head_dim;
-  const isStripPooled = o.strip.length > 0 && o.strip.length < W.dim;
   const towardSum = parts ? sum(parts.map(p => p.toward)) : null;
   const hasBias = o.bias_norm !== null && o.bias_norm > 0;
   const maxToward = parts ? peak(parts.map(p => p.toward)) : 1;
   const maxJoined = peak(o.joined_norms);
 
+  const oneScale = peak(o.joined.flat());
   return <>
-    <div className="wl-ctx">
-      <span className="wl-chip">{dims.heads} × {dims.head_dim} = <b>{dims.heads * dims.head_dim}</b> → <b>{W.dim}</b></span>
-      <span className="wl-chip">{isJoinedPooled ? `Joined: ${subLen}-bin avg/head` : `Joined: exact`}</span>
-      <span className="wl-chip">{isStripPooled ? `Update: ${o.strip.length}-bin avg` : `Update: exact`}</span>
-      {hasBias && <span className="wl-chip">Bias ‖b‖: <b>{fmt(o.bias_norm!, 3)}</b></span>}
-      {checks.heads_sum === false && <span className="wl-chip wl-chip-warn" role="status">Edited · table sum ≠ update</span>}
-      {checks.heads_sum === null && <span className="wl-chip wl-chip-warn" role="status">Per-head table breakdown unavailable</span>}
-    </div>
-
-    <HeadJoin3D
-      joined={o.joined}
-      joinedNorms={o.joined_norms}
-      parts={parts}
-      outputStrip={o.strip}
-      outputNorm={o.norm}
-      biasNorm={o.bias_norm}
-      headsSumOk={checks.heads_sum}
-      headDim={dims.head_dim}
-      dim={W.dim}
-      selectedHead={selected}
-      onSelectHead={setHead}
-      tokenName={W.me}
-    />
-
+    <Made via={dims.heads > 1 ? "one more learned table mixes them into" : "one more learned table turns it into"} from={
+      <div className="wq-blocks" role="group" aria-label="The answer of each head">
+        {o.joined.map((values, h) => <button key={h} type="button" aria-pressed={h === selected} aria-label={`Answer of head ${h}`} onClick={() => setHead(h)}>
+          <BidiStrip label={`Head ${h}`} values={values} scale={oneScale} color={h === selected ? orange : "var(--fi-ink)"} /><small>{h}</small>
+        </button>)}
+      </div>}>
+      <ListRow name={`Update for ${W.me}`} note={`${W.dim} numbers`} values={o.strip} color={orange} />
+    </Made>
+    <Line>{dims.heads > 1 ? <>{dims.heads} heads gave {dims.head_dim} numbers each. One more table turns all {dims.heads * dims.head_dim} into one <b>update</b> that fits the notes.</>
+      : <>The head gave {dims.head_dim} numbers. One more table turns them into an <b>update</b> that fits the notes.</>}</Line>
+    {checks.heads_sum === false && <p className="w-note" role="status">After the edit, the table’s sum no longer matches the update.</p>}
+    {checks.heads_sum === null && <p className="w-note" role="status">What each head adds after the table is not available here.</p>}
+    <Extra title="How much does each head add?">
     <div className="w-join-heads" role="group" aria-label="Inspect each head contribution">
       <div className="w-join-heads-head">
-        <span><b>{parts && checks.heads_sum ? "Push along finished update" : parts ? "Post-table part size" : "Pre-table head output size"}</b> ({dims.heads} {dims.heads === 1 ? "head" : "heads"})</span>
+        <span><b>{parts && checks.heads_sum ? "How far each head pushes the update" : parts ? "Size of each head’s part, after the table" : "Size of each head’s answer, before the table"}</b> ({dims.heads} {dims.heads === 1 ? "head" : "heads"})</span>
         <span className="w-note">
           {parts && checks.heads_sum && towardSum !== null
-            ? `Sum ${fmt(towardSum, 3)}${hasBias ? " + bias" : ""} vs ‖update‖ ${fmt(o.norm, 3)}`
-            : `‖Full update‖ ${fmt(o.norm, 3)}`}
+            ? `Together ${fmt(towardSum, 3)}${hasBias ? " plus the offset" : ""}, size of the update ${fmt(o.norm, 3)}`
+            : `Size of the full update ${fmt(o.norm, 3)}`}
         </span>
       </div>
       {o.joined.map((_, h) => {
@@ -884,8 +875,25 @@ function Join({ W }: Props) {
 
     <p className="wl-caption" aria-live="polite">
       Head <b>{selected}</b> hands in a list of size <b>{fmt(o.joined_norms[selected])}</b>.
-      {part ? <> After the table its part has size <b>{fmt(part.norm)}</b>{checks.heads_sum ? <>, pushing <b>{part.toward >= 0 ? "+" : ""}{fmt(part.toward)}</b> along the update</> : " (edited run: table sum does not match the recorded update)"}.</> : " Per-head post-table contributions are unavailable here."}
+      {part ? <> After the table its part has size <b>{fmt(part.norm)}</b>{checks.heads_sum ? <>, pushing <b>{part.toward >= 0 ? "+" : ""}{fmt(part.toward)}</b> along the update</> : " (after an edit, so it does not match the update)"}.</> : " Its part after the table is not available here."}
     </p>
+    </Extra>
+    <Extra title="See it in 3D">
+    <HeadJoin3D
+      joined={o.joined}
+      joinedNorms={o.joined_norms}
+      parts={parts}
+      outputStrip={o.strip}
+      outputNorm={o.norm}
+      biasNorm={o.bias_norm}
+      headsSumOk={checks.heads_sum}
+      headDim={dims.head_dim}
+      dim={W.dim}
+      selectedHead={selected}
+      onSelectHead={setHead}
+      tokenName={W.me}
+    />
+    </Extra>
   </>;
 }
 
@@ -896,8 +904,19 @@ function Add({ W }: Props) {
   const { pre, attn, mid, sample } = W.ins.stream;
   const triples = sample.map(([b, u, a]) => [b, u, a] as [number, number, number]);
   const n = idxState?.key === scope && idxState.n < triples.length ? idxState.n : 0;
+  const scale = peak([...pre.strip, ...attn.strip, ...mid.strip]), edited = !checkSampleEquality(triples).allMatch;
   return <>
-    <p className="wl-lead">The notes of {W.me}</p>
+    <div className="wq-sum">
+      <ListRow op="" name="Notes before" note={`size ${size(pre.norm)}`} values={pre.strip} scale={scale} />
+      <ListRow op="+" name="What came back" note={`size ${size(attn.norm)}`} values={attn.strip} color={orange} scale={scale} />
+      <ListRow op={edited ? "" : "="} name="Notes after" note={`size ${size(mid.norm)}`} values={mid.strip} scale={scale} />
+    </div>
+    <Line>{first(W.me)} keeps its old notes and adds what came back, number by number. {!W.ins.checks.mix ? "An edit changed what this head gave." : W.best && <>In head {W.opened.head}, the largest share came from {W.best.i === W.pos ? "the token itself" : <b>{W.bestName}</b>}.</>}{edited && W.ins.checks.mix && " An edit changed this sum."}</Line>
+    <Extra title="Does the next-token guess change?">
+      <div className="wl-guesses">{[pre, mid].map(({ top: [g] }, i) => g && <div key={i}><small>Best guess {i ? "after" : "before"}</small>
+        <b>{quotedWord(g.text)}</b> {pct(g.p)}</div>)}</div>
+    </Extra>
+    <Extra title="See it in 3D">
     <ResidualAddition
       label={`First residual addition for ${W.me} (attention update)`}
       before={{ label: "Before", strip: pre.strip, norm: pre.norm, top: pre.top }}
@@ -908,15 +927,13 @@ function Add({ W }: Props) {
       tokenName={W.me}
       selectedSample={n}
       onSelectSample={idx => setIdxState({ key: scope, n: idx })}
-      editNote={!W.ins.checks.mix ? "An intervention edited the attention output before or during this addition." : undefined}
-    >
-      <div className="wl-guesses">{[pre, mid].map(({ top: [g] }, i) => g && <div key={i}><small>Best guess {i ? "after" : "before"}</small>
-        <b>{quotedWord(g.text)}</b> {pct(g.p)}</div>)}</div>
-    </ResidualAddition>
+      editNote={!W.ins.checks.mix ? "An edit changed what came back before or during this addition." : undefined}
+    />
+    </Extra>
   </>;
 }
 
-export const views: Views = {
+const steps: Views = {
   level: {
     term: W => W.j.model.norm,
     lead: true,
@@ -931,10 +948,12 @@ export const views: Views = {
     next: W => W.has.several ? `How much should ${W.me} take from each token?` : `How can ${W.me} say what it needs?`,
     value: W => W.ins && fmt(W.ins.norm1.after, 1),
     picture: Level,
-    exact: W => <NormMath W={W} />,
+    exact: W => <><Where W={W} /><NormMath W={W} /></>,
   },
   equal: {
     term: () => "Equal shares",
+    lead: true,
+    fold: "Why not split evenly?",
     head: () => ["First idea. Take a little of everything.", "The important bits get lost."],
     why: W => <>How much should {W.me} take from each token? The simplest rule is to split attention evenly, <b>{equal(W.T)} each</b>.</>,
     what: W => {
@@ -945,15 +964,17 @@ export const views: Views = {
     next: W => `What about tokens most like ${W.me}?`,
     value: W => equal(W.T),
     picture: ({ W }) => <>
-      <QkvContext W={W} role="Hypothetical baseline · not used by model" tone="hyp" />
-      <Equation><Term value="100%" label="Attention" /> ÷ <Term value={W.T} label="Tokens" /> ≈ <Term value={equal(W.T)} label="Each (hypothetical)" /></Equation>
-      <Bars W={W} title="Hypothetical equal share" values={Array(W.T).fill(1 / W.T)} format={() => equal(W.T)}
-        highlight={W.best?.i} scaleNote={`Hypothetical rule: every token gets ${equal(W.T)} even though head ${W.opened.head} focuses on ${W.bestName}.`} />
+      <Bars W={W} title="If all got the same" values={Array(W.T).fill(1 / W.T)} format={() => equal(W.T)} highlight={W.best?.i} />
+      <Line>100% split over {W.T} tokens is about <b>{equal(W.T)} each</b>. {W.best && <>{first(W.bestName)} would count no more than any other.</>}</Line>
+      <Legend items={[{ color: blue, label: `Where head ${W.opened.head} really looks most` }]} />
+      <p className="w-note">This rule is only an idea. The model does not use it.</p>
     </>,
-    exact: W => <>Share = 1 ÷ number of tokens. Here 1 ÷ {W.T} ≈ {fine(1 / W.T)} per token, including {W.me} itself.</>,
+    exact: W => <><Where W={W} /><p>Share = 1 ÷ number of tokens. Here 1 ÷ {W.T} ≈ {fine(1 / W.T)} per token, including {W.me} itself.</p></>,
   },
   alike: {
     term: () => "Likeness",
+    lead: true,
+    fold: "Why not take the most alike?",
     head: W => ["Second idea. Look for a match.", W.twin !== null && W.name(W.twin) === W.me ? `It finds another ${W.me}.` : "Is similar always useful?"],
     why: W => <>Instead of treating every token alike, {W.me} could look for notes that point the same way as its own.</>,
     what: W => W.more && W.twin !== null && W.best && <>
@@ -964,23 +985,21 @@ export const views: Views = {
     next: () => "How can it say what it needs?",
     value: W => W.more && W.twin !== null ? pct(W.more.alike[W.twin]) : null,
     picture: ({ W }) => W.more && W.twin !== null ? <>
-      <QkvContext W={W} role="Hypothetical comparison · likeness ≠ share" tone="hyp" />
-      <Equation><Term value={place(W, W.twin)} tone="wl-ink" label="Closest by likeness" />
-        <Term value={W.bestName} tone="wl-key" label={`Head ${W.opened.head}’s real focus`} /></Equation>
-      <ul className="wl-mini-legend" aria-label="Bar highlights">
-        <li><i className="is-ink" aria-hidden="true" />Closest other token (hypothetical match)</li>
-        <li><i className="is-blue" aria-hidden="true" />Head {W.opened.head}’s real top focus</li>
-      </ul>
-      <Bars W={W} title={`Hypothetical likeness to ${W.me}`} values={W.more.alike} format={pct} highlight={W.best?.i} twin={W.twin} scale={1}
-        scaleNote="Cosine similarity from −1 (opposite) to +1 (same direction). Not an attention share." />
+      <Bars W={W} title={`How alike to ${W.me}`} values={W.more.alike} format={pct} highlight={W.best?.i} twin={W.twin} scale={1} />
+      <Line>The most alike is {place(W, W.twin)}. {W.best && (W.best.i === W.twin ? <>This time the head picks it too, but that won’t always work.</> : <>But the head looks most at <b>{W.best.i === W.pos ? "the token itself" : W.bestName}</b>. Being alike is not the same as being useful.</>)}</Line>
+      <Legend items={[{ color: "var(--fi-ink)", label: "Most alike" }, W.best?.i !== W.twin && { color: blue, label: `Where head ${W.opened.head} really looks most` }]} />
+      <p className="w-note">Alike is not a share, and the model does not use this rule.</p>
     </> : waiting,
     exact: W => W.more && W.twin !== null && <>
+      <Where W={W} />
       <p>Cosine similarity = sum of matching entries multiplied in pairs, divided by the two list sizes multiplied together.</p>
       <p>For {place(W, W.twin)} and {place(W, W.pos)} the result is {fine(W.more.alike[W.twin])}. The scale runs from −1 (opposite) to 1 (same direction). This is a comparison, not a share.</p>
     </>,
   },
   query: {
     term: () => "Query",
+    lead: true,
+    fold: "Why does a token ask?",
     head: () => ["Write down a question.", "That’s the query."],
     why: W => <>The notes describe {W.me}. To look for something different, it needs a way to say “here’s what would help me next.”</>,
     what: W => W.more && <>A learned table turns those notes into a question made of <b>{W.more.query.length} numbers</b>. We can’t read it as words, but we can see where it leads. Head {W.opened.head} looks most at {W.best?.i === W.pos ? "the token itself" : W.bestName}.</>,
@@ -988,12 +1007,15 @@ export const views: Views = {
     value: W => W.more && W.me,
     picture: Query,
     exact: W => W.more && <>
+      <Where W={W} turned={false} />
       <p>Query = question table × {W.has.norm ? "levelled " : ""}notes{W.ins?.biases?.includes("q") && " + offset"}. This head uses {W.more.query.length} rows of {W.dim} learned numbers.</p>
-      <p>The question starts with {sample(W.more.query)} The bars for the notes show averages of groups of entries.</p>
+      <p>The question starts with {sample(W.more.query)} The bars for the notes show averages of groups of entries. Each list of bars has a scale of its own.</p>
     </>,
   },
   key: {
     term: () => "Key",
+    lead: true,
+    fold: "Why does a token need a label?",
     head: () => ["Each token needs a label.", "That’s the key."],
     why: W => <>How could {W.me} find a useful token? Give each one a label saying “here’s what I can help with.” The question can then be compared with every label.</>,
     what: W => W.more && <>{W.has.several ? `All ${W.T} tokens make labels, even ${W.me}.` : `${W.me} makes a label of its own.`} A different table writes it in <b>{W.more.query.length} numbers</b>, just enough to line up with the question.</>,
@@ -1001,6 +1023,7 @@ export const views: Views = {
     value: W => W.match && W.name(W.sel),
     picture: Key,
     exact: W => W.ins && W.match && W.more && <>
+      <Where W={W} sel turned={false} />
       <p>Key = label table × {W.has.norm ? "levelled " : ""}notes{W.ins.biases?.includes("k") && " + offset"}. Each row reads {W.dim} numbers from the token being labelled.</p>
       <p>Question from {W.me} begins with {sample(W.more.query)}</p>
       <p>Label on {W.name(W.sel)} begins with {sample(original(W.match.key, W.ins, W.sel))}</p>
@@ -1008,6 +1031,8 @@ export const views: Views = {
   },
   value: {
     term: () => "Value",
+    lead: true,
+    fold: "Why is the offer a list of its own?",
     head: () => ["A label helps you find it.", "The value is what you take."],
     why: () => "You find a book by its spine. What you came to read is inside. A token needs a separate list for what it has to offer.",
     what: W => <>The <b>query</b> asks. The <b className="wl-key">key</b> helps decide how much to take. Only the <b className="wl-value">value</b> goes into the answer. {W.name(W.sel)} has {W.ins?.dims.head_dim} numbers to offer.</>,
@@ -1015,12 +1040,15 @@ export const views: Views = {
     value: W => W.match && `size ${fmt(Math.hypot(...W.match.value))}`,
     picture: Value,
     exact: W => W.match && <>
+      <Where W={W} sel turned={false} />
       <p>Value = offer table × {W.has.norm ? "levelled " : ""}notes{W.ins?.biases?.includes("v") && " + offset"}. For {W.name(W.sel)} it begins with {sample(W.match.value)}</p>
       <p>Size = square root of the sum of the squares ≈ {fine(Math.hypot(...W.match.value))}.</p>
     </>,
   },
   tables: {
     term: () => "Learned tables",
+    lead: true,
+    fold: "How can one list do three jobs?",
     head: () => ["Three jobs, three tables.", "Watch one number being made."],
     why: () => "How can the same notes ask, label and offer? Each table reads them with different weights, numbers adjusted during training to improve guesses.",
     what: W => <>One row makes one number. Multiply each of the <b>{W.dim} notes</b> by the weight beside it, then add the products{W.ins?.biases?.includes("q") && " and the learned offset"}. Try a different row of the question table.</>,
@@ -1032,13 +1060,16 @@ export const views: Views = {
       if (!m) return "Each entry is a sum of products. This table’s weights are unavailable.";
       const p = m.parts[0];
       return <>
-        <p>Starting example, query entry {m.n} (counting from 0). Its largest product is {fine(p.x)} × {paren(p.w)} ≈ {fine(p.product)}.</p>
+        <Where W={W} turned={false} />
+        <p>The picture starts with number {m.n + 1} of the question, called q[{m.n}] when counting from 0. It shows the {m.parts.length} largest products. Its largest product is {fine(p.x)} × {paren(p.w)} ≈ {fine(p.product)}.</p>
         <p>{[...m.parts.map(x => x.product), ...(m.rest_n ? [m.rest] : []), ...(m.bias ? [m.bias] : [])].map((v, i) => i ? signed(v) : fmt(v))} ≈ <b>{fine(m.total)}</b>. {m.rest_n > 0 && `The other ${m.rest_n} products are grouped as ${fmt(m.rest)}.`}</p>
       </>;
     },
   },
   position: {
     term: () => "Position (RoPE)",
+    lead: true,
+    fold: "Why do places matter?",
     head: () => ["Order matters.", "Turn the question and label by place."],
     why: () => "“Dog bites man” and “man bites dog” use the same words. A comparison needs a way to tell how far one token stands from another.",
     what: W => W.ins && <>This model uses rotary position embedding, or <b>RoPE</b>. Pair the numbers like {W.ins.rope.n_pairs} clock hands, some fast, some slow. Each place turns them a little further. Move both tokens together and the gap stays the same. The <b className="wl-value">offer</b> stays as it was.</>,
@@ -1048,6 +1079,7 @@ export const views: Views = {
     exact: W => {
       const r = W.ins?.rope, p = r?.pairs?.[0], before = W.more?.unplaced;
       return r && p && <>
+        <Where W={W} sel />
         <p>Rotary position embedding (RoPE) turns a pair by place × speed. At place {r.position}, the first turn is {r.position} × {fine(p.per_token)} ≈ {fine(p.angle)} radians.</p>
         <p>(x, y) becomes (x cos θ − y sin θ, x sin θ + y cos θ). For {W.me}, ({p.before.map(fine).join(", ")}) becomes ({p.after.map(fine).join(", ")}).</p>
         {before && W.match && W.ins?.checks.attention && <p>Without these turns {W.name(W.sel)} would get {pct(before[W.sel])} of this head’s attention. With them it gets {pct(W.match.w)}.</p>}
@@ -1056,6 +1088,8 @@ export const views: Views = {
   },
   score: {
     term: () => "One match",
+    lead: true,
+    fold: "How does a sum measure the fit?",
     head: () => ["Does the label fit?", "Multiply in pairs, then add."],
     why: () => "We need one number for how well a label answers the question. Big numbers in the same places, pointing the same way, should count most.",
     what: W => W.match && <>Multiply each pair. Matching signs add to the fit, opposite signs take away. For {W.name(W.sel)}, all {W.match.products.length} products add up to <b>{fmt(W.match.dot, 1)}</b>.</>,
@@ -1063,12 +1097,15 @@ export const views: Views = {
     value: W => W.match && fmt(W.match.dot, 1),
     picture: Score,
     exact: W => W.match && <>
+      <Where W={W} sel turned />
       <p>Dot product = sum of question × label across all {W.match.products.length} places{W.has.rope && ", after turning"}.</p>
       <p>The first pair gives {fine(W.match.query[0])} × {paren(W.match.key[0])} ≈ {fine(W.match.products[0])}. Add the rest ({fine(W.match.dot - W.match.products[0])}) to get {fine(W.match.dot)}.</p>
     </>,
   },
   reach: {
     term: () => "Reach",
+    lead: true,
+    fold: "What does the sum mean?",
     head: () => ["See the fit as a height.", "Up is the question’s direction."],
     why: W => <>That sum of {W.ins?.dims.head_dim} products is hard to picture. Think of each list as an arrow. How far does the <b className="wl-key">label</b> reach along the question?</>,
     what: W => W.match && W.more && W.more.reach.keys[W.sel] && <>For {W.name(W.sel)}, the height is <b>{fmt(W.more.reach.keys[W.sel][0])}</b>. Multiply it by the question’s length, {fmt(W.more.reach.size, 1)}, and you get the same sum, <b>{fmt(W.match.dot, 1)}</b>. Higher means a better fit.</>,
@@ -1076,12 +1113,15 @@ export const views: Views = {
     value: W => W.more && W.more.reach.keys[W.sel] ? fmt(W.more.reach.keys[W.sel][0]) : null,
     picture: Reach,
     exact: W => W.more && W.match && W.more.reach.keys[W.sel] && <>
+      <Where W={W} sel turned />
       <p>Projection = dot product ÷ length of the question. {W.more.reach.size ? `${fine(W.match.dot)} ÷ ${fine(W.more.reach.size)} ≈ ${fine(W.more.reach.keys[W.sel][0])}.` : "A zero question has no direction. All fits are zero."}</p>
-      <p>Only height is exact. The two other directions summarise differences between labels.</p>
+      <p>In 3D only the height is exact. The other {Math.max(0, (W.ins?.dims.head_dim ?? 1) - 1)} directions are squeezed into the two sideways ones. The offer plays no part.</p>
     </>,
   },
   scores: {
     term: () => "Scaled scores",
+    lead: true,
+    fold: "Why make the scores smaller?",
     head: () => ["One score per token.", "Soften the differences."],
     why: () => "More pairs can make bigger sums. A big lead can leave almost nothing for the other tokens, making it hard to learn from them.",
     what: W => W.ins && W.best && <>{standard(W.ins) ? <>Divide every sum by the square root of {W.ins.dims.head_dim}, about {fmt(divisor(W.ins))}.</> : <>This run scales each sum by {fmt(W.ins.query.scale, 4)}.</>} For {W.bestName}, <b>{fmt(W.best.dot, 1)} becomes {fmt(W.best.score)}</b>.</>,
@@ -1093,6 +1133,7 @@ export const views: Views = {
       const rawSoft = softmaxByScore(W.ins.query.keys, true);
       const scaledSoft = softmaxByScore(W.ins.query.keys, false);
       return <>
+        <Where W={W} turned />
         <p>Score = dot product ÷ √(numbers per head){!standard(W.ins) && " × scale setting"}.</p>
         <p>{fine(W.best.dot)} ÷ √{W.ins.dims.head_dim}{!standard(W.ins) && ` × ${fine(scaleFactor(W.ins))}`} ≈ {fine(W.best.score)}.</p>
         <p>{scaledSoft.allBlocked ? "All tokens are blocked." : <>Softmax by scaled score gives {place(W, W.best.i)} {fine(scaledSoft.shares[W.best.i] * 100)}%. Without scaling, softmax by raw dot gives {fine(rawSoft.shares[W.best.i] * 100)}%.</>}</p>
@@ -1102,6 +1143,8 @@ export const views: Views = {
   },
   mask: {
     term: () => "Causal mask",
+    lead: true,
+    fold: "Why may no token look ahead?",
     head: () => ["No looking ahead.", "Cross out later tokens."],
     why: () => "In training, every token predicts the next one at once. Seeing even one place ahead would give the answer away.",
     what: W => <>The causal mask sets later scores to minus infinity, so they get no share. Doing this before the shares lets the remaining tokens add up to 100%. {W.me} is last, so it has no later tokens to cross out. {W.has.several && "Try an earlier row."}</>,
@@ -1109,7 +1152,8 @@ export const views: Views = {
     value: W => W.ins && `${W.ins.query.keys.filter(k => k.allowed).length} allowed`,
     picture: Mask,
     exact: W => W.ins && <>
-      <p>Keep the score when the token is allowed, otherwise use −∞. Its weight becomes e<sup>−∞</sup> = 0. Do this before dividing up the shares so the rest still get 100% together.</p>
+      <Where W={W} />
+      <p>This layer’s mask is {W.ins.mask.causal ? "on (causal mask)" : "off"}. Keep the score when the token is allowed, otherwise use −∞. Its weight becomes e<sup>−∞</sup> = 0. Do this before dividing up the shares so the rest still get 100% together.</p>
       <p>For {W.me}, {W.ins.query.keys.filter(k => !k.allowed).length} of {W.T} scores are blocked.{W.ins.mask.window && ` The window covers ${W.ins.mask.window} places.`}{!!W.ins.mask.hidden.length && " Hidden tokens are also excluded unless looking at themselves."}</p>
     </>,
   },
@@ -1128,15 +1172,18 @@ export const views: Views = {
       const { high, weights, total, shares, allBlocked } = softmax(W.ins), k = W.best;
       const summary = subsetShareSummary(W.ins.query.keys.map(x => x.w), W.rows.map(r => r.i));
       return <>
+        <Where W={W} />
         <p>Weight = e<sup>score − highest allowed score</sup>. Subtracting the same number keeps the ratios and avoids huge values. Blocked tokens are excluded before summing.</p>
         {allBlocked ? <p>All tokens are blocked; no softmax share can be formed.</p> : <p>For {place(W, k.i)}, {k.allowed ? <>e<sup>{fine(k.score)} − {paren(high)}</sup></> : "0 (blocked)"} ÷ {fine(total)} ≈ {fine(weights[k.i])} ÷ {fine(total)} ≈ {fine(shares[k.i] * 100)}%.</p>}
-        <p>Across all {summary.totalCount} tokens, recorded shares sum to {fine(summary.totalSum * 100)}%{summary.isPartial ? ` (${fine(summary.shownSum * 100)}% shown, ${fine(summary.omittedSum * 100)}% omitted — not re-normalized).` : "."}</p>
+        <p>Across all {summary.totalCount} tokens, recorded shares sum to {fine(summary.totalSum * 100)}%{summary.isPartial ? ` (${fine(summary.shownSum * 100)}% shown, ${fine(summary.omittedSum * 100)}% in the tokens not shown).` : "."}</p>
         {!W.ins.checks.attention && <p>After edits, the recorded share used by the head for {place(W, k.i)} is {fine(k.w * 100)}%.</p>}
       </>;
     },
   },
   take: {
     term: () => "Weighted sum",
+    lead: true,
+    fold: "How do shares become an answer?",
     head: W => [W.best ? `Take ${pct(W.best.w)} of the offer from ${W.bestName}.` : "Take a share of each offer.", W.has.several ? "Add up the parts." : "One token gives the whole answer."],
     why: () => <>A share tells us how much to take. Now we need the content itself, the <b className="wl-value">value</b>.</>,
     what: W => W.ins && <>Multiply each offer by its share, then add entry by entry. One list of <b>{W.ins.dims.head_dim} numbers</b> comes back to {W.me}.{W.best?.i !== W.pos && <> This is where something from {W.bestName} reaches it.</>}</>,
@@ -1144,12 +1191,15 @@ export const views: Views = {
     value: W => W.ins && `size ${fmt(W.ins.query.mixed_norm)}`,
     picture: Take,
     exact: W => W.ins && W.match && <>
+      <Where W={W} sel />
       <p>Answer = sum of share × value. First entry from {W.name(W.sel)} gives {fine(W.match.w)} × {paren(W.match.value[0])} ≈ {fine(W.match.w * W.match.value[0])}.</p>
-      <p>Including all {W.T} tokens gives {fine(W.ins.query.mixed[0])}. The whole list has size {fine(W.ins.query.mixed_norm)}. Only distance along the total mixture direction is exact; sideways axes compress the remaining dimensions via SVD.{!W.ins.checks.mix ? ` An edit changed the head output size from ${fine(W.ins.query.mixed_norm)} to ${fine(W.ins.query.used_norm)}.` : ""}</p>
+      <p>Including all {W.T} tokens gives {fine(W.ins.query.mixed[0])}. The whole list has size {fine(W.ins.query.mixed_norm)}. In 3D only the distance along the finished answer is exact. The sideways directions are squeezed together.{!W.ins.checks.mix ? ` An edit changed the head output size from ${fine(W.ins.query.mixed_norm)} to ${fine(W.ins.query.used_norm)}.` : ""}</p>
     </>,
   },
   heads: {
     term: W => `${W.j.model.heads} heads`,
+    lead: true,
+    fold: "Why more than one head?",
     head: W => ["One question can miss a clue.", `Ask ${W.j.model.heads} at once.`],
     why: W => <>One search brings back just one mixture. {W.me} might need several kinds of clues, like the topic and the token right before it.</>,
     what: W => {
@@ -1166,13 +1216,16 @@ export const views: Views = {
       if (!W.ins) return null;
       const active = W.ins.heads.find(h => h.head === W.ins!.head);
       return <>
+      <Where W={W} />
       <p>{active ? `Head ${W.ins.head} uses label and offer set ${active.kv_head}. ` : `Head ${W.ins.head} summary is unavailable. `}There are {W.ins.dims.heads} question tables and {W.ins.dims.kv_heads} sets of labels and offers.</p>
-      <p>The 3D bars and heatmap decode the 8-bit quantized array <code>ins.heads_rows</code> (approximate shares). Missing cells stay blank/marked rather than 0%. The top token and percentage for each head always come from the full exact summary <code>ins.heads</code> across all {W.T} tokens, even when the winner lies outside the displayed subset.</p>
+      <p>The squares and the 3D bars show shares sent in 8 bits each, so they are rounded a little. A missing share is marked, never shown as 0%. The top token of each head and its percentage are exact and cover all {W.T} tokens, even ones that are not shown.</p>
     </>;
     },
   },
   join: {
     term: () => "Output table",
+    lead: true,
+    fold: "Why one more table?",
     head: W => [W.has.heads ? `${W.j.model.heads} answers become one.` : "One answer.", "Write it in the language of the notes."],
     why: W => <>Each head gives {W.ins?.dims.head_dim} numbers in a language of its own. The notes have {W.dim} entries with the same job across heads.</>,
     what: W => W.ins && <>{W.has.heads && <>Lay the answers end to end, <b>{W.ins.dims.heads} × {W.ins.dims.head_dim} = {W.ins.dims.heads * W.ins.dims.head_dim}</b>. </>}One more learned table mixes them into an update that fits the notes.</>,
@@ -1182,18 +1235,22 @@ export const views: Views = {
     exact: W => {
       const d = W.ins, o = d?.output;
       if (!d || !o) return null;
-      const subLen = o.joined[0]?.length ?? 0;
+      const subLen = o.joined[0]?.length ?? 0, pooled = subLen < d.dims.head_dim, stripPooled = o.strip.length < W.dim;
       const towardSum = o.parts ? sum(o.parts.map(p => p.toward)) : null;
       return <>
-        <p>Update = output table ({W.dim} rows × {d.dims.heads * d.dims.head_dim} columns) × joined list{o.bias_norm !== null && ` + offset (size ${fine(o.bias_norm)})`}. Pre-table joined bars average each head’s {d.dims.head_dim} entries down to {subLen} buckets; update strips average {W.dim} entries down to {o.strip.length} buckets.</p>
-        {o.parts && d.checks.heads_sum === true && towardSum !== null && <p>How far each head pushes along the update (dot product with unit update vector), in head order: {o.parts.map(p => fmt(p.toward, 3)).join(", ")}. Sum = {fine(towardSum)}{o.bias_norm ? ` (plus bias contribution)` : ""} vs recorded update size {fine(o.norm)}.</p>}
-        {d.checks.heads_sum === false && <p>Edited run: the output table alone does not reproduce the recorded update (size {fine(o.norm)}), so no residual difference row is computed.</p>}
-        {d.checks.heads_sum === null && <p>Per-head post-table breakdown is unavailable for this layer; pre-table head output norms are shown instead.</p>}
+        <Where W={W} />
+        <p>{d.dims.heads} × {d.dims.head_dim} = {d.dims.heads * d.dims.head_dim} numbers go in, {W.dim} come out.</p>
+        <p>Update = output table ({W.dim} rows × {d.dims.heads * d.dims.head_dim} columns) × joined list{o.bias_norm !== null && ` + offset (size ${fine(o.bias_norm)})`}. {pooled ? `Each head’s ${d.dims.head_dim} numbers are averaged into ${subLen} bars` : "Each head’s numbers are all shown"}, and {stripPooled ? `the update’s ${W.dim} numbers into ${o.strip.length} bars` : "so are the update’s"}.</p>
+        {o.parts && d.checks.heads_sum === true && towardSum !== null && <p>How far each head pushes along the update, in head order: {o.parts.map(p => fmt(p.toward, 3)).join(", ")}. Sum = {fine(towardSum)}{o.bias_norm ? ` (plus the offset)` : ""}, and the update has size {fine(o.norm)}.</p>}
+        {d.checks.heads_sum === false && <p>Edited run: the output table alone does not give the recorded update (size {fine(o.norm)}).</p>}
+        {d.checks.heads_sum === null && <p>What each head adds after the table is not available for this layer. The sizes before the table are shown instead.</p>}
       </>;
     },
   },
   add: {
     term: () => "Add",
+    lead: true,
+    fold: "Why keep the old notes?",
     head: () => ["Keep the old notes.", "Add what came back."],
     why: W => <>If each layer replaced the notes, it would have to copy everything worth keeping. {W.me} needs a way to hold on to what it already knows.</>,
     what: W => <>Add the update one entry at a time. {W.me} keeps its earlier work and gains the result of {W.has.heads ? `all ${W.j.model.heads} searches` : "the search"}.</>,
@@ -1207,12 +1264,19 @@ export const views: Views = {
       const check = checkSampleEquality(triples);
       const ang = formatAngleBetween(attn.cos, attn.angle_deg);
       return <>
-        <p>Sizes: ‖before‖ = {fine(pre.norm)}, ‖update‖ = {fine(attn.norm)}, ‖after‖ = {fine(mid.norm)}. {ang.summary}</p>
-        <p>The averaged strips pool {W.dim} entries into {pre.strip.length} buckets. Exact unpooled entries (first {triples.length} of {W.dim}):</p>
-        {!check.allMatch && <p><b>Edited run:</b> at least one entry does not satisfy before + update = after (max difference {fine(check.maxDiff)}).</p>}
+        <Where W={W} />
+        <p>Sizes: {fine(pre.norm)} before, {fine(attn.norm)} for the update, {fine(mid.norm)} after. {ang.summary}</p>
+        <p>{pre.strip.length < W.dim ? `The bars average the ${W.dim} numbers into ${pre.strip.length} groups. ` : ""}The first {triples.length} of {W.dim} numbers, exactly:</p>
+        {!check.allMatch && <p><b>Edited run:</b> in at least one place, before + update is not after (largest difference {fine(check.maxDiff)}).</p>}
         {triples.map(([a, b, c], i) => <p key={i}>#{i + 1}: {fine(a)} + {paren(b)} {check.mismatches[i] ? "≠" : "≈"} <b>{fine(c)}</b></p>)}
         <p>The guesses show what the model would predict if it read out the notes directly at these two points.</p>
       </>;
     },
   },
 };
+
+/** Every step carries the same small path above its picture, so the reader always sees where it belongs. */
+export const views: Views = Object.fromEntries(Object.entries(steps).map(([id, view]) => {
+  const Picture = view.picture;
+  return [id, { ...view, picture: ({ W }: Props) => <><Path W={W} at={id as StepId} /><Picture W={W} /></> }];
+}));

@@ -303,20 +303,19 @@ export function QkvVectors3D({
 }) {
   const c = useColors();
   const rows = useMemo(() => {
-    const out = [{ label: "Query (ask)", values: queryVec, color: c.ink, negColor: c.calm }];
-    if (keyVec) out.push({ label: "Key (label)", values: keyVec, color: c.blue, negColor: c.minus });
-    if (valueVec) out.push({ label: "Value (offer)", values: valueVec, color: c.sparkDeep, negColor: "#a6632a" });
+    const out = [{ label: "Question", values: queryVec, color: c.ink, negColor: c.calm }];
+    if (keyVec) out.push({ label: "Label", values: keyVec, color: c.blue, negColor: c.minus });
+    if (valueVec) out.push({ label: "Offer", values: valueVec, color: c.sparkDeep, negColor: "#a6632a" });
     return out;
   }, [queryVec, keyVec, valueVec, c]);
 
   const maxCols = 24;
-  const isGrouped = queryVec.length > maxCols;
   const label =
     stage === "query"
-      ? `Pre-position query vector for ${W.me}`
+      ? `The question from ${W.me}, number by number`
       : stage === "key"
-        ? `Aligned query from ${W.me} and key from ${W.name(W.sel)}`
-        : `Aligned query, key, and separate value vectors (${W.name(W.sel)})`;
+        ? `The question from ${W.me} above the label on ${W.name(W.sel)}`
+        : `Question, label and offer in three rows (${W.name(W.sel)})`;
 
   return (
     <SignedSeries3D
@@ -326,14 +325,9 @@ export function QkvVectors3D({
       maxCols={maxCols}
       selected={selectedComp}
       onSelect={onSelectComp}
-      indexLabel={(_, [s, e]) => (e - s > 1 ? `c${s}–${e - 1}` : `c${s}`)}
+      indexLabel={(_, [s, e]) => (e - s > 1 ? `Numbers ${s + 1}–${e}` : `Number ${s + 1}`)}
       from={rows.length === 1 ? [2.8, 3.8, 9.8] : rows.length === 2 ? [3.4, 4.3, 10.6] : [4.0, 4.8, 11.4]}
-      note={
-        <>
-          {isGrouped ? `Grouped across all ${queryVec.length} entries. ` : `All ${queryVec.length} entries shown directly. `}
-          {roleNote}
-        </>
-      }
+      note={roleNote}
     />
   );
 }
@@ -442,24 +436,24 @@ export function TableFlow3D({
   ];
 
   const legend: LegendItem[] = [
-    { color: c.ink, label: "Input notes & product / output" },
+    { color: c.ink, label: "Notes, products and the sum" },
     { color: c.blue, label: "Learned weights" },
-    { color: c.calm, label: "Negative / omitted terms" },
-    { color: c.sparkDeep, label: "Bias offset" },
-    { color: c.spark, label: "Selected column" },
+    { color: c.calm, label: "Below zero, or grouped" },
+    { color: c.sparkDeep, label: "Learned offset" },
+    { color: c.spark, label: "Chosen column" },
   ];
 
   return (
     <Scene
-      label={`Real input notes multiplied by learned weights producing query entry ${made.n}`}
+      label={`Notes times learned weights, added up into number ${made.n + 1} of the question`}
       from={[4.4, 4.9, 11.4]}
       look={[0, 0.35, 0]}
-      listHead={["Term", "Input × Weight = Contribution"]}
+      listHead={["Term", "Note × weight = product"]}
       list={list}
       legend={legend}
       onSelectRow={onSelectRow}
       hint="Click a bar or drag to turn"
-      note={`Three rows with labeled scales: Notes (±${fmtSigned(scaleX, 2)}), Weights (±${fmtSigned(scaleW, 3)}), Contribution & Sum (±${fmtSigned(scaleOut, 2)}). Showing top ${nParts} of ${W.dim} terms; the other ${made.rest_n} terms are grouped as one bar${hasBias ? " plus bias" : ""}.`}
+      note={`Each row has its own scale: notes up to ${fmtSigned(scaleX, 2)}, weights up to ${fmtSigned(scaleW, 3)}, products and sum up to ${fmtSigned(scaleOut, 2)}. The ${nParts} largest of ${W.dim} products are shown${made.rest_n > 0 ? `, the other ${made.rest_n} as one bar` : ""}${hasBias ? ", plus the learned offset" : ""}.`}
     >
       <Boxes items={plates} opacity={0.48} />
       <mesh
@@ -501,7 +495,7 @@ export function TableFlow3D({
         leader
         group="table-rows"
       >
-        Input x
+        Notes
       </Tag>
       <Tag
         at={[-spanX / 2 - 0.85, 0.1, zWeight]}
@@ -511,7 +505,7 @@ export function TableFlow3D({
         leader
         group="table-rows"
       >
-        Weight w
+        Weights
       </Tag>
       <Tag
         at={[-spanX / 2 - 0.85, 0.1, zProd]}
@@ -521,7 +515,7 @@ export function TableFlow3D({
         leader
         group="table-rows"
       >
-        Term / Sum
+        Products
       </Tag>
       {made.parts.map((p, k) => (
         <Tag key={p.i} at={[xAt(k), -0.18, zProd + 0.65]} tone={k === clampedActive ? "hot" : "dim"}>
@@ -536,7 +530,7 @@ export function TableFlow3D({
             at={[xAt(k), -0.18, zProd + 0.65]}
             tone={k === clampedActive ? "hot" : ex.kind === "total" ? "big" : "dim"}
           >
-            {ex.kind === "total" ? `q[${made.n}]` : ex.kind === "bias" ? "bias" : `+${made.rest_n}`}
+            {ex.kind === "total" ? `number ${made.n + 1}` : ex.kind === "bias" ? "bias" : `+${made.rest_n}`}
           </Tag>
         );
       })}
@@ -560,36 +554,36 @@ export function ScoreProducts3D({
   const c = useColors();
   const rows = useMemo(
     () => [
-      { label: "Query (Q)", values: match.query, color: c.ink, negColor: c.calm },
-      { label: "Key (K)", values: match.key, color: c.blue, negColor: c.minus },
-      { label: "Product (Q×K)", values: match.products, color: c.sparkDeep, negColor: "#9f6234" },
+      { label: "Question", values: match.query, color: c.ink, negColor: c.calm },
+      { label: "Label", values: match.key, color: c.blue, negColor: c.minus },
+      { label: "Product", values: match.products, color: c.sparkDeep, negColor: "#9f6234" },
     ],
     [match.query, match.key, match.products, c],
   );
   const maxCols = 24;
   const isGrouped = match.query.length > maxCols;
   const posLabel = W.has.rope
-    ? "after RoPE rotation"
+    ? "after the turn by place (RoPE)"
     : W.has.learnedPlaces
-      ? "with learned positions (no rotation)"
-      : "with unrotated positions";
+      ? "without any turn, because places were added at the start"
+      : "without any turn by place";
 
   return (
     <SignedSeries3D
-      label={`Post-position query, key, and elementwise products between ${W.me} and ${W.name(W.sel)}`}
+      label={`Question, label and their products, pair by pair, for ${W.me} and ${W.name(W.sel)}`}
       rows={rows}
       unit="value"
       maxCols={maxCols}
       selected={selectedCol}
       onSelect={onSelectCol}
-      indexLabel={(_, [s, e]) => (e - s > 1 ? `c${s}–${e - 1}` : `c${s}`)}
+      indexLabel={(_, [s, e]) => (e - s > 1 ? `Numbers ${s + 1}–${e}` : `Number ${s + 1}`)}
       from={[4.0, 4.8, 11.4]}
       note={
         <>
-          Measured {posLabel}. Only Query and Key enter the dot product — Value never participates.{" "}
+          Shown {posLabel}. Only the question and the label are multiplied. The offer takes no part.{" "}
           {isGrouped
-            ? "Each bar averages a group. Products are calculated before averaging. Check a single pair below."
-            : `All ${match.products.length} entries shown directly.`}
+            ? "Each bar averages a few pairs, multiplied first and averaged after. “Look at one pair” shows them one by one."
+            : `All ${match.products.length} pairs are shown.`}
         </>
       }
     />

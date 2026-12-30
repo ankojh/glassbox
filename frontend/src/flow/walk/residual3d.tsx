@@ -206,15 +206,15 @@ export function ResidualAddition({
   return (
     <div className="w-res-add">
       <div className="w-res-chips">
-        <span className="w-res-chip">‖{before.label}‖ <b>{normFmt(before.norm)}</b></span>
-        <span className="w-res-chip">‖{update.label}‖ <b>{normFmt(update.norm)}</b></span>
-        <span className="w-res-chip">‖{after.label}‖ <b>{normFmt(after.norm)}</b></span>
+        <span className="w-res-chip">{before.label}: size <b>{normFmt(before.norm)}</b></span>
+        <span className="w-res-chip">{update.label}: size <b>{normFmt(update.norm)}</b></span>
+        <span className="w-res-chip">{after.label}: size <b>{normFmt(after.norm)}</b></span>
         <span className={`w-res-chip${angle.hasAngle ? "" : " is-muted"}`}>
-          Angle: <b>{angle.label}</b>
+          Angle: <b>{angle.label.split(" (")[0]}</b>
         </span>
         {!check.allMatch && hasSample && (
           <span className="w-res-chip is-warn" role="status">
-            Edited · sum differs (max Δ {fmtSigned(check.maxDiff, 4)})
+            Edited · sum differs by up to {fmtSigned(check.maxDiff, 4)}
           </span>
         )}
       </div>
@@ -256,7 +256,7 @@ export function ResidualAddition({
           rows={stripRows}
           unit={isStripPooled ? "average" : "value"}
           maxCols={48}
-          indexLabel={(col) => (isStripPooled ? `B${col + 1}` : `#${col + 1}`)}
+          indexLabel={(col) => (isStripPooled ? `Group ${col + 1}` : `#${col + 1}`)}
           from={[4.2, 5.8, 9.6]}
           note={
             <>
@@ -434,10 +434,10 @@ export function HeadJoin3D({
       joined.map((_, h) => {
         const p = hasParts ? parts!.find((x) => x.head === h) : undefined;
         const detail = isJoinedPooled ? `${subLen} averaged bars from ${headDim}` : `${headDim} numbers`;
-        const valParts = [`pre-table ‖z‖ ${normFmt(joinedNorms[h] ?? 0)}`];
+        const valParts = [`before the table ${normFmt(joinedNorms[h] ?? 0)}`];
         if (p) {
-          valParts.push(`post ‖p‖ ${normFmt(p.norm)}`);
-          if (headsSumOk) valParts.push(`along ${p.toward >= 0 ? "+" : ""}${fmtSigned(p.toward, 3)}`);
+          valParts.push(`after it ${normFmt(p.norm)}`);
+          if (headsSumOk) valParts.push(`pushes ${p.toward >= 0 ? "+" : ""}${fmtSigned(p.toward, 3)}`);
         }
         return {
           name: `Head ${h}`,
@@ -453,7 +453,7 @@ export function HeadJoin3D({
     { color: c.blue, label: "Other heads (+)" },
     { color: c.minus, label: "Other heads (−)" },
     { color: c.spark, label: `Head ${activeHead} (selected)` },
-    { color: c.zero, label: "Zero plane (shared scale)", shape: "line" },
+    { color: c.zero, label: "Zero", shape: "line" },
   ];
 
   // Post-table comparison rows for SignedSeries3D
@@ -486,8 +486,8 @@ export function HeadJoin3D({
           value={activeView}
           onChange={setView}
           options={[
-            { value: "joined", label: `Before table (joined)` },
-            { value: "after", label: `After table (Head ${activeHead} vs update)` },
+            { value: "joined", label: "Before the table" },
+            { value: "after", label: `After it (head ${activeHead} beside the update)` },
           ]}
         />
       )}
@@ -497,7 +497,7 @@ export function HeadJoin3D({
           label={`${headCount} head outputs laid end to end before the output table (${totalSlots} displayed bars from ${headCount * headDim} numbers)`}
           from={[0.6, 3.6, 11.2]}
           look={[0, 0.1, 0]}
-          listHead={["Head", "Size · Post-table contribution"]}
+          listHead={["Head", "Size"]}
           list={list}
           legend={legend}
           onSelectRow={onSelectHead}
@@ -544,15 +544,15 @@ export function HeadJoin3D({
           rows={afterRows}
           unit={isStripPooled ? "average" : "value"}
           maxCols={48}
-          indexLabel={(col) => (isStripPooled ? `B${col + 1}` : `#${col + 1}`)}
+          indexLabel={(col) => (isStripPooled ? `Group ${col + 1}` : `#${col + 1}`)}
           from={[4.2, 5.8, 9.6]}
           note={
             <>
               {isStripPooled
                 ? `Each row averages slices of the ${dim.toLocaleString()} numbers (${outputStrip.length} bars per row).`
                 : `Showing all ${dim.toLocaleString()} numbers.`}{" "}
-              ‖Full update‖ = {normFmt(outputNorm)}.
-              {headsSumOk === false && " Output table does not reproduce the recorded update, so no residual row is derived."}
+              The full update has size {normFmt(outputNorm)}.
+              {headsSumOk === false && " After the edit the table does not give the recorded update, so the other heads are not shown."}
               {headsSumOk === true && selectedPart && ` Head ${activeHead} pushes ${selectedPart.toward >= 0 ? "+" : ""}${fmtSigned(selectedPart.toward, 3)} along the update.`}
             </>
           }

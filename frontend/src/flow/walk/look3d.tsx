@@ -170,11 +170,11 @@ function HeadRowTags({
         if (!show) return null;
         const text =
           isPreview && isFollow
-            ? `H${hr.head} · now`
+            ? `Head ${hr.head}, followed`
             : isPreview
-              ? `H${hr.head}`
+              ? `Head ${hr.head}`
               : isFollow
-                ? `H${hr.head} · now`
+                ? `Head ${hr.head}, followed`
                 : `${hr.head}`;
         const leaderColor = isPreview ? colors.sparkDeep : isFollow ? colors.blue : colors.zero;
         return (
@@ -223,15 +223,15 @@ export function TurnPicture({ W, pair, shift }: { W: Walk; pair: number; shift: 
   if (cur.length > 1) runs.push(cur);
   const half = rope.n_pairs ?? (rope.speeds?.length ?? 0);
   const legend: LegendItem[] = [
-    { color: c.ink, label: `Asking Query (${W.me})` },
-    { color: c.blue, label: `Selected Key (${W.name(W.sel)})` },
-    { color: c.calm, label: "Other places / turn curve", shape: "line" },
+    { color: c.ink, label: `Question (${W.me})` },
+    { color: c.blue, label: `Label (${W.name(W.sel)})` },
+    { color: c.calm, label: "Places in between", shape: "line" },
   ];
   return (
     <Scene
       label="Each place turns the hand a little further" from={[5.4, 2.6, 6.4]} listHead={["Token", "Turned by"]} fov={36}
       legend={legend}
-      note={`Pair (${pair}, ${pair + half}) turns by ${fmtSigned(per, 4)} rad per place. Shifting the whole text moves every hand equally, so the angle between Query and Key stays identical. Value is never rotated.`}
+      note={`Numbers ${pair + 1} and ${pair + half + 1} form this hand. It turns ${fmtSigned(per, 4)} radians per place. Moving the whole text turns every hand by the same amount, so the angle between question and label stays the same. The offer is never turned.`}
       list={places.map((i) => {
         const pos = keys[i].position + shift;
         const rad = pos * per;
@@ -240,7 +240,7 @@ export function TurnPicture({ W, pair, shift }: { W: Walk; pair: number; shift: 
           name: `${W.name(i)}, place ${pos}`,
           value: `${deg}° (${fmtSigned(rad, 2)} rad)`,
           on: i === W.pos || i === W.sel,
-          detail: i === W.pos && i === W.sel ? "Asking & selected" : i === W.pos ? "Asking (Query)" : i === W.sel ? "Selected (Key)" : undefined,
+          detail: i === W.pos && i === W.sel ? "Question and label" : i === W.pos ? "Question" : i === W.sel ? "Label" : undefined,
         };
       })}
     >
@@ -272,26 +272,26 @@ export function ReachPicture({ W }: { W: Walk }) {
   const headDim = W.ins?.dims.head_dim ?? 0;
   const qSize = d.reach.size;
   const legend: LegendItem[] = [
-    { color: c.ink, label: `Question direction (${W.me})` },
-    { color: c.blue, label: `Selected Key (${W.name(W.sel)})` },
-    ...(W.best && W.best.i !== W.sel ? [{ color: c.minus, label: `Top key (${W.bestName})` }] : []),
-    { color: c.calm, label: "Other keys (Value not shown)" },
+    { color: c.ink, label: `Direction of the question (${W.me})` },
+    { color: c.blue, label: `Label (${W.name(W.sel)})` },
+    ...(W.best && W.best.i !== W.sel ? [{ color: c.minus, label: `Best label (${W.bestName})` }] : []),
+    { color: c.calm, label: "Other labels" },
   ];
   return (
     <Scene
-      label="Labels as arrows; up is the direction of the question" from={[6.4, 3.4, 8.8]} look={[0, 1.3, 0]} listHead={["Label of", "Reach · Implied dot"]}
+      label="Labels as arrows; up is the direction of the question" from={[6.4, 3.4, 8.8]} look={[0, 1.3, 0]} listHead={["Label of", "Reach · sum"]}
       legend={legend}
       note={qSize > 1e-9
-        ? `Only height along the question axis is exact (reach = dot ÷ ${fmtSigned(qSize, 2)}). The two sideways axes compress the remaining ${Math.max(0, headDim - 1)} perpendicular dimensions via SVD, so sideways angles and distances are approximate. Value is never included.`
-        : "The question vector has zero length, so it has no direction and every reach is 0."}
+        ? `Only the height is exact (sum ÷ ${fmtSigned(qSize, 2)}, the question’s length). The other ${Math.max(0, headDim - 1)} directions are squeezed into the two sideways ones, so those are approximate. The offer is not shown.`
+        : "The question has length zero, so it has no direction and every reach is 0."}
       list={[...rows].sort((a, b) => (d.reach.keys[b.i]?.[0] ?? 0) - (d.reach.keys[a.i]?.[0] ?? 0)).map((r) => {
         const reach = d.reach.keys[r.i]?.[0] ?? 0;
         const impliedDot = reach * qSize;
         return {
           name: r.name,
-          value: `reach ${fmtSigned(reach, 2)} · dot ≈ ${fmtSigned(impliedDot, 1)}`,
+          value: `reach ${fmtSigned(reach, 2)} · sum ≈ ${fmtSigned(impliedDot, 1)}`,
           on: r.i === W.sel,
-          detail: r.i === W.best?.i ? "Top-scoring key in this head" : r.i === W.pos ? "Asking token's own key" : undefined,
+          detail: r.i === W.best?.i ? "Best fit in this head" : r.i === W.pos ? "The asking token's own label" : undefined,
         };
       })}
     >
@@ -390,17 +390,17 @@ export function Scores3D({
     const k = keys[r.i];
     const parts: string[] = [];
     if (mode === "both" || mode === "raw") {
-      parts.push(`raw ${fmtSigned(k.dot, 2)}`);
+      parts.push(`sum ${fmtSigned(k.dot, 2)}`);
     }
     if (mode === "both" || mode === "scaled") {
-      parts.push(`scaled ${fmtSigned(k.score, 2)}`);
+      parts.push(`score ${fmtSigned(k.score, 2)}`);
     }
     if (!k.allowed) {
-      parts.push("blocked (excluded before softmax)");
+      parts.push("blocked");
     } else if (mode === "both") {
-      parts.push(`by score ${shortPct(softScaled.shares[r.i])}`);
+      parts.push(`share ${shortPct(softScaled.shares[r.i])}`);
     } else {
-      parts.push(`by score ${shortPct((mode === "raw" ? softRaw : softScaled).shares[r.i])}`);
+      parts.push(`share ${shortPct((mode === "raw" ? softRaw : softScaled).shares[r.i])}`);
     }
     const tags: string[] = [];
     if (r.i === W.best?.i) tags.push("top used");
@@ -415,21 +415,21 @@ export function Scores3D({
   });
 
   const legend: LegendItem[] = [
-    ...(mode !== "scaled" ? [{ color: c.calm, label: "Raw dot product (signed score)" }] : []),
-    ...(mode !== "raw" ? [{ color: c.blue, label: "Scaled score (signed)" }] : []),
-    { color: c.spark, label: `Top used (${W.bestName})` },
-    ...(stats.blockedShown > 0 ? [{ color: c.mute, label: "Blocked (× excluded from softmax)", shape: "hollow" as const }] : []),
-    ...(hasZero ? [{ color: c.zero, label: "Measured 0 (baseline tick)", shape: "line" as const }] : []),
-    { color: c.zero, label: "Zero plane (shared score axis)", shape: "line" },
+    ...(mode !== "scaled" ? [{ color: c.calm, label: "Sum of the products" }] : []),
+    ...(mode !== "raw" ? [{ color: c.blue, label: "Score" }] : []),
+    { color: c.spark, label: `Looked at most (${W.bestName})` },
+    ...(stats.blockedShown > 0 ? [{ color: c.mute, label: "Blocked", shape: "hollow" as const }] : []),
+    ...(hasZero ? [{ color: c.zero, label: "Exactly 0", shape: "line" as const }] : []),
+    { color: c.zero, label: "Zero", shape: "line" },
   ];
 
   const hasOmitted = rows.length < W.T;
   const noteText =
     (hasNonZero
-      ? `Both rows share one signed score axis (−${fmtSigned(scale, 1)} to +${fmtSigned(scale, 1)} score; percentages are shown separately below).`
-      : "All shown eligible scores are 0 on the shared zero plane (percentages are shown separately below).") +
-    (hasOmitted ? ` Showing ${rows.length} of ${W.T} tokens (softmax still uses all eligible tokens).` : "") +
-    (!ins.checks.attention ? " Edits changed this head's recorded shares; softmax-by-score stays distinct below." : "");
+      ? `Sums and scores use one scale, −${fmtSigned(scale, 1)} to +${fmtSigned(scale, 1)}. The shares are a different kind of number and stay out of this view.`
+      : "All allowed scores shown are 0.") +
+    (hasOmitted ? ` Showing ${rows.length} of ${W.T} tokens.` : "") +
+    (!ins.checks.attention ? " An edit changed the shares this head used." : "");
 
   const bestRowIdx = rows.findIndex((r) => r.i === W.best?.i);
   const bestScoreVal = bestRowIdx >= 0 && W.best
@@ -441,10 +441,10 @@ export function Scores3D({
 
   return (
     <Scene
-      label="Raw dot products and scaled scores on a shared signed zero axis"
+      label="The sum and the score of each token on one scale"
       from={[3.2, 4.1, activeRows.length > 1 ? 10.6 : 9.6]}
       look={[0, 0.25, 0]}
-      listHead={["Token", "Score (signed) · share shown separately"]}
+      listHead={["Token", "Sum · score · share"]}
       list={list}
       legend={legend}
       note={noteText}
@@ -529,7 +529,7 @@ export function Scores3D({
           swatch={kind === "scaled" ? c.blue : c.calm}
           tone={kind === "scaled" ? "own" : "dim"}
         >
-          {kind === "raw" ? "Raw dot" : "Scaled"}
+          {kind === "raw" ? "Sum" : "Score"}
         </Tag>
       ))}
       {rows.map((r, ci) => {
@@ -832,16 +832,16 @@ export function TakePicture({ W }: { W: Walk }) {
   const selInTop = rawSteps.findIndex((s) => s.kind === "token" && s.tokenIndex === W.sel);
 
   const legend: LegendItem[] = [
-    { color: c.spark, label: "Top weighted value (share × V)" },
-    { color: c.calm, label: "Smaller parts / other tokens" },
-    { color: c.ink, label: `Total mixture (‖mixed‖ = ${ins.query.mixed_norm.toFixed(2)})` },
+    { color: c.spark, label: "Largest part (share × offer)" },
+    { color: c.calm, label: "Smaller parts" },
+    { color: c.ink, label: `The whole answer (size ${ins.query.mixed_norm.toFixed(2)})` },
   ];
 
   const list: ListRow[] = [
     ...rawSteps.map((s) => {
       if (s.kind === "token" && s.tokenIndex !== null) {
         const name = placeLabel(W, s.tokenIndex);
-        const vText = s.vNorm !== null ? ` × ‖V‖ ${s.vNorm.toFixed(2)}` : "";
+        const vText = s.vNorm !== null ? ` × offer size ${s.vNorm.toFixed(2)}` : "";
         return {
           name: `${shortPct(s.weight)} of ${name}`,
           value: `part ${s.exactNorm.toFixed(2)}`,
@@ -857,29 +857,29 @@ export function TakePicture({ W }: { W: Walk }) {
       };
     }),
     {
-      name: "Total mixture (mixed)",
+      name: "The whole answer",
       value: ins.query.mixed_norm.toFixed(2),
       on: true,
       detail: !ins.checks.mix
-        ? `Before result edit (head handed on ${ins.query.used_norm.toFixed(2)})`
-        : "Tip-to-tail sum of all weighted values",
+        ? `Before the edit (after it: ${ins.query.used_norm.toFixed(2)})`
+        : "All parts added up",
     },
   ];
 
   const noteText = !hasMagnitude
-    ? "All weighted value parts are zero here, so the mixture vector has length 0."
-    : `Each arrow is one token's share × value. Arrows run tip to tail to the total mixture (‖mixed‖ = ${ins.query.mixed_norm.toFixed(2)}). Only distance along the total direction is exact; sideways axes compress remaining dimensions via SVD.` +
+    ? "All parts are zero here, so the answer has size 0."
+    : `Each arrow is one token's share × offer. Laid tip to tail they lead to the whole answer (size ${ins.query.mixed_norm.toFixed(2)}). Only the distance along the answer is exact. The sideways directions are squeezed together.` +
       (selInTop < 0 && rawSteps.some((s) => s.kind === "rest")
-        ? ` Selected token ${placeLabel(W, W.sel)} is inside “other ${ins.query.blend.rest_n}”.`
+        ? ` ${placeLabel(W, W.sel)} is inside “other ${ins.query.blend.rest_n}”.`
         : "") +
-      (!ins.checks.mix ? ` Result edit changed the head output from ${ins.query.mixed_norm.toFixed(2)} to ${ins.query.used_norm.toFixed(2)}.` : "");
+      (!ins.checks.mix ? ` An edit turned the answer from size ${ins.query.mixed_norm.toFixed(2)} to ${ins.query.used_norm.toFixed(2)}.` : "");
 
   return (
     <Scene
-      label="Each token's weighted value as an arrow, tip to tail to the total mixture"
+      label="Each token's part as an arrow, tip to tail, up to the whole answer"
       from={[1.6, 3.6, 9.4]}
       look={[0, 0.35, 0]}
-      listHead={["Weighted contribution", "Full part size"]}
+      listHead={["Share and token", "Size of its part"]}
       list={list}
       legend={legend}
       note={noteText}
@@ -922,7 +922,7 @@ export function TakePicture({ W }: { W: Walk }) {
           <Line points={[startPt, [startPt[0], -0.45, startPt[2]]]} color={c.calm} lineWidth={1.2} dashed dashSize={0.12} gapSize={0.09} />
           <Line points={[resultPt, [resultPt[0], -0.45, resultPt[2]]]} color={c.calm} lineWidth={1.2} dashed dashSize={0.12} gapSize={0.09} />
           <Tag at={[(startPt[0] + resultPt[0]) / 2, -0.78, (startPt[2] + resultPt[2]) / 2]} tone="big">
-            total ‖mixed‖ {ins.query.mixed_norm.toFixed(2)}
+            whole answer {ins.query.mixed_norm.toFixed(2)}
           </Tag>
         </>
       ) : (
@@ -1024,7 +1024,7 @@ export function Heads3D({
         : "";
     return {
       name: `Head ${hr.head}${followFlag}`,
-      value: `${topName} ${shortPct(hr.top.w)} (exact winner)`,
+      value: `${topName} ${shortPct(hr.top.w)}`,
       on: hr.head === previewHead,
       detail: `token #${hr.top.i + 1}${outFlag}${partialText}${missingFlag}`,
     };

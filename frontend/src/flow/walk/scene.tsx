@@ -1027,13 +1027,13 @@ export function SignedSeries3D({
     ? [
         ...rows.map((r) => ({ color: r.color ?? c.blue, label: r.label })),
         { color: c.spark, label: `Selected (${colName(activeCol)})` },
-        { color: c.zero, label: `Zero plane (${unit})`, shape: "line" as const },
+        { color: c.zero, label: "Zero", shape: "line" as const },
       ]
     : [
         { color: c.blue, label: `Positive (${unit})` },
         { color: c.minus, label: `Negative (${unit})` },
         { color: c.spark, label: `Selected (${colName(activeCol)})` },
-        { color: c.zero, label: "Zero plane (shared scale)", shape: "line" },
+        { color: c.zero, label: "Zero", shape: "line" },
       ];
 
   const handleBoxClick = (instIdx: number) => {

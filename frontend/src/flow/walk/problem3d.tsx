@@ -132,7 +132,7 @@ export function AlonePicture3D({ W }: { W: Walk }) {
           { color: c.calm, label: "Separate earlier tokens (unread)" },
           { color: c.zero, label: "No link across wall", shape: "line" as const },
         ]
-      : [{ color: c.zero, label: "Zero plane", shape: "line" as const }]),
+      : [{ color: c.zero, label: "Zero", shape: "line" as const }]),
   ];
 
   const list: ListRow[] = cols.map((tokI, k) => {

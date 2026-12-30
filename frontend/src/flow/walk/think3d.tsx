@@ -298,7 +298,7 @@ export function FieldPicture({
       ? [{ color: c.pale, label: "Below 5% of peak" }]
       : []),
     { color: c.spark, label: `Neuron ${selected}` },
-    { color: c.zero, label: "Zero plane (shared scale)", shape: "line" },
+    { color: c.zero, label: "Zero", shape: "line" },
   ];
 
   const handlePlaneClick = (x: number, z: number) => {
@@ -734,7 +734,7 @@ export function Writers3D({
     { color: c.spark, label: selectedIsWriter ? `Selected (N${selected})` : "Active slice" },
     { color: c.calm, label: "Others" },
     ...(m.bias ? [{ color: c.zero, label: "Bias" }] : []),
-    { color: c.zero, label: "Zero plane (shared scale)", shape: "line" },
+    { color: c.zero, label: "Zero", shape: "line" },
   ];
 
   const colLabel = (k: number) => (isPooled ? `B${k + 1}` : `#${k + 1}`);
