@@ -43,7 +43,7 @@ export function FlowModes({ glass, openMap }: { glass?: boolean; openMap: () => 
   <details>
     <summary>What are these views?</summary>
     <p>All three show the same model and your own text. <b>Step by step</b> explains one prediction, one idea at a time.{" "}
-      <b>Glass</b> is one long scene you slide through, from your text to the next token.{" "}
+      <b>Glass</b> is one long scene you slide through, from your text to the next token, with a details panel under it for the stop you are on.{" "}
       <b>Map</b> shows every part of the transformer on one page. Press a part to read about it.</p>
   </details></div>;
 }

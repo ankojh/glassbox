@@ -26,20 +26,22 @@ export type DetailsProps = {
   /** The stop the reader has settled on. */
   at: number;
   openPart: (id: PartId) => void;
+  /** A layer picked in the growth chart moves the glass there. Null is the point before layer 0. */
+  onPickLayer?: (slot: number | null) => void;
   /** On a narrow stage the facts move to the top of this panel. */
   narrow?: boolean;
   writing?: boolean;
 };
 
-export function Details({ at, openPart, narrow = false, writing = false }: DetailsProps) {
+export function Details({ at, openPart, onPickLayer, narrow = false, writing = false }: DetailsProps) {
   const j = useJourney();
   const kind = kindOf(at, j.nLayers);
   const content =
     kind === "words" ? <Words onOpenPart={openPart} />
     : kind === "numbers" ? <Numbers onOpenPart={openPart} />
     : kind === "meaning" ? <Meaning onOpenPart={openPart} />
-    : kind === "layer" ? <Layer onOpenPart={openPart} />
-    : kind === "answer" ? <Answer onOpenPart={openPart} />
+    : kind === "layer" ? <Layer onOpenPart={openPart} onPickLayer={onPickLayer} />
+    : kind === "answer" ? <Answer onOpenPart={openPart} onPickLayer={onPickLayer} />
     : null;
   const showFacts = narrow && !writing;
   if (!content && !showFacts) return null;

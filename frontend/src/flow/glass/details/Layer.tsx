@@ -8,6 +8,7 @@ import { namedWord } from "../partShared";
 import { val } from "../pictures";
 import { partToHash, type PartId } from "../parts";
 import { readableToken, tokenNames } from "./tokens";
+import { GuessGrowth } from "./GuessGrowth";
 
 const TOP_LOOKS = 6;
 const TOP_KEYS = 6;
@@ -17,7 +18,7 @@ const widthPct = (share: number) => `${Math.round(clamp01(share) * 10000) / 100}
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const shareText = (share: number) => (share > 0 && share < 0.01 ? `${(share * 100).toFixed(1)}%` : percent(share));
 
-export function Layer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
+export function Layer({ onOpenPart, onPickLayer }: { onOpenPart: (id: PartId) => void; onPickLayer?: (slot: number | null) => void }) {
   const j = useJourney();
   const inside = j.inside && j.inside.slot === j.slot ? j.inside : null;
   const looks = j.flow.looks;
@@ -107,226 +108,229 @@ export function Layer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
     <div className="gd-content gd-layer">
       <p className="gd-layer-who">{who}</p>
 
-      {!noAttention && !inside ? (
-        <div className="gd-layer-wait" role="status" aria-busy={!j.locked && !j.detailError ? true : undefined} style={kept ? { minHeight: `${kept}px` } : undefined}>
-          <p>{waitText}</p>
-          <div className="gd-layer-skeleton" aria-hidden="true">
-            {Array.from({ length: 6 }, (_, i) => <i key={i} />)}
+      <div className="gd-layer-body">
+        {!noAttention && !inside ? (
+          <div className="gd-layer-wait" role="status" aria-busy={!j.locked && !j.detailError ? true : undefined} style={kept ? { minHeight: `${kept}px` } : undefined}>
+            <p>{waitText}</p>
+            <div className="gd-layer-skeleton" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, i) => <i key={i} />)}
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="gd-layer-body" ref={body}>
-          {noAttention ? <p className="gd-note">There is no attention data for this layer.</p> : inside && (
-            <>
-              <section className="gd-layer-section">
-                <h3>Where this layer looks</h3>
-                {topLooks.length > 0 ? (
-                  <>
-                    <ul className={`gd-share-list${showLooks ? " gd-open" : ""}`} aria-label="Where this layer looks">
-                      {topLooks.map((x) => {
-                        const label = labelOf(x.i, "");
-                        const share = clamp01(x.w);
-                        const shareShow = percent(x.w);
-                        const headShow = x.head === null ? "no head" : `head ${x.head}`;
-                        return (
-                          <li key={x.i}>
-                            <span className="gd-share-name">
-                              <b>{label.name} · place {x.i}</b>
-                              {label.hidden && <small>{label.hidden}</small>}
-                            </span>
-                            <span className="gd-share-bar" role="img" aria-label={`${label.name} at place ${x.i}: ${shareShow}, ${headShow}`}>
-                              <i style={{ width: widthPct(share) }} />
-                            </span>
-                            <span className="gd-share-val">{shareShow}<small>{headShow}</small></span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                    {topLooks.length > SHOWN_ROWS && (
-                      <button type="button" className="gd-more gd-looks-more" aria-expanded={showLooks} onClick={() => setShowLooks(!showLooks)}>
-                        {showLooks ? "Show less" : "Show more"}
-                      </button>
-                    )}
-                    <p className="gd-note">Each bar is the strongest single head for that token, so the bars do not add up to 100%.</p>
-                  </>
-                ) : <p className="gd-note">There is no attention data for this layer.</p>}
-              </section>
-
-              <section className="gd-layer-section">
-                <h3>Every head at a glance</h3>
-                {inside.heads?.length ? (
-                  <div className="gd-heads" role="group" aria-label="Every head at a glance">
-                    {inside.heads.map((h) => {
-                      const top = h.top;
-                      const name = top ? readableToken(j.flow.tokens[top.i]?.text ?? top.text) : "no token";
-                      const showShare = top && finite(top.w) ? percent(top.w) : "–";
-                      return (
-                        <button
-                          key={h.head}
-                          type="button"
-                          className="gd-head"
-                          aria-pressed={h.head === inside.head}
-                          disabled={j.locked}
-                          onClick={() => j.setHead(h.head)}
-                        >
-                          <b>Head {h.head}</b>
-                          <span className="gd-head-tok" title={name}>{name}</span>
-                          <span className="gd-head-val">{showShare}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : <p className="gd-note">There is no attention data for this layer.</p>}
-              </section>
-
-              <section className="gd-layer-section">
-                <div className="gd-layer-heading">
-                  <h3>The followed head</h3>
-                  <span className="gd-pill">Head {inside.head}</span>
-                </div>
-                {keys.length > 0 ? (
-                  <>
-                    <ul className="gd-share-list" aria-label={`Where head ${inside.head} looks for the last token`}>
-                      {(showHead ? headRows : headRows.slice(0, SHOWN_ROWS)).map((row) => {
-                        if (row.kind === "rest") {
-                          const n = row.keys.length;
+        ) : (
+          <div className="gd-layer-content" ref={body}>
+            {noAttention ? <p className="gd-note">There is no attention data for this layer.</p> : inside && (
+              <>
+                <section className="gd-layer-section">
+                  <h3>Where this layer looks</h3>
+                  {topLooks.length > 0 ? (
+                    <>
+                      <ul className={`gd-share-list${showLooks ? " gd-open" : ""}`} aria-label="Where this layer looks">
+                        {topLooks.map((x) => {
+                          const label = labelOf(x.i, "");
+                          const share = clamp01(x.w);
+                          const shareShow = percent(x.w);
+                          const headShow = x.head === null ? "no head" : `head ${x.head}`;
                           return (
-                            <li key="rest">
-                              <span className="gd-share-name"><b>{n === 1 ? "1 other token" : `${n} other tokens`}</b></span>
-                              <span className="gd-share-bar" role="img" aria-label={`${n} other tokens together: ${percent(row.w)}`}>
-                                <i style={{ width: widthPct(row.w) }} />
+                            <li key={x.i}>
+                              <span className="gd-share-name">
+                                <b>{label.name} · place {x.i}</b>
+                                {label.hidden && <small>{label.hidden}</small>}
                               </span>
-                              <span className="gd-share-val">{percent(row.w)}</span>
+                              <span className="gd-share-bar" role="img" aria-label={`${label.name} at place ${x.i}: ${shareShow}, ${headShow}`}>
+                                <i style={{ width: widthPct(share) }} />
+                              </span>
+                              <span className="gd-share-val">{shareShow}<small>{headShow}</small></span>
                             </li>
                           );
-                        }
-                        const k = row.k, label = labelOf(k.i, k.text), share = clamp01(k.w), showShare = percent(k.w);
+                        })}
+                      </ul>
+                      {topLooks.length > SHOWN_ROWS && (
+                        <button type="button" className="gd-more gd-looks-more" aria-expanded={showLooks} onClick={() => setShowLooks(!showLooks)}>
+                          {showLooks ? "Show less" : "Show more"}
+                        </button>
+                      )}
+                      <p className="gd-note">Each bar is the strongest single head for that token, so the bars do not add up to 100%.</p>
+                    </>
+                  ) : <p className="gd-note">There is no attention data for this layer.</p>}
+                </section>
+
+                <section className="gd-layer-section">
+                  <h3>Every head at a glance</h3>
+                  {inside.heads?.length ? (
+                    <div className="gd-heads" role="group" aria-label="Every head at a glance">
+                      {inside.heads.map((h) => {
+                        const top = h.top;
+                        const name = top ? readableToken(j.flow.tokens[top.i]?.text ?? top.text) : "no token";
+                        const showShare = top && finite(top.w) ? percent(top.w) : "–";
                         return (
-                          <li key={`${k.i}-${k.position}`}>
-                            <span className="gd-share-name">
-                              <b>{label.name} · place {k.i}</b>
-                              {label.hidden && <small>{label.hidden}</small>}
-                            </span>
-                            <span className="gd-share-bar" role="img" aria-label={`${label.name} at place ${k.i}: ${showShare}`}>
-                              <i style={{ width: widthPct(share) }} />
-                            </span>
-                            <span className="gd-share-val">{showShare}</span>
-                          </li>
+                          <button
+                            key={h.head}
+                            type="button"
+                            className="gd-head"
+                            aria-pressed={h.head === inside.head}
+                            disabled={j.locked}
+                            onClick={() => j.setHead(h.head)}
+                          >
+                            <b>Head {h.head}</b>
+                            <span className="gd-head-tok" title={name}>{name}</span>
+                            <span className="gd-head-val">{showShare}</span>
+                          </button>
                         );
                       })}
-                    </ul>
-                    {headRows.length > SHOWN_ROWS && (
-                      <button type="button" className="gd-more" aria-expanded={showHead} onClick={() => setShowHead(!showHead)}>
-                        {showHead ? "Show less" : "Show more"}
-                      </button>
-                    )}
-                    <p className="gd-note">All of its shares together add up to 100%.</p>
-                    {firstLeads && <p className="gd-note">The first token leads here, though it often gets a large share while adding little.</p>}
-                  </>
-                ) : <p className="gd-note">There is no attention data for this layer.</p>}
-              </section>
-            </>
-          )}
+                    </div>
+                  ) : <p className="gd-note">There is no attention data for this layer.</p>}
+                </section>
 
-          {inside && (
-            <>
-              <section className="gd-layer-section gd-layer-mlp">
-                <h3>Each token alone</h3>
-                <p className="gd-layer-sentence">After attention, each token is worked on alone.</p>
-                {mlpKind === "other" ? (
-                  <p className="gd-note">
-                    {finite(mlp?.experts) && finite(mlp?.top_k)
-                      ? `A mixture of experts: ${mlp.top_k.toLocaleString()} of ${mlp.experts.toLocaleString()} experts are chosen for each token.`
-                      : finite(mlp?.experts)
-                        ? `A mixture of experts with ${mlp.experts.toLocaleString()} experts.`
-                        : finite(mlp?.top_k)
-                          ? `A mixture of experts: ${mlp.top_k.toLocaleString()} experts are chosen for each token.`
-                          : "This layer does not open up into a single list of neurons."}
-                  </p>
-                ) : (
-                  <>
-                    {width !== null && busy !== null && busyShare !== null ? (
-                      <div className="gd-mlp-busy">
-                        <div className="gd-busy-line">
-                          <span><b>{busy.toLocaleString()}</b> of {width.toLocaleString()} neurons clearly respond</span>
-                          <span className="gd-busy-pct">{shareText(busyShare)}</span>
-                        </div>
-                        <div className="gd-busy-bar" role="img" aria-label={`${busy} of ${width} neurons clearly respond`}>
-                          <i style={{ width: widthPct(busyShare) }} />
-                        </div>
-                        <p className="gd-note">A neuron clearly responds when its result is at least 5% as strong as this layer’s strongest for this token.</p>
-                      </div>
-                    ) : <p className="gd-note">No neuron response count is available for this layer.</p>}
-                    {neurons.length > 0 ? (
-                      <>
-                        <ul className="gd-neuron-list" aria-label="Strongest neurons">
-                          {shownNeurons.map((nr) => {
-                            const promotes = Array.isArray(nr.promotes) ? nr.promotes : [];
-                            const promoteText = promotes.length ? promotes.map((w) => readableToken(w)).join(", ") : "no tokens listed";
+                <section className="gd-layer-section">
+                  <div className="gd-layer-heading">
+                    <h3>The followed head</h3>
+                    <span className="gd-pill">Head {inside.head}</span>
+                  </div>
+                  {keys.length > 0 ? (
+                    <>
+                      <ul className="gd-share-list" aria-label={`Where head ${inside.head} looks for the last token`}>
+                        {(showHead ? headRows : headRows.slice(0, SHOWN_ROWS)).map((row) => {
+                          if (row.kind === "rest") {
+                            const n = row.keys.length;
                             return (
-                              <li key={nr.n}>
-                                <span className="gd-neuron-head"><b>Neuron {nr.n}</b><span className="gd-neuron-act">{finite(nr.act) ? val(nr.act) : "–"}</span></span>
-                                <span className="gd-neuron-promotes">pushes for {promoteText}</span>
+                              <li key="rest">
+                                <span className="gd-share-name"><b>{n === 1 ? "1 other token" : `${n} other tokens`}</b></span>
+                                <span className="gd-share-bar" role="img" aria-label={`${n} other tokens together: ${percent(row.w)}`}>
+                                  <i style={{ width: widthPct(row.w) }} />
+                                </span>
+                                <span className="gd-share-val">{percent(row.w)}</span>
                               </li>
                             );
-                          })}
-                        </ul>
-                        {neurons.length > SHOWN_ROWS && (
-                          <button type="button" className="gd-more" aria-expanded={showNeurons} onClick={() => setShowNeurons(!showNeurons)}>
-                            {showNeurons ? "Show less" : "Show more"}
-                          </button>
-                        )}
-                        <p className="gd-note">These are tokens each neuron makes more likely, not what the neuron means.</p>
-                      </>
-                    ) : <p className="gd-note">No neuron list is available for this layer.</p>}
-                  </>
-                )}
-              </section>
+                          }
+                          const k = row.k, label = labelOf(k.i, k.text), share = clamp01(k.w), showShare = percent(k.w);
+                          return (
+                            <li key={`${k.i}-${k.position}`}>
+                              <span className="gd-share-name">
+                                <b>{label.name} · place {k.i}</b>
+                                {label.hidden && <small>{label.hidden}</small>}
+                              </span>
+                              <span className="gd-share-bar" role="img" aria-label={`${label.name} at place ${k.i}: ${showShare}`}>
+                                <i style={{ width: widthPct(share) }} />
+                              </span>
+                              <span className="gd-share-val">{showShare}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {headRows.length > SHOWN_ROWS && (
+                        <button type="button" className="gd-more" aria-expanded={showHead} onClick={() => setShowHead(!showHead)}>
+                          {showHead ? "Show less" : "Show more"}
+                        </button>
+                      )}
+                      <p className="gd-note">All of its shares together add up to 100%.</p>
+                      {firstLeads && <p className="gd-note">The first token leads here, though it often gets a large share while adding little.</p>}
+                    </>
+                  ) : <p className="gd-note">There is no attention data for this layer.</p>}
+                </section>
+              </>
+            )}
 
-              <section className="gd-layer-section gd-layer-notes">
-                <h3>What the layer changed</h3>
-                <p className="gd-note">These guesses read the notes early, as if this were the last layer.</p>
-                <div className="gd-guess-grid">
-                  {moments.map((m) => {
-                    const names = tokenNames(m.top.map((g) => ({ text: String(g?.text ?? ""), id: finite(g?.id) ? g.id : null })));
-                    return (
-                      <div key={m.key} className="gd-guess-col">
-                        <h4>{m.label}</h4>
-                        {m.top.length > 0 ? (
-                          <ul className="gd-guess-list">
-                            {m.top.map((g, n) => {
-                              const name = names[n];
-                              const p = finite(g?.p) ? Math.max(0, g.p) : 0;
-                              const showP = finite(g?.p) ? percent(g.p) : "–";
+            {inside && (
+              <>
+                <section className="gd-layer-section gd-layer-mlp">
+                  <h3>Each token alone</h3>
+                  <p className="gd-layer-sentence">After attention, each token is worked on alone.</p>
+                  {mlpKind === "other" ? (
+                    <p className="gd-note">
+                      {finite(mlp?.experts) && finite(mlp?.top_k)
+                        ? `A mixture of experts: ${mlp.top_k.toLocaleString()} of ${mlp.experts.toLocaleString()} experts are chosen for each token.`
+                        : finite(mlp?.experts)
+                          ? `A mixture of experts with ${mlp.experts.toLocaleString()} experts.`
+                          : finite(mlp?.top_k)
+                            ? `A mixture of experts: ${mlp.top_k.toLocaleString()} experts are chosen for each token.`
+                            : "This layer does not open up into a single list of neurons."}
+                    </p>
+                  ) : (
+                    <>
+                      {width !== null && busy !== null && busyShare !== null ? (
+                        <div className="gd-mlp-busy">
+                          <div className="gd-busy-line">
+                            <span><b>{busy.toLocaleString()}</b> of {width.toLocaleString()} neurons clearly respond</span>
+                            <span className="gd-busy-pct">{shareText(busyShare)}</span>
+                          </div>
+                          <div className="gd-busy-bar" role="img" aria-label={`${busy} of ${width} neurons clearly respond`}>
+                            <i style={{ width: widthPct(busyShare) }} />
+                          </div>
+                          <p className="gd-note">A neuron clearly responds when its result is at least 5% as strong as this layer’s strongest for this token.</p>
+                        </div>
+                      ) : <p className="gd-note">No neuron response count is available for this layer.</p>}
+                      {neurons.length > 0 ? (
+                        <>
+                          <ul className="gd-neuron-list" aria-label="Strongest neurons">
+                            {shownNeurons.map((nr) => {
+                              const promotes = Array.isArray(nr.promotes) ? nr.promotes : [];
+                              const promoteText = promotes.length ? promotes.map((w) => readableToken(w)).join(", ") : "no tokens listed";
                               return (
-                                <li key={`${g?.id ?? n}-${n}`} className="gd-guess">
-                                  <span className="gd-guess-name">{name}</span>
-                                  <span className="gd-guess-p">{showP}</span>
-                                  <span className="gd-guess-bar" role="img" aria-label={`${name}: ${showP}`}>
-                                    <i style={{ width: widthPct(p / maxGuess) }} />
-                                  </span>
+                                <li key={nr.n}>
+                                  <span className="gd-neuron-head"><b>Neuron {nr.n}</b><span className="gd-neuron-act">{finite(nr.act) ? val(nr.act) : "–"}</span></span>
+                                  <span className="gd-neuron-promotes">pushes for {promoteText}</span>
                                 </li>
                               );
                             })}
                           </ul>
-                        ) : <p className="gd-note">No guess</p>}
-                      </div>
-                    );
-                  })}
-                </div>
-                {sameTop && <p className="gd-note">The top guess did not change through this layer.</p>}
-                {glassDiffers && <p className="gd-note">The glass and this list are worked out separately, so when two tokens are nearly tied they can name different ones.</p>}
-                {haveNorms && norms && (
-                  <ul className="gd-norm-list">
-                    <li><b>Attention</b> adds {fmt(norms.attn as number, 1)} to notes of {fmt(norms.pre as number, 1)}, making {fmt(norms.mid as number, 1)}.</li>
-                    <li><b>MLP</b> adds {fmt(norms.mlp as number, 1)} to notes of {fmt(norms.mid as number, 1)}, making {fmt(norms.post as number, 1)}.</li>
-                  </ul>
-                )}
-              </section>
-            </>
-          )}
-        </div>
-      )}
+                          {neurons.length > SHOWN_ROWS && (
+                            <button type="button" className="gd-more" aria-expanded={showNeurons} onClick={() => setShowNeurons(!showNeurons)}>
+                              {showNeurons ? "Show less" : "Show more"}
+                            </button>
+                          )}
+                          <p className="gd-note">These are tokens each neuron makes more likely, not what the neuron means.</p>
+                        </>
+                      ) : <p className="gd-note">No neuron list is available for this layer.</p>}
+                    </>
+                  )}
+                </section>
+
+                <section className="gd-layer-section gd-layer-notes">
+                  <h3>What the layer changed</h3>
+                  <p className="gd-note">These guesses read the notes early, as if this were the last layer.</p>
+                  <div className="gd-guess-grid">
+                    {moments.map((m) => {
+                      const names = tokenNames(m.top.map((g) => ({ text: String(g?.text ?? ""), id: finite(g?.id) ? g.id : null })));
+                      return (
+                        <div key={m.key} className="gd-guess-col">
+                          <h4>{m.label}</h4>
+                          {m.top.length > 0 ? (
+                            <ul className="gd-guess-list">
+                              {m.top.map((g, n) => {
+                                const name = names[n];
+                                const p = finite(g?.p) ? Math.max(0, g.p) : 0;
+                                const showP = finite(g?.p) ? percent(g.p) : "–";
+                                return (
+                                  <li key={`${g?.id ?? n}-${n}`} className="gd-guess">
+                                    <span className="gd-guess-name">{name}</span>
+                                    <span className="gd-guess-p">{showP}</span>
+                                    <span className="gd-guess-bar" role="img" aria-label={`${name}: ${showP}`}>
+                                      <i style={{ width: widthPct(p / maxGuess) }} />
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          ) : <p className="gd-note">No guess</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {sameTop && <p className="gd-note">The top guess did not change through this layer.</p>}
+                  {glassDiffers && <p className="gd-note">The glass and this list are worked out separately, so when two tokens are nearly tied they can name different ones.</p>}
+                  {haveNorms && norms && (
+                    <ul className="gd-norm-list">
+                      <li><b>Attention</b> adds {fmt(norms.attn as number, 1)} to notes of {fmt(norms.pre as number, 1)}, making {fmt(norms.mid as number, 1)}.</li>
+                      <li><b>MLP</b> adds {fmt(norms.mlp as number, 1)} to notes of {fmt(norms.mid as number, 1)}, making {fmt(norms.post as number, 1)}.</li>
+                    </ul>
+                  )}
+                </section>
+              </>
+            )}
+          </div>
+        )}
+        <GuessGrowth currentSlot={j.slot} onPickLayer={onPickLayer} />
+      </div>
 
       <p className="gd-link-row gd-links">
         <a

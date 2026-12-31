@@ -30,14 +30,22 @@ export function factsOf(j: Journey, k: number): [string, string][] {
     case "layer": {
       const slot = k - 3, layer = j.flow.layers[slot + 1], looks = j.flow.looks, w = decode(looks?.w)?.data;
       const best = w && pieces.length ? strongestLook(slot, total, pieces, { at: (s, i) => w[s * total + i] ?? 0, head: (s, i) => looks?.head[s]?.[i] ?? null }) : null;
-      const busy = looks?.busy[slot], next = layer.top.slice(1);
+      const mlp = j.inside && j.inside.slot === slot && j.inside.mlp.kind !== "other" ? j.inside.mlp : null;
+      const busy = mlp && typeof mlp.busy === "number" && Number.isFinite(mlp.busy) ? mlp.busy : looks?.busy[slot];
+      const width = mlp && typeof mlp.width === "number" && Number.isFinite(mlp.width) ? mlp.width : looks?.width;
+      const next = layer.top.slice(1);
       return [
         best ? [`${percent(best.shown.w)} on ${q(j.flow.tokens[best.shown.i].text)}`, `is what head ${best.shown.head} gives it. No other of the ${looks!.heads} heads here looks harder at a token on the glass.${best.beyond ? ` Head ${best.beyond.head} gives even more, ${percent(best.beyond.w)}, to ${q(j.flow.tokens[best.beyond.i].text)}, ${hiddenAs(j.flow, j.turns, best.beyond.i)}.` : ""}`] : ["–", "There is no attention data for this layer."],
-        busy != null && looks?.width ? [`${busy.toLocaleString()} neurons`, `clearly respond, of the ${looks.width.toLocaleString()} in this layer.`] : ["–", "There is no neuron data for this layer."],
+        busy != null && width ? [`${busy.toLocaleString()} neurons`, `clearly respond, of the ${width.toLocaleString()} in this layer.`] : ["–", "There is no neuron data for this layer."],
         [`${percent(layer.guess.p)} sure`, `that the next token is ${q(layer.guess.text)}, if it had to stop here.${next.length ? ` Next in line: ${next.map((t) => q(t.text)).join(", then ")}.` : ""}`],
       ];
     }
     default: {
+      if (j.flow.finished) return [
+        [String(j.written), `${j.written === 1 ? "token was" : "tokens were"} written by the model for this reply.`],
+        [String(total), "tokens are in the text now, including the end marker."],
+        ["0", "more tokens will be added."],
+      ];
       const a = answerOf(j), after = afterSettings(j);
       return [
         a ? [a.p === null ? "Rare" : percent(a.p), a.p === null

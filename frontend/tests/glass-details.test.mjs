@@ -613,6 +613,79 @@ test("Answer panel respects greedy, approximate and uncertain settings and hides
   assert.doesNotMatch(plain(showDetails(noStop, { at: 5 })), /Will it stop here/);
 });
 
+test("Guess growth chart marks the current layer, groups guess runs and notes a fresh run", () => {
+  const layers = [
+    { ...layerData().flowLooks ? {} : {}, name: "embed", layer: -1, guess: { id: 1, text: " the", p: 0.1 }, top: [], final_p: 0.05, attn_norm: null, mlp_norm: null, attends: [] },
+    { name: "L0", layer: 0, guess: { id: 1, text: " the", p: 0.2 }, top: [], final_p: 0.2, attn_norm: null, mlp_norm: null, attends: [] },
+    { name: "L1", layer: 1, guess: { id: 1, text: " the", p: 0.25 }, top: [], final_p: 0.3, attn_norm: null, mlp_norm: null, attends: [] },
+    { name: "L2", layer: 2, guess: { id: 2, text: " sea", p: 0.5 }, top: [], final_p: 0.7, attn_norm: null, mlp_norm: null, attends: [] },
+  ];
+  const j = journey(FX.default, {
+    nLayers: 3,
+    flow: { layers, final: { before: 1, after: 1, winner: { id: 2, text: " sea" } } },
+  });
+  const layerHtml = showDetails(j, { at: 3 });
+  const layerText = plain(layerHtml);
+  assert.match(layerText, /Chance of “·sea” if the model had to answer at each point/);
+  assert.match(layerText, /Where the best guess changed/);
+  assert.match(layerText, /Layers 0 to 1: “·the”/);
+  assert.match(layerText, /Layer 2: “·sea”/);
+  assert.match(layerText, /Layer 0: 20%/);
+  assert.equal((layerHtml.match(/class="gd-growth-bar on"/g) ?? []).length, 1);
+  assert.match(layerHtml, /role="slider"[^>]*tabindex="0"/);
+  assert.match(layerHtml, /aria-valuenow="1"/);
+  assert.equal(layerHtml.match(/gd-growth-plot/g).length, 1);
+
+  const answerHtml = showDetails(j, { at: 6 });
+  assert.match(plain(answerHtml), /Layer 2: 70%/);
+  assert.match(answerHtml, /aria-valuenow="3"/);
+
+  const fresh = journey(FX.default, {
+    nLayers: 3,
+    flow: { layers, fresh: { stale: 0, ghost: 0, edited: 0, disabled: 0, evicted: 0, p: 0.2, word: { id: 1, text: " the", p: 0.2 } }, final: { before: 1, after: 1, winner: { id: 2, text: " sea" } } },
+  });
+  assert.match(plain(showDetails(fresh, { at: 3 })), /layers come from a new run from scratch/);
+});
+
+test("Guess growth works for a one-layer model and leaves a missing chance out", () => {
+  const layers = [
+    { name: "embed", layer: -1, guess: { id: 1, text: " a", p: 0.2 }, top: [], final_p: 0.01, attn_norm: null, mlp_norm: null, attends: [] },
+    { name: "L0", layer: 0, guess: { id: 2, text: " b", p: 0.4 }, top: [], final_p: Number.NaN, attn_norm: null, mlp_norm: null, attends: [] },
+  ];
+  const j = journey(FX.default, {
+    nLayers: 1,
+    flow: { layers, final: { before: 1, after: 1, winner: { id: 2, text: " b" } } },
+  });
+  const html = showDetails(j, { at: 4 });
+  const text = plain(html);
+  assert.match(text, /Chance of “·b” if the model had to answer at each point · Layer 0: –/);
+  assert.equal((html.match(/<i class="gd-growth-bar/g) ?? []).length, 2);
+  assert.equal((html.match(/<i class="gd-growth-bar on"/g) ?? []).length, 1);
+  assert.match(html, /aria-valuenow="1"/);
+  for (const bad of ["NaN", "undefined", "null"]) assert.equal(text.includes(bad), false);
+});
+
+test("A finished reply says so in the glass and answer panel, without a next-token draw", () => {
+  const end = { i: 28, uid: 29, id: 2, text: "<|im_end|>", piece: "<|im_end|>", special: true, hidden: false };
+  const tokens = [...FX.default, end];
+  const j = journey(tokens, {
+    nLayers: 2, written: 3,
+    flow: { finished: true, end: { id: 2, text: "<|im_end|>", p: 0.01, logit: 1, rank: 1 }, stops: [{ id: 2, text: "<|im_end|>", p: 0.01, logit: 1, rank: 1 }] },
+  });
+  assert.deepEqual(factsOf(j, 5).map((x) => x[0]), ["3", "29", "0"]);
+  assert.match(factsOf(j, 5)[1][1], /including the end marker/);
+  const details = showDetails(j, { at: 5 });
+  const panel = plain(details);
+  assert.match(panel, /The reply is finished\. The model added <\|im_end\|>, an end marker\./);
+  for (const head of ["The likeliest next tokens", "What the settings do", "The draw", "Will it stop here"]) {
+    assert.equal(details.includes(`<h3>${head}</h3>`), false, `finished reply leaves out ${head}`);
+  }
+  assert.match(panel, /How the guess grew/);
+  const glass = plain(showGlass(j, { at: 5 }));
+  assert.match(glass, /The reply is finished/);
+  assert.match(glass, /No next token/);
+});
+
 /* ------------------------------------------------------------------ shared states */
 test("Words and Numbers panels name the stop, link to their parts, and mark stale details as out of date", () => {
   const j = journey(FX.default, { tokIdx: 20 });

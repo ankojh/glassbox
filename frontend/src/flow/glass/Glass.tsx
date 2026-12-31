@@ -455,10 +455,12 @@ export const Glass = forwardRef<GlassHandle, {
           ) : (
             <div className="g-next" data-kind={kind}>
               {kind === "answer" ? (
-                <>
-                  {answer && <span className={answer.ends ? "g-guess plain" : "g-guess"}>{answer.ends ? "End marker" : bare(answer.text)}<small>{answer.p === null ? "a rare pick" : percent(answer.p)}</small></span>}
-                  {others.map((t) => <span key={t.id} className="g-guess lost">{stopTokens(j.flow).some((e) => e.id === t.id) ? "end" : bare(t.text)}<small>{percent(t.p)}</small></span>)}
-                </>
+                j.flow.finished ? <span className="g-guess plain">No next token</span> : (
+                  <>
+                    {answer && <span className={answer.ends ? "g-guess plain" : "g-guess"}>{answer.ends ? "End marker" : bare(answer.text)}<small>{answer.p === null ? "a rare pick" : percent(answer.p)}</small></span>}
+                    {others.map((t) => <span key={t.id} className="g-guess lost">{stopTokens(j.flow).some((e) => e.id === t.id) ? "end" : bare(t.text)}<small>{percent(t.p)}</small></span>)}
+                  </>
+                )
               ) : guess ? (
                 <>
                   <span className={`g-guess${/^[a-z ]/.test(said(guess.text)) ? " plain" : ""}`}>
@@ -536,6 +538,7 @@ function headlineOf(j: Journey, k: number, layers: number, strongest: Piece[], l
     case "numbers": return ["Numbers.", "It works with numbers, so every token gets one."];
     case "meaning": return ["Meaning.", "Each number opens up into a pattern of its own."];
     case "answer":
+      if (j.flow.finished) return ["The answer.", `The reply is finished. The model added ${said(j.last?.text ?? "")}, an end marker.`];
       if (!answer) return ["The answer.", "The settings leave no token to pick."];
       if (answer.steered) return ["The answer.", `The settings steer it to ${answer.ends ? "its end marker" : said(answer.text)}, not its own favourite, ${said(j.flow.top[0].text)}.`];
       if (answer.ends) return ["The answer.", "Add the end marker to finish the reply."];

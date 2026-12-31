@@ -187,6 +187,7 @@ export function Flow() {
   const playSeqRef = useRef(0);
   const tutorial = useTutorial();
   const glass = useRef<GlassHandle>(null);
+  const chartFocusRef = useRef<number | null>(null);
   const [at, setAt] = useState(0);
   const colRef = useRef<HTMLDivElement>(null);
   const [narrowStage, setNarrowStage] = useState(false);
@@ -516,6 +517,16 @@ export function Flow() {
     journey.setHead(fromGlass.current);
     setFlowState({ selLayerNum: flow!.layers[k - 2].layer, selLayerTime: timeOf(flow!.layers, k - 3) });
   };
+  /** A layer picked from the chart keeps the chart focused once the glass arrives. */
+  useEffect(() => {
+    const want = chartFocusRef.current;
+    if (want === null || at !== want) return;
+    chartFocusRef.current = null;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.classList.contains("gd-growth-plot")) {
+      document.querySelector<HTMLElement>(".gd-growth-plot")?.focus({ preventScroll: true });
+    }
+  }, [at]);
   const pickedHead = journey?.head ?? null;
   // Back on the glass, or with a new text on it: its layer has a head of its own again.
   const onLayerGlass = !walking && insidePart === null && kindOf(at, layerCount) === "layer" && journey !== null;
@@ -2124,7 +2135,17 @@ export function Flow() {
                     </>
                   }
                 />
-                <Details at={at} openPart={openPart} narrow={narrowStage} writing={writingText} />
+                <Details
+                  at={at}
+                  openPart={openPart}
+                  onPickLayer={(slot) => {
+                    const stop = slot === null ? 2 : slot + 3;
+                    if (document.activeElement?.classList.contains("gd-growth-plot")) chartFocusRef.current = stop;
+                    glass.current?.go(stop);
+                  }}
+                  narrow={narrowStage}
+                  writing={writingText}
+                />
                 {toursShown && <div className="closer c-tours"><TutorialPicker t={tutorial} disabled={!journey} /></div>}
                 {closer.shown && (
                   <Closer
