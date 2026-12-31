@@ -49,6 +49,7 @@ const layers = (n) => [0, ...Array.from({ length: n }, (_, i) => i + 1)].map((la
 function journey(tokens, {
   tokIdx = 0, token = "match", written = 0, vocab = 49152, dim = 576, nLayers = 2, locked = false,
   turns = parseTurns(tokens), flow = {}, preview = {},
+  model = traitsOf({ n_heads: 1, n_kv_heads: 1 }, null),
 } = {}) {
   const pos = tokens.length - 1;
   const picked = tokens[tokIdx];
@@ -71,7 +72,7 @@ function journey(tokens, {
     cfg: { mode: "sample", temperature: 1, top_k: 0, top_p: 1, min_p: 0 },
     inside: null, waiting: false, late: null, token: t, detailError: null, slot: 0, setSlot() {}, head: null, setHead() {},
     neuron: null, setNeuron() {}, word: null, setWord() {}, tokIdx, setTokIdx() {}, locked,
-    dim, vocab, nLayers, last: tokens[pos], turns, written, model: traitsOf({ n_heads: 1, n_kv_heads: 1 }, null),
+    dim, vocab, nLayers, last: tokens[pos], turns, written, model,
     full: null, ignoreEnd: false,
   };
 }
@@ -156,8 +157,8 @@ test("three facts sit in the glass pane on a wide stage, and in the panel once o
     const narrowPanel = showDetails(j, { at, narrow: true });
     assert.equal(factBlocks(narrowPanel), 1, `facts in the panel on a narrow stage at ${at}`);
     assert.deepEqual(factPairs(narrowPanel), want, `panel fact text at ${at}`);
-    if (at === 0 || at === 1) {
-      assert.ok(narrowPanel.indexOf("gd-facts") < narrowPanel.indexOf(at === 0 ? "gd-chips" : "gd-list"), "facts are the first area of the panel");
+    if (at === 0 || at === 1 || at === 2) {
+      assert.ok(narrowPanel.indexOf("gd-facts") < narrowPanel.indexOf(at === 0 ? "gd-chips" : at === 1 ? "gd-list-cols" : "gd-meaning"), "facts are the first area of the panel");
       assert.equal(showDetails(j, { at, narrow: false }).includes("gd-facts"), false);
     } else {
       assert.equal((narrowPanel.match(/<h2/g) ?? []).length, 0, "a stop without content shows only the facts");
@@ -318,6 +319,61 @@ test("Numbers panel reports repeated tokens with all their places, and leaves th
   const noRepeats = showDetails(journey(raw, { tokIdx: 3 }), { at: 1 });
   assert.equal(noRepeats.includes("gd-repeats"), false);
   assert.doesNotMatch(plain(noRepeats), /same token|more than once/);
+});
+
+/* ------------------------------------------------------------------ meaning */
+const meaningToken = (overrides = {}) => ({
+  empty: false, i: 20, id: 5065, text: " ocean", bytes: [32, 111, 99, 101, 97, 110], norm: 1,
+  dim: 12, vocab: 49152, strip: [0.5, -0.25, 0, 1], sample: [1.25, -0.5, 0.25],
+  neighbors: [
+    { id: 1, text: "<|im_start|>", sim: 0.91, dot: 0, norm: 1 },
+    { id: 2, text: " ", sim: 0.82, dot: 0, norm: 1 },
+    { id: 3, text: "\n", sim: 0.73, dot: 0, norm: 1 },
+    { id: 4, text: "\uFFFD", sim: 0.64, dot: 0, norm: 1 },
+    { id: 5, text: " Ocean", sim: 0.55, dot: 0, norm: 1 },
+  ],
+  ...overrides,
+});
+
+test("Meaning panel shows the picked token's numbers, samples and neighbours from the token data", () => {
+  const j = journey(FX.default, { tokIdx: 20, dim: 12, token: meaningToken() });
+  const html = showDetails(j, { at: 2 });
+  const text = plain(html);
+  for (const s of ["12 numbers", "4 bars", "about 3 numbers each", "1.25", "−0.50", "0.25", "0.91", "0.82", "0.73", "0.64", "0.55"]) {
+    assert.ok(text.includes(s), `meaning panel shows ${s}: ${text.slice(0, 500)}`);
+  }
+  for (const n of ["marker <|im_start|>", "a space", "a line break", "part of a character", "“·Ocean”"]) {
+    assert.ok(text.includes(n), `neighbour named readably: ${n}`);
+  }
+  for (const n of ["NaN", "undefined", "null"]) assert.equal(text.includes(n), false);
+  assert.match(html, /role="img" aria-label="[^"]*: similarity 0\.91"/);
+  assert.match(html, /style="width:91%"/);
+  assert.match(html, /href="#flow\/embedding"/);
+  assert.match(text, /Word order comes in later, inside attention/);
+  const learned = plain(showDetails(journey(FX.default, { tokIdx: 20, dim: 12, token: meaningToken(), model: { ...j.model, learnedPlaces: true, rope: false } }), { at: 2 }));
+  assert.match(learned, /learned list for the place/);
+  assert.doesNotMatch(learned, /Word order comes in later/);
+  const plainModel = plain(showDetails(journey(FX.default, { tokIdx: 20, dim: 12, token: meaningToken(), model: { ...j.model, learnedPlaces: false, rope: false } }), { at: 2 }));
+  assert.doesNotMatch(plainModel, /Word order comes in later|learned list for the place/);
+});
+
+test("Meaning panel waits for the picked token, hides old numbers, and survives missing data", () => {
+  const stale = journey(FX.default, { tokIdx: 19, dim: 12, token: meaningToken({ i: 20 }) });
+  const waiting = showDetails(stale, { at: 2 });
+  const waitText = plain(waiting);
+  assert.match(waiting, /aria-busy="true"/);
+  assert.match(waitText, /Loading this token’s numbers/);
+  assert.doesNotMatch(waitText, /0\.91|1\.25|Ocean/);
+
+  const missing = journey(FX.default, { tokIdx: 20, dim: 12, token: meaningToken({ strip: undefined, sample: undefined, neighbors: undefined }) });
+  const htmlMissing = showDetails(missing, { at: 2 });
+  const missingText = plain(htmlMissing);
+  for (const bad of ["NaN", "undefined", "null"]) assert.equal(missingText.includes(bad), false);
+  assert.match(missingText, /No pattern is available/);
+  assert.match(missingText, /No neighbours are available/);
+
+  const noToken = showDetails(journey(FX.default, { tokIdx: 20, dim: 12, token: null }), { at: 2 });
+  assert.match(plain(noToken), /Loading this token’s numbers/);
 });
 
 /* ------------------------------------------------------------------ shared states */
