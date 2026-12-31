@@ -66,11 +66,13 @@ export function Meaning({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
             <h3>Closest in meaning</h3>
             {neighbors.length > 0 ? (
               <ul className="gd-near-list">
-                {neighbors.map((n) => {
-                  const name = neighbourName(n.text);
+                {neighbors.map((n, idx) => {
+                  const base = neighbourName(n.text);
+                  const same = neighbors.filter((x) => neighbourName(x.text) === base).length > 1;
+                  const name = same && finite(n.id) ? `${base} · ${Number(n.id).toLocaleString()}` : base;
                   const sim = n.sim;
                   return (
-                    <li key={n.id}>
+                    <li key={`${n.id}-${idx}`}>
                       <span className="gd-near-name">{name}</span>
                       <span className="gd-near-bar" role="img" aria-label={`${name}: similarity ${sim.toFixed(2)}`}>
                         <i style={{ width: `${Math.max(0, Math.min(1, sim)) * 100}%` }} />

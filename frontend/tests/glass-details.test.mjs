@@ -49,6 +49,7 @@ const layers = (n) => [0, ...Array.from({ length: n }, (_, i) => i + 1)].map((la
 function journey(tokens, {
   tokIdx = 0, token = "match", written = 0, vocab = 49152, dim = 576, nLayers = 2, locked = false,
   turns = parseTurns(tokens), flow = {}, preview = {}, inside = null,
+  cfg = { mode: "sample", temperature: 1, top_k: 0, top_p: 1, min_p: 0 },
   model = traitsOf({ n_heads: 1, n_kv_heads: 1 }, null),
 } = {}) {
   const pos = tokens.length - 1;
@@ -69,7 +70,7 @@ function journey(tokens, {
   return {
     flow: f,
     preview: { stages: [], rows: top, alive: 2, chosen: { id: 7, text: " Paris", p: 0.7, rank: 1 }, u: 0.4, greedy: false, usingServer: true, serverWarning: null, approximate: false, ...preview },
-    cfg: { mode: "sample", temperature: 1, top_k: 0, top_p: 1, min_p: 0 },
+    cfg,
     inside, waiting: false, late: null, token: t, detailError: null, slot: 0, setSlot() {}, head: null, setHead() {},
     neuron: null, setNeuron() {}, word: null, setWord() {}, tokIdx, setTokIdx() {}, locked,
     dim, vocab, nLayers, last: tokens[pos], turns, written, model,
@@ -157,14 +158,9 @@ test("three facts sit in the glass pane on a wide stage, and in the panel once o
     const narrowPanel = showDetails(j, { at, narrow: true });
     assert.equal(factBlocks(narrowPanel), 1, `facts in the panel on a narrow stage at ${at}`);
     assert.deepEqual(factPairs(narrowPanel), want, `panel fact text at ${at}`);
-    if (at <= 4) {
-      const body = at === 0 ? "gd-chips" : at === 1 ? "gd-list-cols" : at === 2 ? "gd-meaning" : "gd-layer";
-      assert.ok(narrowPanel.indexOf("gd-facts") < narrowPanel.indexOf(body), `facts are the first area of the panel at ${at}`);
-      assert.equal(showDetails(j, { at, narrow: false }).includes("gd-facts"), false);
-    } else {
-      assert.equal((narrowPanel.match(/<h2/g) ?? []).length, 0, "a stop without content shows only the facts");
-      assert.equal(showDetails(j, { at, narrow: false }), "", `no panel for contentless stop ${at} on a wide screen`);
-    }
+    const body = at === 0 ? "gd-chips" : at === 1 ? "gd-list-cols" : at === 2 ? "gd-meaning" : at <= 4 ? "gd-layer" : "gd-answer";
+    assert.ok(narrowPanel.indexOf("gd-facts") < narrowPanel.indexOf(body), `facts are the first area of the panel at ${at}`);
+    assert.equal(showDetails(j, { at, narrow: false }).includes("gd-facts"), false);
     assert.equal(showDetails(j, { at, narrow: true, writing: true }).includes("gd-facts"), false, `facts hidden while writing at ${at}`);
   }
 });
@@ -523,6 +519,98 @@ test("Mixture of experts shows what is known and leaves the neurons out", () => 
   const unknown = showDetails(journey(FX.default, { inside: { ...inside, mlp: { kind: "other" } }, flow: { looks: base.flowLooks } }), { at: 3 });
   assert.match(plain(unknown), /does not open up into a single list of neurons/);
   assert.doesNotMatch(plain(unknown), /NaN|undefined|null/);
+});
+
+/* ------------------------------------------------------------------ answer */
+const answerFixture = (over = {}) => {
+  const probs = [0.5, 0.2, 0.1, 0.05, 0.03, 0.02, 0.01, 0.005, 0.002, 0.001];
+  const texts = [" the", " sea", " ocean", " wave", ".", "\n", "light", "blue", "deep", "calm"];
+  const top = probs.map((p, i) => ({ id: 100 + i, text: texts[i], p, logit: 10 - i * 0.5 }));
+  top[4] = { id: 2, text: "<|im_end|>", p: 0.03, logit: 9 };
+  top[5] = { id: 105, text: "\n", p: 0.02, logit: 8 };
+  const logits = { ids: top.map((t) => t.id), values: top.map((t) => t.logit), texts: top.map((t) => t.text) };
+  const end = { id: 2, text: "<|im_end|>", p: 0.03, logit: 9, rank: 5 };
+  const flow = {
+    top, logits, end, stops: [end], stop_after: 0.01,
+    sampler: { uniform_draws: [{ kind: "final", u: 0.4 }], stages: [] },
+    ...over.flow,
+  };
+  const preview = {
+    stages: [
+      { stage: "raw", alive: 1000, top: [{ id: 100, text: " the", p: 0.5 }, { id: 101, text: " sea", p: 0.2 }], complete: true },
+      { stage: "temperature", alive: 1000, top: [{ id: 100, text: " the", p: 0.6 }, { id: 101, text: " sea", p: 0.25 }], complete: true },
+      { stage: "top_k", alive: 50, top: [{ id: 100, text: " the", p: 0.65 }, { id: 101, text: " sea", p: 0.2 }], complete: true },
+      { stage: "top_p", alive: 2, top: [{ id: 100, text: " the", p: 0.65 }, { id: 101, text: " sea", p: 0.2 }], complete: true },
+    ],
+    rows: [{ id: 100, text: " the", p: 0.65 }, { id: 101, text: " sea", p: 0.2 }, { id: 102, text: " ocean", p: 0.05 }],
+    alive: 2,
+    chosen: { id: 100, text: " the", p: 0.6, rank: 0 },
+    u: 0.4, greedy: false, usingServer: true, serverWarning: null, approximate: false,
+    ...over.preview,
+  };
+  const cfg = { mode: "sample", temperature: 0.7, top_k: 50, top_p: 0.95, min_p: 0, ...over.cfg };
+  return journey(FX.default, { flow, preview, cfg, vocab: 1000 });
+};
+
+test("Answer panel lists ten rows and others adding to 100%, marking the picked token and end marker", () => {
+  const j = answerFixture();
+  const html = showDetails(j, { at: 5 });
+  const text = plain(html);
+  const rows = [...html.matchAll(/<li class="gd-answer-row[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map((m) => plain(m[1]));
+  assert.equal(rows.length, 11);
+  const picked = rows.filter((r) => /picked/.test(r));
+  assert.equal(picked.length, 1);
+  assert.match(picked[0], /“·the”/);
+  assert.match(picked[0], /50%/);
+  assert.match(picked[0], /10\.00/);
+  assert.match(rows[4], /marker <\|im_end\|>/);
+  assert.match(rows[4], /ends the reply/);
+  assert.match(rows[10], /All other tokens/);
+  assert.match(rows[10], /8%/);
+  const shownProbs = [0.5, 0.2, 0.1, 0.05, 0.03, 0.02, 0.01, 0.005, 0.002, 0.001, 0.082];
+  assert.ok(Math.abs(shownProbs.reduce((a, b) => a + b, 0) - 1) < 1e-9);
+  assert.match(text, /The pick/);
+  assert.match(text, /“·the”/);
+  assert.match(text, /50%/);
+  assert.match(text, /3% before the settings/);
+  assert.match(text, /1% after them/);
+  for (const bad of ["NaN", "undefined", "null"]) assert.equal(text.includes(bad), false);
+});
+
+test("Answer panel lists the settings, the draw point and its token", () => {
+  const j = answerFixture();
+  const html = showDetails(j, { at: 5 });
+  const text = plain(html);
+  for (const s of ["Temperature 0.7", "Top-k 50", "Top-p 0.95", "2 tokens left", "50 tokens left"]) assert.ok(text.includes(s), `settings show ${s}`);
+  assert.match(html, /class="fo-line tall"/);
+  assert.match(html, /class="fo-point" style="left:40%"/);
+  assert.match(text, /The point at 0\.400 landed on “·the”/);
+  assert.match(html, /href="#flow\/probabilities"/);
+  assert.match(html, /href="#flow\/sampling"/);
+  assert.match(html, /href="#flow\/sampling\/draw"/);
+});
+
+test("Answer panel respects greedy, approximate and uncertain settings and hides missing stops", () => {
+  const greedy = answerFixture({ preview: { greedy: true, u: null }, cfg: { mode: "greedy" } });
+  const gt = plain(showDetails(greedy, { at: 5 }));
+  assert.match(gt, /Greedy picking: the top token always wins/);
+  assert.doesNotMatch(gt, /The point at/);
+
+  const approx = answerFixture({ preview: { approximate: true } });
+  const at = plain(showDetails(approx, { at: 5 }));
+  assert.match(at, /This is an estimate\. The exact numbers follow as soon as your settings are saved\./);
+  assert.match(at, /most likely pick/);
+  assert.doesNotMatch(at, /The point at/);
+
+  const uncertain = answerFixture({
+    preview: { stages: [{ stage: "temperature", alive: 1000, top: [], complete: false, uncertain: true }] },
+  });
+  const ut = plain(showDetails(uncertain, { at: 5 }));
+  assert.match(ut, /Exact chances appear once saved/);
+  assert.doesNotMatch(ut, /The point at/);
+
+  const noStop = answerFixture({ flow: { end: null, stops: [], stop_after: undefined } });
+  assert.doesNotMatch(plain(showDetails(noStop, { at: 5 })), /Will it stop here/);
 });
 
 /* ------------------------------------------------------------------ shared states */

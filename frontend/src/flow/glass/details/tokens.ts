@@ -8,7 +8,10 @@ import { originsOf } from "../way";
 export function readableToken(text: string): string {
   if (isPart(text)) return "part of a character";
   if (/^ +$/.test(text)) return text.length === 1 ? "a space" : `${text.length} spaces`;
-  if (/^[ \t]*[\r\n]+[ \t]*$/.test(text)) return "a line break";
+  if (/^[ \t]*(?:(?:\r\n|\r|\n)[ \t]*)+$/.test(text)) {
+    const n = (text.match(/\r\n|\r|\n/g) ?? []).length;
+    return n === 1 ? "a line break" : `${n} line breaks`;
+  }
   if (/^\s+$/.test(text)) return "whitespace";
   if (/^<\|.*\|>$/.test(text)) return `marker ${text}`;
   return `“${visible(text)}”`;

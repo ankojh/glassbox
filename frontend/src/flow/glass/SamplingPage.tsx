@@ -10,7 +10,7 @@ import { many } from "./wayShared";
 
 const tidy = (v: number) => String(Number(v.toFixed(2)));
 /** A step's name with its setting, what it does in a few words, and in one sentence. */
-function about(s: string, cfg: LocalSamplerCfg, all: Record<string, any>): { name: string; brief: string; does: string } {
+export function about(s: string, cfg: LocalSamplerCfg, all: Record<string, any>): { name: string; brief: string; does: string } {
   switch (s) {
     case "raw": return { name: "The model’s chances", brief: "what softmax gave", does: "Where it starts: what softmax gave, untouched." };
     case "bias": return { name: "Bans and boosts", brief: "your own changes", does: "Banned tokens are taken out, and boosted ones get points added to their score." };

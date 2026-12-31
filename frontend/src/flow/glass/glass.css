@@ -192,6 +192,7 @@
 /* The details panel, one quiet surface under the glass. */
 .gd-panel {
   --g-mute: light-dark(#636368, #b3b3b9);
+  --fi-ink: var(--g-ink); --fi-mute: var(--g-mute); --fi-spark: var(--g-spark);
   display: grid; gap: 20px; min-width: 0; padding: clamp(22px, 3vw, 38px);
   border-radius: 28px; background: var(--surface); color: var(--g-ink);
   font-size: 15px; line-height: 1.45; letter-spacing: -.011em;
@@ -356,6 +357,34 @@ button.gd-chip:hover:not(:disabled) { filter: brightness(.97); }
 .gd-guess-bar i { display: block; height: 100%; border-radius: inherit; background: var(--g-blue); }
 .gd-norm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13.5px; color: var(--g-mute); }
 .gd-norm-list b { font-weight: 600; color: var(--g-ink); }
+.gd-answer { display: grid; gap: 18px; min-width: 0; }
+.gd-answer-pick { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; font-size: 15px; color: var(--g-mute); }
+.gd-answer-pick b { font-size: 18px; font-weight: 600; color: var(--g-ink); }
+.gd-answer-section { display: grid; gap: 8px; min-width: 0; }
+.gd-answer-section h3 { margin: 0; font-size: 15px; line-height: 1.3; font-weight: 600; letter-spacing: -.015em; color: var(--g-ink); }
+.gd-answer-table { display: grid; gap: 2px; min-width: 0; }
+.gd-answer-head, .gd-answer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: baseline; min-width: 0; }
+.gd-answer-head { padding: 0 8px 4px; font-size: 12.5px; color: var(--g-mute); }
+.gd-answer-head span:nth-child(2), .gd-answer-chance, .gd-answer-score { text-align: right; }
+.gd-answer-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; min-width: 0; }
+.gd-answer-row { padding: 6px 8px; border-radius: 10px; font-size: 14px; }
+.gd-answer-row.gd-picked { background: var(--g-fill-on); box-shadow: 0 0 0 2px var(--g-blue); }
+.gd-answer-tok { min-width: 0; color: var(--g-ink); overflow-wrap: anywhere; }
+.gd-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--g-fill); color: var(--g-mute); font-size: 12px; white-space: nowrap; }
+.gd-picked .gd-tag { color: var(--g-ink); }
+.gd-answer-chance { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--g-ink); white-space: nowrap; }
+.gd-answer-score { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--g-mute); white-space: nowrap; }
+.gd-other-row { color: var(--g-mute); }
+.gd-other-row .gd-answer-tok { color: var(--g-mute); }
+.gd-stage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; min-width: 0; }
+.gd-stage-row { display: grid; gap: 2px; min-width: 0; font-size: 13.5px; }
+.gd-stage-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.gd-stage-head b { font-weight: 600; color: var(--g-ink); }
+.gd-stage-alive { color: var(--g-ink); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gd-stage-what, .gd-pending { color: var(--g-mute); font-size: 12.5px; line-height: 1.35; }
+.gd-pending { color: var(--g-ink); }
+.gd-more.gd-phone-more { display: none; }
+.gd-panel .fi-layer-notice { margin: 0; }
 
 @media (max-width: 640px) {
   .gd-panel { border-radius: 24px; }
@@ -404,5 +433,14 @@ button.gd-chip:hover:not(:disabled) { filter: brightness(.97); }
   .gd-guess-p { grid-column: 2; grid-row: 2; font-size: 12px; line-height: 1.2; }
   .gd-guess-bar { grid-column: 1; grid-row: 2; height: 5px; }
   .gd-link { min-height: 28px; }
+  .gd-answer { gap: 12px; }
+  .gd-answer-section { gap: 5px; }
+  .gd-answer-row { font-size: 12.5px; padding: 4px 6px; gap: 6px; }
+  .gd-answer-head { padding-inline: 6px; gap: 6px; }
+  .gd-answer-pick b { font-size: 16px; }
+  .gd-answer-list:not(.gd-open) li:not(.gd-other-row):nth-child(n + 4) { display: none; }
+  .gd-more.gd-phone-more { display: inline-flex; }
+  .gd-stage-list:not(.gd-open) li:nth-child(n + 4) { display: none; }
+  .gd-stage-list { gap: 5px; }
 }
 @media (prefers-reduced-motion: reduce) { .glass *, .closer *, .gd-panel * { transition: none !important; } }

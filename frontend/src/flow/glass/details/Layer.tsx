@@ -287,32 +287,38 @@ export function Layer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
                 <h3>What the layer changed</h3>
                 <p className="gd-note">These guesses read the notes early, as if this were the last layer.</p>
                 <div className="gd-guess-grid">
-                  {moments.map((m) => (
-                    <div key={m.key} className="gd-guess-col">
-                      <h4>{m.label}</h4>
-                      {m.top.length > 0 ? (
-                        <ul className="gd-guess-list">
-                          {m.top.map((g, n) => {
-                            const name = readableToken(String(g?.text ?? ""));
-                            const p = finite(g?.p) ? Math.max(0, g.p) : 0;
-                            const showP = finite(g?.p) ? percent(g.p) : "–";
-                            return (
-                              <li key={`${g?.id ?? n}-${n}`} className="gd-guess">
-                                <span className="gd-guess-name">{name}</span>
-                                <span className="gd-guess-p">{showP}</span>
-                                <span className="gd-guess-bar" role="img" aria-label={`${name}: ${showP}`}>
-                                  <i style={{ width: widthPct(p / maxGuess) }} />
-                                </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      ) : <p className="gd-note">No guess</p>}
-                    </div>
-                  ))}
+                  {moments.map((m) => {
+                    const baseNames = m.top.map((g) => readableToken(String(g?.text ?? "")));
+                    const counts = new Map<string, number>();
+                    baseNames.forEach((x) => counts.set(x, (counts.get(x) ?? 0) + 1));
+                    return (
+                      <div key={m.key} className="gd-guess-col">
+                        <h4>{m.label}</h4>
+                        {m.top.length > 0 ? (
+                          <ul className="gd-guess-list">
+                            {m.top.map((g, n) => {
+                              const base = baseNames[n];
+                              const name = (counts.get(base) ?? 0) > 1 && finite(g?.id) ? `${base} · ${Number(g.id).toLocaleString()}` : base;
+                              const p = finite(g?.p) ? Math.max(0, g.p) : 0;
+                              const showP = finite(g?.p) ? percent(g.p) : "–";
+                              return (
+                                <li key={`${g?.id ?? n}-${n}`} className="gd-guess">
+                                  <span className="gd-guess-name">{name}</span>
+                                  <span className="gd-guess-p">{showP}</span>
+                                  <span className="gd-guess-bar" role="img" aria-label={`${name}: ${showP}`}>
+                                    <i style={{ width: widthPct(p / maxGuess) }} />
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        ) : <p className="gd-note">No guess</p>}
+                      </div>
+                    );
+                  })}
                 </div>
                 {sameTop && <p className="gd-note">The top guess did not change through this layer.</p>}
-                {glassDiffers && <p className="gd-note">The glass rounds the layer’s totals separately, so a near tie can name a different top token.</p>}
+                {glassDiffers && <p className="gd-note">The glass and this list are worked out separately, so when two tokens are nearly tied they can name different ones.</p>}
                 {haveNorms && norms && (
                   <ul className="gd-norm-list">
                     <li><b>Attention</b> adds {fmt(norms.attn as number, 1)} to notes of {fmt(norms.pre as number, 1)}, making {fmt(norms.mid as number, 1)}.</li>
