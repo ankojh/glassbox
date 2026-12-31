@@ -446,7 +446,7 @@ test("Layer panel handles one head and shows no attention data without breaking"
   assert.ok(hNone.includes("gd-layer"));
   assert.doesNotMatch(plain(hNone), /NaN|undefined|null/);
   assert.doesNotMatch(hNone, /gd-head[^-]/);
-  assert.match(plain(hNone), /Only the last token/);
+  assert.match(plain(hNone), /This stop follows the last token/);
 
   const jLoad = journey(FX.default, { flow: { looks: layerData().flowLooks }, inside: null });
   const hLoad = showDetails(jLoad, { at: 3 });

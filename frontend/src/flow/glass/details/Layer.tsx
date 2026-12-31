@@ -59,8 +59,8 @@ export function Layer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
 
   const lastText = j.last?.text;
   const who = lastText !== undefined
-    ? `Only the last token, ${namedWord(lastText)}, looks back at the tokens before it to work out what comes next.`
-    : "Only the last token looks back at the tokens before it to work out what comes next.";
+    ? `This stop follows the last token, ${namedWord(lastText)}. It looks back at the text to work out what comes next.`
+    : "This stop follows the last token. It looks back at the text to work out what comes next.";
 
   const waitText = j.locked
     ? "Run your change again to see this layer."
@@ -97,10 +97,10 @@ export function Layer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
                       return (
                         <li key={x.i}>
                           <span className="gd-share-name">
-                            <b>{label.name}</b>
+                            <b>{label.name} · place {x.i}</b>
                             {label.hidden && <small>{label.hidden}</small>}
                           </span>
-                          <span className="gd-share-bar" role="img" aria-label={`${label.name}: ${shareText}, ${headText}`}>
+                          <span className="gd-share-bar" role="img" aria-label={`${label.name} at place ${x.i}: ${shareText}, ${headText}`}>
                             <i style={{ width: `${share * 100}%` }} />
                           </span>
                           <span className="gd-share-val">{shareText}<small>{headText}</small></span>
@@ -131,7 +131,7 @@ export function Layer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
                         onClick={() => j.setHead(h.head)}
                       >
                         <b>Head {h.head}</b>
-                        <span className="gd-head-tok">{name}</span>
+                        <span className="gd-head-tok" title={name}>{name}</span>
                         <span className="gd-head-val">{share}</span>
                       </button>
                     );
@@ -155,10 +155,10 @@ export function Layer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
                       return (
                         <li key={`${k.i}-${k.position}`}>
                           <span className="gd-share-name">
-                            <b>{label.name}</b>
+                            <b>{label.name} · place {k.i}</b>
                             {label.hidden && <small>{label.hidden}</small>}
                           </span>
-                          <span className="gd-share-bar" role="img" aria-label={`${label.name}: ${shareText}`}>
+                          <span className="gd-share-bar" role="img" aria-label={`${label.name} at place ${k.i}: ${shareText}`}>
                             <i style={{ width: `${share * 100}%` }} />
                           </span>
                           <span className="gd-share-val">{shareText}</span>

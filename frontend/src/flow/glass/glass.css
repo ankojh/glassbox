@@ -322,7 +322,7 @@ button.gd-chip:hover:not(:disabled) { filter: brightness(.97); }
   background: var(--surface-2); color: var(--g-ink); font: inherit; text-align: left; cursor: pointer;
 }
 .gd-head b { font-size: 13px; font-weight: 600; white-space: nowrap; }
-.gd-head-tok { min-width: 0; font-size: 13px; color: var(--g-mute); overflow-wrap: anywhere; }
+.gd-head-tok { min-width: 0; font-size: 13px; color: var(--g-mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gd-head-val { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--g-ink); }
 .gd-head:hover:not(:disabled) { background: var(--g-fill); }
 .gd-head:disabled { opacity: .68; cursor: default; }
@@ -345,5 +345,6 @@ button.gd-chip:hover:not(:disabled) { filter: brightness(.97); }
   .gd-share-list li .gd-share-name { grid-column: 1; grid-row: 1; }
   .gd-share-list li .gd-share-val { grid-column: 2; grid-row: 1; }
   .gd-share-list li .gd-share-bar { grid-column: 1 / -1; grid-row: 2; }
+  .gd-heads { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .glass *, .closer *, .gd-panel * { transition: none !important; } }
