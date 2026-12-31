@@ -418,10 +418,13 @@ test("Layer panel shows the strongest looks and the followed head's shares from 
   for (const s of ["78%", "head 3", "a hidden token of the chat markers", "50%", "head 1", "20%", "head 5", "a hidden chat marker"]) {
     assert.ok(lists[0].includes(s), `look shows ${s}: ${lists[0]}`);
   }
-  assert.equal((lists[1].match(/other tokens/g) ?? []).length, 1);
-  for (const s of ["60%", "20%", "10%", "5%", "3%", "2%", "2 other tokens", "1%"]) assert.ok(lists[1].includes(s), `followed head shows ${s}: ${lists[1]}`);
+  assert.equal((lists[1].match(/· place \d+/g) ?? []).length, 3, "followed head starts folded to three rows");
+  for (const s of ["60%", "20%", "10%"]) assert.ok(lists[1].includes(s), `followed head shows ${s}: ${lists[1]}`);
+  assert.match(plain(html), /Show more/);
   assert.match(html, /href="#flow\/layer-0\/attention"/);
   assert.match(html, /href="#flow\/layer-0\/attention\/heads"/);
+  assert.match(html, /href="#flow\/layer-0\/mlp"/);
+  assert.match(html, /href="#flow\/stream"/);
   const headButtons = buttons(html).filter((b) => /class="gd-head"/.test(b.attrs));
   assert.equal(headButtons.length, 2);
   const pressedHeads = headButtons.filter((b) => b.pressed === "true").map((b) => plain(b.text));
@@ -453,6 +456,73 @@ test("Layer panel handles one head and shows no attention data without breaking"
   assert.match(hLoad, /aria-busy="true"/);
   assert.match(plain(hLoad), /Loading layer 0/);
   assert.doesNotMatch(plain(hLoad), /NaN|undefined|null/);
+});
+
+const streamData = (postId = 1) => ({
+  pre: { norm: 100, top: [{ id: 1, text: " sea", p: 0.5 }, { id: 2, text: " the", p: 0.25 }, { id: 3, text: ".", p: 0.125 }] },
+  attn: { norm: 10 },
+  mid: { norm: 110, top: [{ id: 1, text: " sea", p: 0.6 }, { id: 2, text: " the", p: 0.2 }, { id: 3, text: ".", p: 0.1 }] },
+  mlp: { norm: 20 },
+  post: { norm: 120, top: [{ id: postId, text: postId === 1 ? " sea" : " the", p: postId === 1 ? 0.8 : 0.7 }, { id: 2, text: " the", p: 0.1 }, { id: 3, text: ".", p: 0.05 }] },
+});
+const neurons = [
+  { n: 50, act: 4, gate: null, opened: null, up: null, promotes: [" sea", "\n"] },
+  { n: 12, act: -1.5, gate: null, opened: null, up: null, promotes: [" the"] },
+  { n: 3, act: 0.5, gate: null, opened: null, up: null, promotes: [] },
+  { n: 4, act: 0.4, gate: null, opened: null, up: null, promotes: ["."] },
+  { n: 5, act: 0.3, gate: null, opened: null, up: null, promotes: ["a"] },
+];
+
+test("Layer panel shows the neural half for gated and plain models", () => {
+  const base = layerData();
+  for (const kind of ["gated", "plain"]) {
+    const inside = { ...base.inside, mlp: { kind, width: 100, busy: 7, activation: kind === "gated" ? "silu" : "gelu_new", peak: 4, neurons }, stream: streamData() };
+    const html = showDetails(journey(FX.default, { inside, flow: { looks: base.flowLooks } }), { at: 3 });
+    const text = plain(html);
+    assert.match(text, /7 of 100 neurons clearly respond/);
+    assert.match(text, /7%/);
+    assert.match(text, /at least 5%/);
+    assert.match(text, /Neuron 50/);
+    assert.match(text, /4\.00/);
+    assert.match(text, /“·sea”/);
+    assert.match(text, /a line break/);
+    assert.match(text, /not what the neuron means/);
+    assert.equal((html.match(/gd-neuron-list[\s\S]*?<\/ul>/)?.[0].match(/<li/g) ?? []).length, 3, "neurons start folded to three rows");
+    assert.match(text, /Show more/);
+    for (const bad of ["NaN", "undefined", "null"]) assert.equal(text.includes(bad), false);
+  }
+});
+
+test("Stream notes show the three guesses on one scale, the norms, and when the top guess stayed", () => {
+  const base = layerData();
+  const inside = {
+    ...base.inside,
+    mlp: { kind: "gated", width: 100, busy: 7, neurons },
+    stream: streamData(),
+  };
+  const html = showDetails(journey(FX.default, { inside, flow: { looks: base.flowLooks } }), { at: 3 });
+  const text = plain(html);
+  for (const s of ["Before the layer", "After attention", "After the MLP", "50%", "60%", "80%", "The top guess did not change through this layer", "early, as if this were the last layer"]) {
+    assert.ok(text.includes(s), `stream shows ${s}: ${text.slice(0, 500)}`);
+  }
+  for (const w of ["width:62.5%", "width:75%", "width:100%"]) assert.ok(html.includes(w), `shared scale bar ${w}`);
+  assert.match(text, /Attention adds 10\.0 to notes of 100\.0, making 110\.0\./);
+  assert.match(text, /MLP adds 20\.0 to notes of 110\.0, making 120\.0\./);
+  const changed = showDetails(journey(FX.default, { inside: { ...inside, stream: streamData(2) }, flow: { looks: base.flowLooks } }), { at: 3 });
+  assert.doesNotMatch(plain(changed), /top guess did not change/);
+});
+
+test("Mixture of experts shows what is known and leaves the neurons out", () => {
+  const base = layerData();
+  const inside = { ...base.inside, mlp: { kind: "other", experts: 8, top_k: 2 }, stream: streamData() };
+  const html = showDetails(journey(FX.default, { inside, flow: { looks: base.flowLooks } }), { at: 3 });
+  const text = plain(html);
+  assert.match(text, /2 of 8 experts are chosen for each token/);
+  assert.doesNotMatch(text, /clearly respond|Neuron 50/);
+  assert.doesNotMatch(text, /NaN|undefined|null/);
+  const unknown = showDetails(journey(FX.default, { inside: { ...inside, mlp: { kind: "other" } }, flow: { looks: base.flowLooks } }), { at: 3 });
+  assert.match(plain(unknown), /does not open up into a single list of neurons/);
+  assert.doesNotMatch(plain(unknown), /NaN|undefined|null/);
 });
 
 /* ------------------------------------------------------------------ shared states */

@@ -332,6 +332,30 @@ button.gd-chip:hover:not(:disabled) { filter: brightness(.97); }
 .gd-layer-wait p { margin: 0; font-size: 14px; color: var(--g-mute); }
 .gd-layer-skeleton { display: grid; gap: 12px; }
 .gd-layer-skeleton i { display: block; height: 26px; border-radius: 10px; background: var(--g-fill); }
+.gd-layer-sentence { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--g-ink); }
+.gd-mlp-busy { display: grid; gap: 6px; }
+.gd-busy-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 14px; color: var(--g-ink); }
+.gd-busy-line b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.gd-busy-pct { color: var(--g-mute); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gd-busy-bar { height: 8px; border-radius: 999px; background: var(--g-fill); overflow: hidden; }
+.gd-busy-bar i { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--g-blue); }
+.gd-neuron-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.gd-neuron-list li { display: grid; gap: 2px; min-width: 0; font-size: 13.5px; }
+.gd-neuron-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--g-ink); }
+.gd-neuron-head b { font-weight: 600; }
+.gd-neuron-act { color: var(--g-ink); font-variant-numeric: tabular-nums; font-size: 13px; }
+.gd-neuron-promotes { color: var(--g-mute); overflow-wrap: anywhere; font-size: 13px; }
+.gd-guess-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+.gd-guess-col { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.gd-guess-col h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--g-mute); }
+.gd-guess-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.gd-guess { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; align-items: baseline; min-width: 0; font-size: 13px; }
+.gd-guess-name { min-width: 0; color: var(--g-ink); overflow-wrap: anywhere; }
+.gd-guess-p { color: var(--g-mute); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gd-guess-bar { grid-column: 1 / -1; display: block; height: 6px; border-radius: 999px; background: var(--g-fill); overflow: hidden; }
+.gd-guess-bar i { display: block; height: 100%; border-radius: inherit; background: var(--g-blue); }
+.gd-norm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13.5px; color: var(--g-mute); }
+.gd-norm-list b { font-weight: 600; color: var(--g-ink); }
 
 @media (max-width: 640px) {
   .gd-panel { border-radius: 24px; }
@@ -346,5 +370,39 @@ button.gd-chip:hover:not(:disabled) { filter: brightness(.97); }
   .gd-share-list li .gd-share-val { grid-column: 2; grid-row: 1; }
   .gd-share-list li .gd-share-bar { grid-column: 1 / -1; grid-row: 2; }
   .gd-heads { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .gd-panel { gap: 10px; padding: 18px; }
+  .gd-layer { gap: 8px; }
+  .gd-layer-body { gap: 10px; }
+  .gd-layer-section { gap: 5px; }
+  .gd-layer-who { font-size: 14px; line-height: 1.4; }
+  .gd-panel .gd-facts { gap: 6px; }
+  .gd-panel .gd-facts > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: baseline; }
+  .gd-panel .gd-facts strong { font-size: 20px; }
+  .gd-panel .gd-facts p { margin-top: 0; font-size: 13px; line-height: 1.3; }
+  .gd-layer .gd-note, .gd-layer-sentence { font-size: 13px; line-height: 1.35; }
+  .gd-share-list { gap: 5px; }
+  .gd-share-list li { gap: 3px 8px; }
+  .gd-share-list li .gd-share-bar { height: 6px; }
+  .gd-share-name small { font-size: 12px; line-height: 1.2; }
+  .gd-share-val { font-size: 12.5px; }
+  .gd-share-val small { font-size: 12px; }
+  .gd-looks-more { display: none; }
+  .gd-share-list:not(.gd-open) li:nth-child(n + 4) { display: none; }
+  .gd-looks-more { display: inline-flex; }
+  .gd-head { min-height: 32px; padding: 4px 7px; border-radius: 11px; }
+  .gd-head b, .gd-head-tok, .gd-head-val { font-size: 12.5px; }
+  .gd-heads { gap: 4px; }
+  .gd-neuron-list { gap: 3px; }
+  .gd-neuron-list li { font-size: 12.5px; gap: 0; }
+  .gd-neuron-head, .gd-neuron-act, .gd-neuron-promotes { font-size: 12.5px; line-height: 1.3; }
+  .gd-guess-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .gd-guess-col { gap: 3px; }
+  .gd-guess-col h4 { font-size: 12px; line-height: 1.2; }
+  .gd-guess-list { gap: 5px; }
+  .gd-guess { grid-template-columns: minmax(0, 1fr) auto; gap: 1px 4px; align-items: center; font-size: 12.5px; }
+  .gd-guess-name { grid-column: 1 / -1; grid-row: 1; line-height: 1.2; }
+  .gd-guess-p { grid-column: 2; grid-row: 2; font-size: 12px; line-height: 1.2; }
+  .gd-guess-bar { grid-column: 1; grid-row: 2; height: 5px; }
+  .gd-link { min-height: 28px; }
 }
 @media (prefers-reduced-motion: reduce) { .glass *, .closer *, .gd-panel * { transition: none !important; } }
