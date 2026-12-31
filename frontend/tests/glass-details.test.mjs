@@ -257,14 +257,15 @@ test("Words panel never draws more than 120 chips or rows and offers the rest", 
 });
 
 /* ------------------------------------------------------------------ numbers */
-function checkNumbers(html, tokens, picked, vocab = 49152) {
+function checkNumbers(html, tokens, picked, shownPlaces, vocab = 49152) {
   const rows = numberRows(html);
-  assert.equal(rows.length, tokens.length);
-  tokens.forEach((t, i) => {
-    assert.equal(rows[i].i, i);
-    assert.equal(rows[i].text, shown(t));
-    assert.equal(rows[i].id, t.id.toLocaleString());
-    assert.equal(rows[i].pressed, String(i === picked));
+  assert.equal(rows.length, shownPlaces.length);
+  shownPlaces.forEach((place, k) => {
+    const t = tokens[place];
+    assert.equal(rows[k].i, place);
+    assert.equal(rows[k].text, shown(t));
+    assert.equal(rows[k].id, t.id.toLocaleString());
+    assert.equal(rows[k].pressed, String(place === picked));
   });
   const tok = tokens[picked];
   const max = vocab - 1;
@@ -279,12 +280,26 @@ function checkNumbers(html, tokens, picked, vocab = 49152) {
   assert.match(html, /href="#flow\/ids"/);
 }
 
-test("Numbers panel lists place, token and number against the server's tokens, with the dictionary line", () => {
-  for (const [name, picked] of [["default", 20], ["one-word", 24], ["raw", 3]]) {
+test("Numbers panel starts with the dictionary line, lists the tokens on the glass in columns, then repeats", () => {
+  const cases = [
+    ["default", 20, Array.from({ length: 8 }, (_, i) => i + 14), 28],
+    ["one-word", 24, [24], 31],
+    ["raw", 3, Array.from({ length: 9 }, (_, i) => i), 9],
+  ];
+  for (const [name, picked, shownPlaces, total] of cases) {
     const tokens = FX[name], j = journey(tokens, { tokIdx: picked });
     const html = showDetails(j, { at: 1 });
     assert.match(plain(html), /^Numbers, in detail/, name);
-    checkNumbers(html, tokens, picked);
+    checkNumbers(html, tokens, picked, shownPlaces);
+    const dict = html.indexOf("gd-vocab");
+    const list = html.indexOf("gd-list-cols");
+    assert.ok(dict >= 0 && dict < list, `${name}: dictionary line comes before the list`);
+    if (name !== "raw") {
+      assert.ok(list < html.indexOf("gd-repeats"), `${name}: repeats come after the list`);
+      assert.match(plain(html), new RegExp(`Show all ${total} tokens`), `${name}: button shows every token`);
+    } else {
+      assert.doesNotMatch(plain(html), /Show all \d+ tokens/, "raw text already shows every token");
+    }
   }
 });
 

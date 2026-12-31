@@ -44,3 +44,10 @@ export function splitCounts(kinds: TokenKind[]): Record<TokenKind, number> {
   for (const k of kinds) n[k]++;
   return n;
 }
+
+/** Split rows into columns filled from top to bottom. */
+export function columnGroups<T>(items: T[], columns: number): T[][] {
+  const count = Math.min(Math.max(1, Math.floor(columns)), Math.max(1, items.length));
+  const per = Math.ceil(items.length / count);
+  return Array.from({ length: count }, (_, i) => items.slice(i * per, (i + 1) * per)).filter((c) => c.length);
+}
