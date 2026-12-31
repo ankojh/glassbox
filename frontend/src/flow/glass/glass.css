@@ -366,7 +366,7 @@ button.gd-chip:hover:not(:disabled) { filter: brightness(.97); }
 .gd-answer-table { display: grid; gap: 2px; min-width: 0; }
 .gd-answer-head, .gd-answer-row { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 4rem; gap: 10px; align-items: baseline; min-width: 0; }
 .gd-answer-head { padding: 0 8px 4px; font-size: 12.5px; color: var(--g-mute); }
-.gd-answer-head span:nth-child(2), .gd-answer-chance, .gd-answer-score { text-align: right; }
+.gd-answer-head span:nth-child(n + 2), .gd-answer-chance, .gd-answer-score { text-align: right; }
 .gd-answer-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; min-width: 0; }
 .gd-answer-row { padding: 6px 8px; border-radius: 10px; font-size: 14px; }
 .gd-answer-row.gd-picked { background: var(--g-fill-on); box-shadow: 0 0 0 2px var(--g-blue); }
