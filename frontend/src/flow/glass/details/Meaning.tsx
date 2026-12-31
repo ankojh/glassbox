@@ -4,7 +4,7 @@ import { BidiStrip, namedWord } from "../partShared";
 import { val } from "../pictures";
 import { partToHash, type PartId } from "../parts";
 import { TokenChips } from "./TokenChips";
-import { readableToken as neighbourName } from "./tokens";
+import { readableToken as neighbourName, tokenNames } from "./tokens";
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -24,6 +24,7 @@ export function Meaning({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
   const strip = useMemo(() => (Array.isArray(row?.strip) ? row.strip.filter(finite) : []), [row]);
   const sample = useMemo(() => (Array.isArray(row?.sample) ? row.sample.filter(finite).slice(0, 8) : []), [row]);
   const neighbors = useMemo(() => (Array.isArray(row?.neighbors) ? row.neighbors.filter((n) => n && finite(n.sim)) : []), [row]);
+  const neighborNames = useMemo(() => tokenNames(neighbors), [neighbors]);
   const dim = j.dim;
   const perBar = strip.length ? Math.max(1, Math.round(dim / strip.length)) : null;
   const waiting = j.detailError ? "This token’s numbers could not be loaded." : j.locked ? "Run your change again to see this token." : "Loading this token’s numbers…";
@@ -67,9 +68,7 @@ export function Meaning({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
             {neighbors.length > 0 ? (
               <ul className="gd-near-list">
                 {neighbors.map((n, idx) => {
-                  const base = neighbourName(n.text);
-                  const same = neighbors.filter((x) => neighbourName(x.text) === base).length > 1;
-                  const name = same && finite(n.id) ? `${base} · ${Number(n.id).toLocaleString()}` : base;
+                  const name = neighborNames[idx];
                   const sim = n.sim;
                   return (
                     <li key={`${n.id}-${idx}`}>

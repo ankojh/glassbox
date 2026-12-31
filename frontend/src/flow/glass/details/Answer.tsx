@@ -10,7 +10,8 @@ import { about } from "../SamplingPage";
 import { many } from "../wayShared";
 import { partToHash, type PartId } from "../parts";
 import { answerOf, percent } from "../moments";
-import { readableToken } from "./tokens";
+import { readableToken, tokenNames } from "./tokens";
+
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const sentence = (s: string) => s ? `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? "" : "."}` : "";
@@ -44,6 +45,7 @@ export function Answer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
     }
     return list;
   }, [j.flow, pickedId]);
+  const rowNames = tokenNames(rows);
   const topSum = rows.reduce((s, r) => s + (finite(r.p) ? Math.max(0, r.p) : 0), 0);
   const otherP = Math.max(0, 1 - topSum);
   const vocab = finite(j.vocab) ? j.vocab : rows.length;
@@ -77,13 +79,14 @@ export function Answer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
 
       <section className="gd-answer-section">
         <h3>The likeliest next tokens</h3>
+        <p className="gd-note">The model’s own chances, before the settings.</p>
         <div className="gd-answer-table">
           <div className="gd-answer-head" aria-hidden="true"><span>Token</span><span>Chance</span><span>Score</span></div>
           <ul className={`gd-answer-list${showMoreTokens ? " gd-open" : ""}`} aria-label="The likeliest next tokens, with chance and score">
-            {rows.map((r) => (
+            {rows.map((r, idx) => (
               <li key={r.id} className={`gd-answer-row${r.id === pickedId ? " gd-picked" : ""}`}>
                 <span className="gd-answer-tok">
-                  {readableToken(r.text)}
+                  {rowNames[idx]}
                   {r.id === pickedId && <small className="gd-tag">picked</small>}
                   {markEnd(r.id) && <small className="gd-tag">ends the reply</small>}
                 </span>

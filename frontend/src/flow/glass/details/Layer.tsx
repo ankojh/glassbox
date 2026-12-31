@@ -7,7 +7,7 @@ import { hiddenAs, percent, piecesOf } from "../moments";
 import { namedWord } from "../partShared";
 import { val } from "../pictures";
 import { partToHash, type PartId } from "../parts";
-import { readableToken } from "./tokens";
+import { readableToken, tokenNames } from "./tokens";
 
 const TOP_LOOKS = 6;
 const TOP_KEYS = 6;
@@ -288,17 +288,14 @@ export function Layer({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
                 <p className="gd-note">These guesses read the notes early, as if this were the last layer.</p>
                 <div className="gd-guess-grid">
                   {moments.map((m) => {
-                    const baseNames = m.top.map((g) => readableToken(String(g?.text ?? "")));
-                    const counts = new Map<string, number>();
-                    baseNames.forEach((x) => counts.set(x, (counts.get(x) ?? 0) + 1));
+                    const names = tokenNames(m.top.map((g) => ({ text: String(g?.text ?? ""), id: finite(g?.id) ? g.id : null })));
                     return (
                       <div key={m.key} className="gd-guess-col">
                         <h4>{m.label}</h4>
                         {m.top.length > 0 ? (
                           <ul className="gd-guess-list">
                             {m.top.map((g, n) => {
-                              const base = baseNames[n];
-                              const name = (counts.get(base) ?? 0) > 1 && finite(g?.id) ? `${base} · ${Number(g.id).toLocaleString()}` : base;
+                              const name = names[n];
                               const p = finite(g?.p) ? Math.max(0, g.p) : 0;
                               const showP = finite(g?.p) ? percent(g.p) : "–";
                               return (

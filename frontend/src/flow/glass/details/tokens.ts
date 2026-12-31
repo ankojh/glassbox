@@ -17,6 +17,19 @@ export function readableToken(text: string): string {
   return `“${visible(text)}”`;
 }
 
+/** Token names for one list; when two still read the same, add each token's number so they can be told apart. */
+export function tokenNames(items: { text: string; id?: number | null }[]): string[] {
+  const names = items.map((x) => readableToken(x.text));
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return names.map((name, i) => {
+    const id = items[i].id;
+    return (counts.get(name) ?? 0) > 1 && typeof id === "number" && Number.isFinite(id)
+      ? `${name} · ${id.toLocaleString()}`
+      : name;
+  });
+}
+
 /** The four places a token in the text can come from. */
 export type TokenKind = "you" | "reply" | "markers" | "earlier";
 
