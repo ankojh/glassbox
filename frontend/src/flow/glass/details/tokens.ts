@@ -1,0 +1,46 @@
+import type { Turn } from "../../journey/data";
+import type { FlowData } from "../../samplerPreview";
+import { contentStart } from "../moments";
+import { originsOf } from "../way";
+
+/** The four places a token in the text can come from. */
+export type TokenKind = "you" | "reply" | "markers" | "earlier";
+
+export const TOKEN_KINDS: TokenKind[] = ["you", "reply", "markers", "earlier"];
+
+export const TOKEN_KIND_LABEL: Record<TokenKind, string> = {
+  you: "Your words",
+  reply: "Reply",
+  markers: "Markers",
+  earlier: "Earlier messages",
+};
+
+/** At most this many chips or rows show at first; a button brings the rest. */
+export const FIRST_ROWS = 120;
+
+const inTurn = (flow: FlowData, turn: Turn, i: number) => i >= contentStart(flow, turn) && i <= turn.to - (turn.closed ? 1 : 0);
+
+/** One kind for every token the model receives, in the same order as `flow.tokens`. */
+export function tokenKinds(flow: FlowData, turns: Turn[] | null): TokenKind[] {
+  const origins = originsOf(flow, turns);
+  if (!turns) return origins.map((o) => (o === "frame" ? "markers" : "you"));
+  let lastUser = -1, reply = -1;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i].role === "user") { lastUser = i; break; }
+  }
+  for (let i = turns.length - 1; i > lastUser; i--) {
+    if (turns[i].role === "assistant") { reply = i; break; }
+  }
+  return origins.map((o, i) => {
+    if (o === "frame") return "markers";
+    if (o === "system" || o === "text") return o === "text" ? "you" : "earlier";
+    if (o === "you") return lastUser >= 0 && inTurn(flow, turns[lastUser], i) ? "you" : "earlier";
+    return reply >= 0 && inTurn(flow, turns[reply], i) ? "reply" : "earlier";
+  });
+}
+
+export function splitCounts(kinds: TokenKind[]): Record<TokenKind, number> {
+  const n: Record<TokenKind, number> = { you: 0, reply: 0, markers: 0, earlier: 0 };
+  for (const k of kinds) n[k]++;
+  return n;
+}

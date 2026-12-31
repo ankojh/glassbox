@@ -4,6 +4,7 @@ import { decode } from "../../api";
 import type { Journey } from "../journey/data";
 import { visible } from "../journey/parts";
 import { Answer, Looks, PART, Piece, answerOf, endOf, isPart, kindOf, notableLayers, percent, piecesOf, hiddenAs, strongestLook } from "./moments";
+import { factsOf } from "./facts";
 import "./glass.css";
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -15,6 +16,14 @@ const cut = (v: number) => smooth(clamp(v * 1.8 - 0.8));
 const GLOW = 6;
 const BARS = 48;
 const EXAMPLES = ["The capital of France is", "Tell me a joke about cats.", "Why is the sky blue?"];
+
+/** Room kept for the three facts along the pane's lower edge: the longest fact at this width, with room for wrapping. */
+function factsHeight(W: number, room: number) {
+  const gap = Math.max(16, Math.min(32, W * 0.024));
+  const col = Math.max(80, (room - 2 * gap) / 3);
+  const chars = Math.max(8, Math.floor(col / 6.1));
+  return Math.ceil(30 + Math.ceil(210 / chars) * 17 + 4);
+}
 
 type Placed = Piece & { wText: number; wId: number; row: number; x: number; y: number; wave: string };
 type Engine = {
@@ -37,7 +46,10 @@ export const Glass = forwardRef<GlassHandle, {
   prompt: string; onWrite: (text: string) => Promise<void>; busy: boolean;
   onAdd: () => void; onPlay: () => void; onStop: () => void; playing: boolean; canAdd: boolean;
   foot: React.ReactNode;
-}>(function Glass({ j, at, onSettle, prompt, onWrite, busy, onAdd, onPlay, onStop, playing, canAdd, foot }, ref) {
+  /** The stage is too narrow for the facts in the pane; the details panel shows them there instead. */
+  narrow?: boolean;
+  onWritingChange?: (writing: boolean) => void;
+}>(function Glass({ j, at, onSettle, prompt, onWrite, busy, onAdd, onPlay, onStop, playing, canAdd, foot, narrow = false, onWritingChange }, ref) {
   const layers = j.nLayers;
   const end = endOf(layers);
   const [near, setNear] = useState(at);
@@ -216,10 +228,14 @@ export const Glass = forwardRef<GlassHandle, {
     });
 
     const textH = count * fs * 1.42, answer = Math.max(26, Math.min(fs, 58));
-    const paneH = pad * 1.5 + textH + answer * 1.25 + (small ? 62 : 34), peek = small ? 84 : Math.min(170, W * 0.17);
+    const factH = small ? 0 : factsHeight(W, room);
+    const paneH = pad * 1.5 + textH + answer * 1.25 + (small ? 62 : 34) + factH;
+    // The facts live in the front pane, and the sheets behind give up the same height so the stage keeps its size.
+    const peek = small ? 84 : Math.max(0, Math.min(170, W * 0.17) - factH);
     const set = (k: string, v: string) => root.style.setProperty(k, v);
     set("--g-fs", `${fs}px`); set("--g-id", `${0.8 * idFit * fs}px`); set("--g-answer", `${answer}px`); set("--g-pad", `${pad}px`);
     set("--g-text", `${textH}px`); set("--g-pane", `${paneH}px`); set("--g-stage", `${paneH + peek}px`); set("--g-origin", `${-peek / 0.56}px`);
+    set("--g-fact", `${factH}px`);
 
     // Light falls on each sheet where that layer's attention goes.
     [...panes.current.children].forEach((node, slot) => {
@@ -297,6 +313,8 @@ export const Glass = forwardRef<GlassHandle, {
   useEffect(() => () => cancelAnimationFrame(g.raf), [g]);
   useEffect(() => { if (playing) go(end); }, [playing, end, go]);
   useEffect(() => { if (draft !== null) field.current?.focus(); }, [draft !== null]);
+  useEffect(() => { onWritingChange?.(draft !== null); }, [draft, onWritingChange]);
+  useEffect(() => () => { onWritingChange?.(false); }, [onWritingChange]);
 
   const step = (d: 1 | -1) => {
     const c = Math.round(g.target);
@@ -461,6 +479,11 @@ export const Glass = forwardRef<GlassHandle, {
                   <button type="button" className="g-quiet" disabled={busy} onClick={openDraft}>Write your own</button>
                 )}
               </span>
+            </div>
+          )}
+          {draft === null && !narrow && (
+            <div className="gd-facts c-facts" role="group" aria-label="Facts for this moment">
+              {factsOf(j, near).map(([n, t], i) => <div key={i}><strong>{n}</strong><p>{t}</p></div>)}
             </div>
           )}
         </div>

@@ -1,0 +1,336 @@
+// The Glass details: three true facts for the stop, and the Words and Numbers panels built from the server's data.
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createElement as h } from "react";
+import { renderToString } from "react-dom/server";
+import { load, close } from "./load.mjs";
+
+const FX = JSON.parse(readFileSync(new URL("./glass-details.fixtures.json", import.meta.url), "utf8"));
+const { JourneyProvider, traitsOf, parseTurns } = await load("/src/flow/journey/data.ts");
+const { Details } = await load("/src/flow/glass/Details.tsx");
+const { Glass } = await load("/src/flow/glass/Glass.tsx");
+const { factsOf } = await load("/src/flow/glass/facts.ts");
+const { Closer } = await load("/src/flow/glass/Closer.tsx");
+const { STEPS } = await load("/src/flow/journey/steps.tsx");
+after(close);
+
+const decode = (s) => s
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"")
+  .replace(/&#x27;/g, "'").replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+const plain = (html) => decode(html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").replace(/ ([.,:)])/g, "$1").trim();
+const bareText = (html) => decode(html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+const attr = (attrs, name) => {
+  const m = new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attrs);
+  return m ? decode(m[1]) : null;
+};
+const buttons = (html) => [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map((m) => ({
+  attrs: m[1], label: attr(m[1], "aria-label"), pressed: attr(m[1], "aria-pressed"),
+  disabled: /(?:^|\s)disabled(?:=|\s|$)/.test(m[1]), text: decode(m[2].replace(/<[^>]+>/g, "")),
+}));
+const factBlocks = (html) => (html.match(/class="gd-facts c-facts/g) ?? []).length;
+const factPairs = (html) => [...html.matchAll(/<strong>([\s\S]*?)<\/strong><p>([\s\S]*?)<\/p>/g)].map((m) => [decode(m[1]), decode(m[2])]);
+
+const shown = (t) => {
+  if (/^[\s·]*$/.test(t.text) && !t.special) {
+    if (/^[\r\n]+$/.test(t.text)) return "↵".repeat(t.text.length);
+    if (/^ +$/.test(t.text)) return t.text.length > 4 ? `· ×${t.text.length}` : "·".repeat(t.text.length);
+  }
+  return t.text.replace(/\n/g, "↵").replace(/\t/g, "⇥").replace(/^ /, "·").replace(/ $/, "·") || "∅";
+};
+
+const layers = (n) => [0, ...Array.from({ length: n }, (_, i) => i + 1)].map((layer, i) => ({
+  name: i ? `Layer ${layer - 1}` : "Embedding", layer: layer - 1,
+  guess: { id: 7, text: " Paris", p: 0.5 },
+  top: [{ id: 7, text: " Paris", p: 0.5 }, { id: 8, text: " a", p: 0.2 }],
+  final_p: 0.5, attn_norm: null, mlp_norm: null, attends: [],
+}));
+
+function journey(tokens, {
+  tokIdx = 0, token = "match", written = 0, vocab = 49152, dim = 576, nLayers = 2, locked = false,
+  turns = parseTurns(tokens), flow = {}, preview = {},
+} = {}) {
+  const pos = tokens.length - 1;
+  const picked = tokens[tokIdx];
+  const top = [{ id: 7, text: " Paris", p: 0.7, logit: 9 }, { id: 8, text: " a", p: 0.3, logit: 8 }];
+  const f = {
+    version: {}, pos, tokens, top, stops: [], stop_after: 0, finished: false, end: null, run_end: null,
+    cache_warning: null, fresh: null, layers: layers(nLayers), final: { before: 1, after: 1, winner: { id: 7, text: " Paris" } },
+    logits: { ids: [7, 8], values: [9, 8] },
+    compose: { mode: turns ? "chat" : "raw", rendered: "", template_used: Boolean(turns) },
+    embeddings: { strips: { shape: [0], dtype: "f32", b64: "" }, norms: [] },
+    looks: null, sampler: { uniform_draws: [{ kind: "final", u: 0.4 }], stages: [] }, ms: 1, ...flow,
+  };
+  const bytes = new TextEncoder().encode(picked?.text ?? "");
+  const t = token === "match" && picked
+    ? { empty: false, i: tokIdx, id: picked.id, text: picked.text, bytes: [...bytes], norm: 1, sample: [], dim, vocab, strip: [], neighbors: [] }
+    : token;
+  return {
+    flow: f,
+    preview: { stages: [], rows: top, alive: 2, chosen: { id: 7, text: " Paris", p: 0.7, rank: 1 }, u: 0.4, greedy: false, usingServer: true, serverWarning: null, approximate: false, ...preview },
+    cfg: { mode: "sample", temperature: 1, top_k: 0, top_p: 1, min_p: 0 },
+    inside: null, waiting: false, late: null, token: t, detailError: null, slot: 0, setSlot() {}, head: null, setHead() {},
+    neuron: null, setNeuron() {}, word: null, setWord() {}, tokIdx, setTokIdx() {}, locked,
+    dim, vocab, nLayers, last: tokens[pos], turns, written, model: traitsOf({ n_heads: 1, n_kv_heads: 1 }, null),
+    full: null, ignoreEnd: false,
+  };
+}
+
+const showDetails = (j, props = {}) => renderToString(h(JourneyProvider, { value: j }, h(Details, { at: 0, openPart() {}, ...props })));
+const showGlass = (j, props = {}) => renderToString(h(JourneyProvider, { value: j }, h(Glass, {
+  j, ref: null, at: 0, onSettle() {}, prompt: "", onWrite: async () => {}, busy: false, onAdd() {}, onPlay() {},
+  onStop() {}, playing: false, canAdd: true, foot: null, ...props,
+})));
+const pickedLine = (html) => bareText(html.match(/<p class="gd-picked-line"[\s\S]*?<\/p>/)?.[0] ?? "");
+
+const classify = (tokens, expectedSplit) => {
+  const actual = { "Your words": 0, "Reply": 0, "Markers": 0, "Earlier messages": 0 };
+  for (const b of tokens) {
+    const m = /^(.+?), place \d+: /.exec(b.label ?? "");
+    assert.ok(m, `chip has a readable label: ${b.label}`);
+    assert.ok(m[1] in actual, `known label: ${m[1]}`);
+    actual[m[1]]++;
+  }
+  for (const [label, n] of Object.entries(expectedSplit)) assert.equal(actual[label], n, `chips labelled ${label}`);
+};
+const checkWordChips = (html, tokens, expectedSplit) => {
+  const chips = buttons(html).filter((b) => /, place \d+: /.test(b.label ?? ""));
+  assert.equal(chips.length, tokens.length);
+  const pressed = chips.filter((b) => b.pressed === "true");
+  const j = chips.length;
+  assert.ok(j > 0);
+  tokens.forEach((t, i) => {
+    const c = chips[i];
+    assert.ok(c.label.endsWith(`, place ${i}: ${shown(t)}`), `chip ${i} names place and visible text: ${c.label}`);
+    assert.equal(c.text, shown(t), `chip ${i} shows the visible token`);
+    assert.equal(c.pressed, i === chips.findIndex((x) => x.pressed === "true") ? "true" : "false");
+  });
+  assert.equal(pressed.length, 1);
+  classify(chips, expectedSplit);
+};
+
+const splitText = (html) => plain(html.match(/<div class="gd-split"[\s\S]*?<\/div>/)?.[0] ?? "");
+const numberRows = (html) => buttons(html)
+  .filter((b) => /^Place \d+: /.test(b.label ?? ""))
+  .map((b) => {
+    const m = /^Place (\d+): (.*), number ([\d,]+)(?:, hidden)?$/.exec(b.label);
+    return { i: Number(m[1]), text: m[2], id: m[3], pressed: b.pressed, disabled: b.disabled, label: b.label };
+  });
+
+/* ------------------------------------------------------------------ facts */
+test("factsOf tells the truth for each kind of stop from the model's own data", () => {
+  const j = journey(FX.default, { tokIdx: 20 });
+  const words = factsOf(j, 0);
+  assert.deepEqual(words.map((x) => x[0]), ["28", "20", "0"]);
+  assert.match(words[0][1], /28|tokens go/);
+  assert.match(words[1][1], /hidden from the glass/);
+  assert.match(words[2][1], /written by the model/);
+  const numbers = factsOf(j, 1);
+  assert.deepEqual(numbers.map((x) => x[0]), ["49,152", "5,065", "27"]);
+  assert.match(numbers[1][1], /“ocean”/);
+  const meaning = factsOf(j, 2);
+  assert.deepEqual(meaning.slice(0, 2).map((x) => x[0]), ["576", "48"]);
+  assert.equal(meaning[2][0], "2");
+  const layer = factsOf(j, 3);
+  assert.equal(layer[0][1], "There is no attention data for this layer.");
+  assert.equal(layer[1][1], "There is no neuron data for this layer.");
+  assert.equal(layer[2][0], "50% sure");
+  assert.match(layer[2][1], /“Paris”/);
+  const answer = factsOf(j, 5);
+  assert.deepEqual(answer.map((x) => x[0]), ["70%", "2", "–"]);
+  assert.match(answer[0][1], /“Paris”, its favourite/);
+  assert.match(answer[2][1], /no end marker/i);
+});
+
+test("three facts sit in the glass pane on a wide stage, and in the panel once on a narrow stage", () => {
+  const j = journey(FX.default, { tokIdx: 20 });
+  for (const at of [0, 1, 2, 3, 4, 5]) {
+    const want = factsOf(j, at);
+    assert.equal(want.length, 3);
+    const wideGlass = showGlass(j, { at, narrow: false });
+    assert.equal(factBlocks(wideGlass), 1, `glass facts at ${at}`);
+    assert.ok(wideGlass.indexOf('class="g-front') < wideGlass.indexOf('class="gd-facts'), `facts are inside the front pane at ${at}`);
+    assert.deepEqual(factPairs(wideGlass), want, `glass fact text at ${at}`);
+    assert.equal(factBlocks(showGlass(j, { at, narrow: true })), 0, `no facts in the glass on a narrow stage at ${at}`);
+    assert.equal(factBlocks(showDetails(j, { at, narrow: false })), 0, `no facts in the panel on a wide stage at ${at}`);
+    const narrowPanel = showDetails(j, { at, narrow: true });
+    assert.equal(factBlocks(narrowPanel), 1, `facts in the panel on a narrow stage at ${at}`);
+    assert.deepEqual(factPairs(narrowPanel), want, `panel fact text at ${at}`);
+    if (at === 0 || at === 1) {
+      assert.ok(narrowPanel.indexOf("gd-facts") < narrowPanel.indexOf(at === 0 ? "gd-chips" : "gd-list"), "facts are the first area of the panel");
+      assert.equal(showDetails(j, { at, narrow: false }).includes("gd-facts"), false);
+    } else {
+      assert.equal((narrowPanel.match(/<h2/g) ?? []).length, 0, "a stop without content shows only the facts");
+      assert.equal(showDetails(j, { at, narrow: false }), "", `no panel for contentless stop ${at} on a wide screen`);
+    }
+    assert.equal(showDetails(j, { at, narrow: true, writing: true }).includes("gd-facts"), false, `facts hidden while writing at ${at}`);
+  }
+});
+
+/* ------------------------------------------------------------------ words */
+test("Words panel matches the server's tokens for the default prompt", () => {
+  const tokens = FX.default, j = journey(tokens, { tokIdx: 20 });
+  const html = showDetails(j, { at: 0 });
+  assert.match(plain(html), /^Words, in detail/);
+  checkWordChips(html, tokens, { "Your words": 8, "Reply": 0, "Markers": 14, "Earlier messages": 6 });
+  const split = splitText(html);
+  for (const s of ["Your words 8", "Reply 0", "Markers 14", "Earlier messages 6", "= 28 tokens"]) assert.ok(split.includes(s), `split shows ${s}: ${split}`);
+  assert.equal(pickedLine(html), "Place 20: “·ocean” is a whole word and takes 6 bytes.");
+  assert.match(html, /href="#flow\/tokenizer"/);
+  assert.match(plain(html), /· is a space, ↵ is a line break/);
+  assert.match(html, /aria-pressed="true"[^>]*>·ocean<|class="gd-chip[^"]*gd-picked[^"]*"[^>]*aria-pressed="true"/);
+  // The picked token alone is marked, and the bytes wait for the token row that matches it.
+  const wrong = showDetails(journey(tokens, { tokIdx: 20, token: { empty: false, i: 0, id: 1, text: "<|im_start|>", bytes: [1], dim: 576, vocab: 49152, strip: [], neighbors: [] } }), { at: 0 });
+  assert.equal(pickedLine(wrong), "Place 20: “·ocean” is a whole word.");
+});
+
+test("Words panel matches the server's tokens for a one-word prompt and for raw text", () => {
+  const one = FX["one-word"], j1 = journey(one, { tokIdx: 24 });
+  const h1 = showDetails(j1, { at: 0 });
+  checkWordChips(h1, one, { "Your words": 1, "Reply": 0, "Markers": 14, "Earlier messages": 16 });
+  assert.match(splitText(h1), /= 31 tokens/);
+  assert.equal(pickedLine(h1), "Place 24: “Ocean” is a whole word and takes 5 bytes.");
+
+  const raw = FX.raw, j2 = journey(raw, { tokIdx: 3 });
+  const h2 = showDetails(j2, { at: 0 });
+  checkWordChips(h2, raw, { "Your words": 9, "Reply": 0, "Markers": 0, "Earlier messages": 0 });
+  assert.match(splitText(h2), /Your words 9 Reply 0 Markers 0 Earlier messages 0 = 9 tokens/);
+  assert.equal(pickedLine(h2), "Place 3: “·ocean” is a whole word and takes 6 bytes.");
+  assert.doesNotMatch(plain(h2), /is a line break/);
+});
+
+test("a reply is told apart from earlier messages, and a part of a word is described as such", () => {
+  const tokens = [
+    ...FX.default,
+    { i: 28, uid: 29, id: 260, text: " the", piece: "Ġthe", special: false, hidden: false },
+    { i: 29, uid: 30, id: 5065, text: " ocean", piece: "Ġocean", special: false, hidden: false },
+  ];
+  const j = journey(tokens, { tokIdx: 28, written: 2 });
+  const html = showDetails(j, { at: 0 });
+  const chips = buttons(html).filter((b) => /, place \d+: /.test(b.label ?? ""));
+  assert.equal(chips.length, 30);
+  assert.match(chips[28].label, /^Reply, place 28: ·the$/);
+  assert.match(chips[29].label, /^Reply, place 29: ·ocean$/);
+  assert.match(splitText(html), /Reply 2/);
+  assert.match(splitText(html), /= 30 tokens/);
+
+  // A token cut from a longer word is not called a whole word.
+  const cut = [
+    { i: 0, uid: 1, id: 50, text: "cap", piece: "cap", special: false, hidden: false },
+    { i: 1, uid: 2, id: 51, text: "ital", piece: "ital", special: false, hidden: false },
+  ];
+  const jc = journey(cut, { tokIdx: 0, turns: null });
+  const hc = showDetails(jc, { at: 0 });
+  assert.equal(pickedLine(hc), "Place 0: “cap” is part of the word “capital” and takes 3 bytes.");
+});
+
+test("Words panel never draws more than 120 chips or rows and offers the rest", () => {
+  const tokens = [];
+  const add = (text, id, special = false) => tokens.push({ i: tokens.length, uid: tokens.length + 1, id, text, piece: text, special, hidden: false });
+  add("<|im_start|>", 1, true); add("system", 9690); add("\n", 198);
+  for (const [text, id] of [["You", 2683], [" are", 359], [" a", 253], [" helpful", 5356], [" assistant", 11173], [".", 30]]) add(text, id);
+  add("<|im_end|>", 2, true); add("\n", 198); add("<|im_start|>", 1, true); add("user", 4093); add("\n", 198);
+  const pool = [[" wave", 100], [" the", 260], [" sea", 5065], [" and", 200], [" ocean", 5066]];
+  while (tokens.length < 244) {
+    const [text, id] = pool[tokens.length % pool.length];
+    add(text, id);
+  }
+  add("<|im_end|>", 2, true); add("\n", 198); add("<|im_start|>", 1, true); add("ass", 520); add("istant", 9531); add("\n", 198);
+  assert.equal(tokens.length, 250);
+  const jw = journey(tokens, { tokIdx: 240 });
+  const words = showDetails(jw, { at: 0 });
+  const chips = buttons(words).filter((b) => /, place \d+: /.test(b.label ?? ""));
+  assert.equal(chips.length, 120);
+  assert.equal(chips.filter((b) => b.pressed === "true").length, 1);
+  assert.ok(chips.some((b) => b.pressed === "true" && b.label.includes("place 240:")), "the picked token is among the chips drawn");
+  assert.ok(chips.every((b, k) => b.label.includes(`place ${Number(/place (\d+):/.exec(chips[0].label)[1]) + k}:`)), "chips stay in order");
+  assert.match(plain(words), /Show all 250 tokens/);
+  assert.match(splitText(words), /Your words 230 Reply 0 Markers 14 Earlier messages 6 = 250 tokens/);
+
+  const numbers = showDetails(jw, { at: 1 });
+  const rows = numberRows(numbers);
+  assert.equal(rows.length, 120);
+  assert.equal(rows.filter((r) => r.pressed === "true").length, 1);
+  assert.ok(rows.some((r) => r.pressed === "true" && r.i === 240), "the picked token row is drawn");
+  assert.ok(rows.every((r, k) => r.i === rows[0].i + k), "rows stay in order");
+  assert.match(plain(numbers), /Show all 250 tokens/);
+});
+
+/* ------------------------------------------------------------------ numbers */
+function checkNumbers(html, tokens, picked, vocab = 49152) {
+  const rows = numberRows(html);
+  assert.equal(rows.length, tokens.length);
+  tokens.forEach((t, i) => {
+    assert.equal(rows[i].i, i);
+    assert.equal(rows[i].text, shown(t));
+    assert.equal(rows[i].id, t.id.toLocaleString());
+    assert.equal(rows[i].pressed, String(i === picked));
+  });
+  const tok = tokens[picked];
+  const max = vocab - 1;
+  const wantPct = (tok.id / max) * 100;
+  const mark = /class="gd-scale-mark" style="left:([\d.]+)%"/.exec(html);
+  assert.ok(mark, "the dictionary line has a mark");
+  assert.ok(Math.abs(Number(mark[1]) - wantPct) < 1e-6, `mark sits at ${wantPct}%: ${mark[1]}`);
+  const text = plain(html);
+  assert.ok(text.includes(`0 ${max.toLocaleString()}`), "line runs from 0 to vocab - 1");
+  assert.ok(text.includes(`Token number ${tok.id.toLocaleString()} sits on this line from 0 to ${max.toLocaleString()}`));
+  assert.match(text, /A number’s position carries no meaning/);
+  assert.match(html, /href="#flow\/ids"/);
+}
+
+test("Numbers panel lists place, token and number against the server's tokens, with the dictionary line", () => {
+  for (const [name, picked] of [["default", 20], ["one-word", 24], ["raw", 3]]) {
+    const tokens = FX[name], j = journey(tokens, { tokIdx: picked });
+    const html = showDetails(j, { at: 1 });
+    assert.match(plain(html), /^Numbers, in detail/, name);
+    checkNumbers(html, tokens, picked);
+  }
+});
+
+test("Numbers panel reports repeated tokens with all their places, and leaves the block out when nothing repeats", () => {
+  const tokens = FX.default;
+  const html = showDetails(journey(tokens, { tokIdx: 20 }), { at: 1 });
+  const got = {};
+  tokens.forEach((t, i) => (got[t.id] ??= { text: shown(t), places: [] }).places.push(i));
+  for (const [id, r] of Object.entries(got)) {
+    if (r.places.length < 2) continue;
+    assert.ok(plain(html).includes(`${r.text} number ${Number(id).toLocaleString()} places ${r.places.join(", ")}`), `repeat row for ${id}: ${plain(html)}`);
+  }
+  assert.match(plain(html), /The same token always has the same number/);
+
+  const raw = FX.raw;
+  const noRepeats = showDetails(journey(raw, { tokIdx: 3 }), { at: 1 });
+  assert.equal(noRepeats.includes("gd-repeats"), false);
+  assert.doesNotMatch(plain(noRepeats), /same token|more than once/);
+});
+
+/* ------------------------------------------------------------------ shared states */
+test("Words and Numbers panels name the stop, link to their parts, and mark stale details as out of date", () => {
+  const j = journey(FX.default, { tokIdx: 20 });
+  const w = showDetails(j, { at: 0 });
+  const n = showDetails(j, { at: 1 });
+  assert.match(w, /<h2[^>]*>Words, in detail<\/h2>/);
+  assert.match(n, /<h2[^>]*>Numbers, in detail<\/h2>/);
+  const lockedW = showDetails(journey(FX.default, { tokIdx: 20, locked: true }), { at: 0 });
+  assert.ok(buttons(lockedW).filter((b) => /, place \d+: /.test(b.label ?? "")).every((b) => b.disabled), "chips cannot be pressed while out of date");
+  assert.match(plain(lockedW), /Out of date/);
+  const lockedN = showDetails(journey(FX.default, { tokIdx: 20, locked: true }), { at: 1 });
+  assert.ok(numberRows(lockedN).every((r) => r.disabled), "rows cannot be pressed while out of date");
+});
+
+test("Look closer still lists every step and no longer repeats the facts", () => {
+  const j = journey(FX.default, { tokIdx: 20 });
+  const one = renderToString(h(JourneyProvider, { value: j }, h(Closer, {
+    at: 0, open: {}, setOpen() {}, whole: false, setWhole() {}, render: (id) => h("span", null, id),
+    isStale: () => false, onOpenPart() {},
+  })));
+  assert.equal(one.includes("c-facts"), false);
+  const all = renderToString(h(JourneyProvider, { value: j }, h(Closer, {
+    at: 0, open: {}, setOpen() {}, whole: true, setWhole() {}, render: (id) => h("span", null, id),
+    isStale: () => false, onOpenPart() {},
+  })));
+  assert.equal(all.includes("c-facts"), false);
+  assert.equal((all.match(/data-step-row=/g) ?? []).length, STEPS.length);
+  assert.equal(STEPS.length, 29);
+});

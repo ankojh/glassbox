@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, currentWorkspaceToken, onStaleFlow, decode, type FlowVersion } from "../api";
 import { generate } from "../gen";
 import { FlowChange, useLab } from "../store";
@@ -27,6 +27,7 @@ import { StepIntro, StepMaths, StepStation, TutorialPicker, TutorialPlayer, useT
 import { TurnsVisual } from "../flow/journey/visuals";
 import "../flow/journey/journey.css";
 import { Closer, useCloser } from "../flow/glass/Closer";
+import { Details } from "../flow/glass/Details";
 import { FreshNote, showsRun } from "../flow/glass/FreshNote";
 import { Glass, GlassHandle } from "../flow/glass/Glass";
 import { PART, kindOf, momentForStep, piecesOf, strongestLook } from "../flow/glass/moments";
@@ -187,6 +188,18 @@ export function Flow() {
   const tutorial = useTutorial();
   const glass = useRef<GlassHandle>(null);
   const [at, setAt] = useState(0);
+  const colRef = useRef<HTMLDivElement>(null);
+  const [narrowStage, setNarrowStage] = useState(false);
+  const [writingText, setWritingText] = useState(false);
+  useLayoutEffect(() => {
+    const el = colRef.current;
+    if (!el) return;
+    const check = () => setNarrowStage(el.clientWidth > 0 && el.clientWidth < 560);
+    check();
+    const seen = new ResizeObserver(check);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
   const closer = useCloser();
   const [toursShown, setToursShown] = useState(false);
   const [start, setStart] = useState(() => startFromHash(window.location.hash));
@@ -1348,7 +1361,7 @@ export function Flow() {
   );
 
   return (
-    <div className={rootCls}>
+    <div className={rootCls} ref={colRef}>
       {state && !trouble && (loading || rerunning || samplerPending > 0 || !matchesServerCfg(localSampler, flowSamplerCfg ?? undefined)) && (
         <div className="row flow-controls" role="status">
           <Loading on={loading || rerunning} label={rerunning ? "Running your change…" : "Reading your text…"} />
@@ -2091,6 +2104,8 @@ export function Flow() {
                   onAdd={handleNextToken}
                   onPlay={handlePlay}
                   onStop={handleStop}
+                  narrow={narrowStage}
+                  onWritingChange={setWritingText}
                   foot={
                     <>
                       <button type="button" className="g-btn g-btn-map" data-action="open-transformer" onClick={() => openPart("transformer")}>
@@ -2109,6 +2124,7 @@ export function Flow() {
                     </>
                   }
                 />
+                <Details at={at} openPart={openPart} narrow={narrowStage} writing={writingText} />
                 {toursShown && <div className="closer c-tours"><TutorialPicker t={tutorial} disabled={!journey} /></div>}
                 {closer.shown && (
                   <Closer
