@@ -48,7 +48,7 @@ const layers = (n) => [0, ...Array.from({ length: n }, (_, i) => i + 1)].map((la
 
 function journey(tokens, {
   tokIdx = 0, token = "match", written = 0, vocab = 49152, dim = 576, nLayers = 2, locked = false,
-  turns = parseTurns(tokens), flow = {}, preview = {},
+  turns = parseTurns(tokens), flow = {}, preview = {}, inside = null,
   model = traitsOf({ n_heads: 1, n_kv_heads: 1 }, null),
 } = {}) {
   const pos = tokens.length - 1;
@@ -70,7 +70,7 @@ function journey(tokens, {
     flow: f,
     preview: { stages: [], rows: top, alive: 2, chosen: { id: 7, text: " Paris", p: 0.7, rank: 1 }, u: 0.4, greedy: false, usingServer: true, serverWarning: null, approximate: false, ...preview },
     cfg: { mode: "sample", temperature: 1, top_k: 0, top_p: 1, min_p: 0 },
-    inside: null, waiting: false, late: null, token: t, detailError: null, slot: 0, setSlot() {}, head: null, setHead() {},
+    inside, waiting: false, late: null, token: t, detailError: null, slot: 0, setSlot() {}, head: null, setHead() {},
     neuron: null, setNeuron() {}, word: null, setWord() {}, tokIdx, setTokIdx() {}, locked,
     dim, vocab, nLayers, last: tokens[pos], turns, written, model,
     full: null, ignoreEnd: false,
@@ -157,8 +157,9 @@ test("three facts sit in the glass pane on a wide stage, and in the panel once o
     const narrowPanel = showDetails(j, { at, narrow: true });
     assert.equal(factBlocks(narrowPanel), 1, `facts in the panel on a narrow stage at ${at}`);
     assert.deepEqual(factPairs(narrowPanel), want, `panel fact text at ${at}`);
-    if (at === 0 || at === 1 || at === 2) {
-      assert.ok(narrowPanel.indexOf("gd-facts") < narrowPanel.indexOf(at === 0 ? "gd-chips" : at === 1 ? "gd-list-cols" : "gd-meaning"), "facts are the first area of the panel");
+    if (at <= 4) {
+      const body = at === 0 ? "gd-chips" : at === 1 ? "gd-list-cols" : at === 2 ? "gd-meaning" : "gd-layer";
+      assert.ok(narrowPanel.indexOf("gd-facts") < narrowPanel.indexOf(body), `facts are the first area of the panel at ${at}`);
       assert.equal(showDetails(j, { at, narrow: false }).includes("gd-facts"), false);
     } else {
       assert.equal((narrowPanel.match(/<h2/g) ?? []).length, 0, "a stop without content shows only the facts");
@@ -374,6 +375,84 @@ test("Meaning panel waits for the picked token, hides old numbers, and survives 
 
   const noToken = showDetails(journey(FX.default, { tokIdx: 20, dim: 12, token: null }), { at: 2 });
   assert.match(plain(noToken), /Loading this token’s numbers/);
+});
+
+/* ------------------------------------------------------------------ layer attention */
+const encF32 = (values) => {
+  const buf = Buffer.alloc(values.length * 4);
+  values.forEach((v, i) => buf.writeFloatLE(v, i * 4));
+  return { shape: [1, values.length], dtype: "f32", b64: buf.toString("base64") };
+};
+const layerData = ({ head = 1, heads = 2, keys, lookVals = [0.78, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05] } = {}) => {
+  const T = FX.default.length;
+  const w = new Array(2 * T).fill(0);
+  const lookHead = new Array(T).fill(0);
+  [[23, 3], [20, 1], [15, 2], [8, 4], [22, 5], [0, 6], [1, 7]].forEach(([place, h], k) => {
+    w[place] = lookVals[k] ?? 0;
+    lookHead[place] = h;
+  });
+  const flowLooks = { w: encF32(w), head: [lookHead, new Array(T).fill(0)], heads, busy: [1, 2], width: 4 };
+  const k = keys ?? [
+    [23, "\n", 0.6], [20, " ocean", 0.2], [3, "You", 0.1], [2, "\n", 0.05],
+    [22, "<|im_end|>", 0.03], [0, "<|im_start|>", 0.015], [1, "system", 0.003], [8, ".", 0.002],
+  ];
+  return {
+    flowLooks,
+    inside: {
+      slot: 0, layer: 0, n_slots: 2, pos: 27, head,
+      dims: { d_model: 576, heads, kv_heads: heads, head_dim: 64 },
+      query: { keys: k.map(([i, text, ww], n) => ({ i, text, position: i, allowed: true, dot: 0, score: 0, w: ww, v_norm: 1, gives: 0 })) },
+      heads: Array.from({ length: heads }, (_, h) => ({ head: h, kv_head: 0, top: { i: h === head ? 23 : 20, text: h === head ? "\n" : " ocean", w: h === head ? 0.6 : 0.25 }, self_w: 0, out_norm: null })),
+    },
+  };
+};
+
+test("Layer panel shows the strongest looks and the followed head's shares from the data", () => {
+  const { flowLooks, inside } = layerData();
+  const j = journey(FX.default, { inside, flow: { looks: flowLooks } });
+  const html = showDetails(j, { at: 3 });
+  const text = plain(html);
+  const lists = [...html.matchAll(/<ul class="gd-share-list"[\s\S]*?<\/ul>/g)].map((m) => plain(m[0]));
+  assert.equal(lists.length, 2);
+  assert.equal((lists[0].match(/head \d+/g) ?? []).length, 6, "up to six looks");
+  for (const s of ["78%", "head 3", "a hidden token of the chat markers", "50%", "head 1", "20%", "head 5", "a hidden chat marker"]) {
+    assert.ok(lists[0].includes(s), `look shows ${s}: ${lists[0]}`);
+  }
+  assert.equal((lists[1].match(/other tokens/g) ?? []).length, 1);
+  for (const s of ["60%", "20%", "10%", "5%", "3%", "2%", "2 other tokens", "1%"]) assert.ok(lists[1].includes(s), `followed head shows ${s}: ${lists[1]}`);
+  assert.match(html, /href="#flow\/layer-0\/attention"/);
+  assert.match(html, /href="#flow\/layer-0\/attention\/heads"/);
+  const headButtons = buttons(html).filter((b) => /class="gd-head"/.test(b.attrs));
+  assert.equal(headButtons.length, 2);
+  const pressedHeads = headButtons.filter((b) => b.pressed === "true").map((b) => plain(b.text));
+  assert.equal(pressedHeads.length, 1);
+  assert.match(pressedHeads[0], /^Head 1/);
+  assert.match(pressedHeads[0], /a line break/);
+  assert.match(pressedHeads[0], /60%/);
+  for (const bad of ["NaN", "undefined", "null"]) assert.equal(text.includes(bad), false);
+});
+
+test("Layer panel handles one head and shows no attention data without breaking", () => {
+  const one = layerData({ head: 0, heads: 1, keys: [[23, "\n", 1]] });
+  const jOne = journey(FX.default, { inside: one.inside, flow: { looks: one.flowLooks } });
+  const hOne = showDetails(jOne, { at: 3 });
+  const pressedOne = buttons(hOne).filter((b) => /class="gd-head"/.test(b.attrs) && b.pressed === "true").map((b) => plain(b.text));
+  assert.equal(pressedOne.length, 1);
+  assert.match(pressedOne[0], /^Head 0/);
+  assert.match(plain(hOne), /100%/);
+
+  const jNone = journey(FX.default, { flow: { looks: null }, inside: null });
+  const hNone = showDetails(jNone, { at: 3 });
+  assert.ok(hNone.includes("gd-layer"));
+  assert.doesNotMatch(plain(hNone), /NaN|undefined|null/);
+  assert.doesNotMatch(hNone, /gd-head[^-]/);
+  assert.match(plain(hNone), /Only the last token/);
+
+  const jLoad = journey(FX.default, { flow: { looks: layerData().flowLooks }, inside: null });
+  const hLoad = showDetails(jLoad, { at: 3 });
+  assert.match(hLoad, /aria-busy="true"/);
+  assert.match(plain(hLoad), /Loading layer 0/);
+  assert.doesNotMatch(plain(hLoad), /NaN|undefined|null/);
 });
 
 /* ------------------------------------------------------------------ shared states */

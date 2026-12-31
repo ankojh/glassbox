@@ -6,6 +6,7 @@ import { factsOf } from "./facts";
 import { Words } from "./details/Words";
 import { Numbers } from "./details/Numbers";
 import { Meaning } from "./details/Meaning";
+import { Layer } from "./details/Layer";
 import type { PartId } from "./parts";
 
 const TITLES: Record<Kind, string> = {
@@ -36,6 +37,7 @@ export function Details({ at, openPart, narrow = false, writing = false }: Detai
     kind === "words" ? <Words onOpenPart={openPart} />
     : kind === "numbers" ? <Numbers onOpenPart={openPart} />
     : kind === "meaning" ? <Meaning onOpenPart={openPart} />
+    : kind === "layer" ? <Layer onOpenPart={openPart} />
     : null;
   const showFacts = narrow && !writing;
   if (!content && !showFacts) return null;

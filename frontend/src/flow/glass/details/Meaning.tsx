@@ -1,21 +1,10 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useJourney } from "../../journey/data";
-import { chipText } from "../wayShared";
 import { BidiStrip, namedWord } from "../partShared";
 import { val } from "../pictures";
-import { isPart } from "../moments";
 import { partToHash, type PartId } from "../parts";
 import { TokenChips } from "./TokenChips";
-
-/** A neighbour's name that still reads when it is a marker, a space, a line break or part of a character. */
-function neighbourName(text: string): string {
-  if (isPart(text)) return "part of a character";
-  if (/^ +$/.test(text)) return text.length === 1 ? "a space" : `${text.length} spaces`;
-  if (/^[ \t]*[\r\n]+[ \t]*$/.test(text)) return "a line break";
-  if (/^\s+$/.test(text)) return "whitespace";
-  if (/^<\|.*\|>$/.test(text)) return `marker ${text}`;
-  return `“${chipText(text)}”`;
-}
+import { readableToken as neighbourName } from "./tokens";
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -41,6 +30,7 @@ export function Meaning({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
 
   return (
     <div className={`gd-content gd-meaning${row ? "" : " gd-loading"}`} aria-busy={row ? undefined : !j.locked && !j.detailError ? true : undefined}>
+      <TokenChips />
       {row ? (
         <div className="gd-meaning-body" ref={body}>
           <section className="gd-mean-area gd-mean-numbers">
@@ -109,7 +99,6 @@ export function Meaning({ onOpenPart }: { onOpenPart: (id: PartId) => void }) {
         </div>
       )}
 
-      <TokenChips />
       <p className="gd-link-row">
         <a
           href={partToHash("embedding")}

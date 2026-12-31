@@ -1,7 +1,18 @@
 import type { Turn } from "../../journey/data";
 import type { FlowData } from "../../samplerPreview";
-import { contentStart } from "../moments";
+import { visible } from "../../journey/parts";
+import { contentStart, isPart } from "../moments";
 import { originsOf } from "../way";
+
+/** A token's name in prose, readable even for markers, spaces, line breaks and parts of characters. */
+export function readableToken(text: string): string {
+  if (isPart(text)) return "part of a character";
+  if (/^ +$/.test(text)) return text.length === 1 ? "a space" : `${text.length} spaces`;
+  if (/^[ \t]*[\r\n]+[ \t]*$/.test(text)) return "a line break";
+  if (/^\s+$/.test(text)) return "whitespace";
+  if (/^<\|.*\|>$/.test(text)) return `marker ${text}`;
+  return `“${visible(text)}”`;
+}
 
 /** The four places a token in the text can come from. */
 export type TokenKind = "you" | "reply" | "markers" | "earlier";
