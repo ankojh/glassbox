@@ -11,7 +11,7 @@ const F = await load("src/flow/walk/StepFrame.tsx");
 const D2 = await load("src/flow/walk/look2d.tsx");
 const P = await load("src/flow/walk/plan.ts");
 const L = await load("src/flow/walk/look.tsx");
-const all = Object.assign({}, ...(await Promise.all(["numbers", "problem", "look", "think", "choose"].map((f) => load(`src/flow/walk/${f}.tsx`)))).map((m) => m.views));
+const all = Object.assign({}, ...(await Promise.all(["numbers", "problem", "look", "think", "every", "choose"].map((f) => load(`src/flow/walk/${f}.tsx`)))).map((m) => m.views));
 const HAS = { chat: true, several: true, rope: true, learnedPlaces: true, norm: true, causal: true, neurons: true, attention: true, below: true, above: true, heads: true };
 const steps = P.stepsFor(HAS);
 const text = (html) => html.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ");
@@ -50,7 +50,7 @@ test("a fold beside a picture makes its content only once it is opened", () => {
   const html = renderToString(h(F.Extra, { title: "See it in 3D" }, h(() => { made++; return "scene"; })));
   assert.equal(made, 0);
   assert.match(html, /<summary>See it in 3D<\/summary>/);
-  for (const f of ["numbers", "problem", "look", "think", "choose"]) {
+  for (const f of ["numbers", "problem", "look", "think", "every", "choose"]) {
     const src = fs.readFileSync(new URL(`../src/flow/walk/${f}.tsx`, import.meta.url), "utf8");
     const outside = src.replace(/<Extra [\s\S]*?<\/Extra>/g, "").replace(/^import.*$/gm, "");
     assert.doesNotMatch(outside, /<\w*(3D|SpacePicture|NotesPicture|TowerPicture|TurnPicture|ReachPicture|TakePicture|ResidualAddition|FieldPicture)\b/, `${f}: 3D stays in its fold`);

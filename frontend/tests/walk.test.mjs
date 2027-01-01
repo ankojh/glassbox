@@ -5,6 +5,7 @@ import { load, close } from "./load.mjs";
 const P = await load("/src/flow/walk/plan.ts");
 const parts = await load("/src/flow/glass/parts.ts");
 const { quizFor } = await load("/src/flow/walk/quizzes.ts");
+const E = await load("/src/flow/walk/every.tsx");
 after(close);
 
 const full = {
@@ -16,7 +17,7 @@ test("the script runs in order and every part and quiz exists", () => {
   assert.deepEqual(all.map((s) => s.id), (
     "job speakers pieces ids only-a-place row space places notes alone needed plan up-to-here " +
     "level equal alike query key value tables position score reach scores mask shares take heads join add " +
-    "think widen bend answers fold why-more the-rest whole-way one-list compare chances settings draw append memory stop recap"
+    "think widen bend answers fold every-layer one-list compare chances settings draw append memory stop recap"
   ).split(" "));
   assert.deepEqual([...new Set(all.map((s) => s.ch))], P.CHAPTERS.map((c) => c.id));
   for (const s of all) {
@@ -45,12 +46,36 @@ test("missing steps move forward to the next available step", () => {
   const short = P.stepsFor({ ...full, chat: false, several: false, rope: false, heads: false,
     norm: false, causal: false, neurons: false, above: false, below: false });
   for (const [id, to] of Object.entries({ speakers: "pieces", places: "places", needed: "plan", level: "query",
-    position: "score", reach: "scores", mask: "shares", heads: "join", bend: "fold", "why-more": "whole-way" })) {
+    position: "score", reach: "scores", mask: "shares", heads: "join", bend: "fold" })) {
     assert.equal(short[P.placeIn(short, id)].id, to);
   }
+  assert.equal(short[P.placeIn(short, "every-layer")].id, "every-layer");
   const plain = P.stepsFor({ ...full, learnedPlaces: false, attention: false });
   assert.equal(plain[P.placeIn(plain, "places")].id, "notes");
   assert.equal(plain[P.placeIn(plain, "alone")].id, "one-list");
+});
+
+test("old layer addresses and saved places open the every layer step", () => {
+  for (const old of ["why-more", "the-rest", "whole-way"]) {
+    assert.deepEqual(P.startFromHash(`#flow/walk/${old}`), { view: "walk", step: "every-layer" });
+    assert.equal(P.placeIn(P.stepsFor(full), old), P.placeIn(P.stepsFor(full), "every-layer"));
+  }
+  const get = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (k) => (k === "glassbox.flow.step" ? "the-rest" : null);
+  try { assert.equal(P.savedStep(), "every-layer"); } finally { globalThis.localStorage.getItem = get; }
+});
+
+test("layer guesses keep leading spaces distinct and chances round like the screen", () => {
+  assert.equal(E.wordName("The"), "“The”");
+  assert.equal(E.wordName(" The"), "“·The”");
+  assert.notEqual(E.wordName("The"), E.wordName(" The"));
+  assert.equal(E.wordName("\n"), "a line break");
+  assert.equal(E.wordName(" "), "a space");
+  assert.equal(E.wordName("\uFFFD"), "part of a character");
+  assert.equal(E.share(0.995), "99%+");
+  assert.equal(E.share(0.009), "under 1%");
+  assert.equal(E.share(0.3864), "39%");
+  assert.equal(E.share(Number.NaN), "–");
 });
 
 const words = ["the", "sea", "blue", "sand", "end", "reply", "last"].map((label, i) =>

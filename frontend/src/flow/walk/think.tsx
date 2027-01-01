@@ -2,14 +2,12 @@ import { useState } from "react";
 import { decode } from "../../api";
 import { curveOf, decimalsFor, placesFor } from "../glass/mlpShared";
 import { percent } from "../glass/moments";
-import { namedWord, quotedWord } from "../glass/partShared";
+import { quotedWord } from "../glass/partShared";
 import type { Guess, OpenMlp } from "../journey/data";
-import { layerName } from "../layerOrder";
 import type { Walk, Views } from "./data";
 import { Addition, Switch, Waiting } from "./kit";
 import { Extra, Key as Legend, Line } from "./StepFrame";
 import { fmtSigned, groupVector } from "./math";
-import { found } from "./plan";
 import {
   BeforeAfterField3D,
   decodeMlp,
@@ -20,8 +18,7 @@ import {
   type FieldWhich,
   type ResolvedNeuron,
 } from "./think3d";
-import { TowerPicture, TowerControls, type TowerProps } from "./tower3d";
-import { checkSampleEquality, LayerTrend2D, LayerTrendControls, LayerTrendExplain, ResidualAddition, stopLabel } from "./residual3d";
+import { checkSampleEquality, ResidualAddition } from "./residual3d";
 import "./think.css";
 
 type Props = { W: Walk };
@@ -30,9 +27,6 @@ const num = (n: number, digits = 5) => String(+n.toPrecision(digits)).replace(/^
 const short = (n: number) => fmtSigned(n, Math.abs(n) >= 1 ? 3 : 2);
 const chance = (p: number) => (p === 1 ? "100%" : percent(p));
 const guess = (g: Guess) => `${quotedWord(g.text)} · ${chance(g.p)}`;
-const layer = (W: Walk, slot: number) => layerName(W.j.flow.layers, slot);
-const marks = (W: Walk) => found(W.layers, W.pos, W.pieces, W.looks);
-const winner = (W: Walk) => namedWord(W.j.flow.final.winner.text);
 const gated = (W: Walk) =>
   W.mlp ? W.mlp.kind === "gated" : W.ins ? W.ins.mlp.kind === "gated" : W.j.model.gated;
 const curve = (W: Walk) =>
@@ -695,104 +689,6 @@ function Fold({ W }: Props) {
   );
 }
 
-function Chances({ W }: Props) {
-  const scope = `${W.opened.slot}:${W.layers}:${W.pos}:${W.T}`;
-  const [state, setState] = useState<{ key: string; idx: number } | null>(null);
-  const raw = state?.key === scope ? state.idx : W.opened.slot + 1;
-  const at = Math.max(0, Math.min(W.layers, raw));
-  const row = W.j.flow.layers[at];
-  return (
-    <>
-      <LayerTrend2D
-        W={W}
-        flowIndex={at}
-        onPickFlowIndex={(idx) => setState({ key: scope, idx })}
-        minFlowIndex={0}
-        maxFlowIndex={W.layers}
-        compact
-      />
-      <Line>
-        At <b>{stopLabel(W.j.flow.layers, at)}</b>, the final favourite <b>{winner(W)}</b> has {chance(row.final_p)}.
-      </Line>
-      <Extra title="Check another layer">
-        <LayerTrendControls
-          W={W}
-          flowIndex={at}
-          onPickFlowIndex={(idx) => setState({ key: scope, idx })}
-          minFlowIndex={0}
-          maxFlowIndex={W.layers}
-        />
-        <LayerTrendExplain W={W} flowIndex={at} />
-      </Extra>
-    </>
-  );
-}
-
-function Rest({ W }: Props) {
-  const from = W.opened.slot + 1, to = W.layers - 1;
-  const scope = `${from}:${to}:${W.pos}:${W.T}`;
-  const [state, setState] = useState<{ key: string; slot: number } | null>(null);
-  const raw = state?.key === scope ? state.slot : from;
-  const safeSlot = Math.max(from, Math.min(to, raw));
-  const pickSlot = (s: number) => setState({ key: scope, slot: Math.max(from, Math.min(to, s)) });
-  const props: TowerProps = { W, from, to, at: safeSlot, onPick: pickSlot };
-  return (
-    <>
-      <LayerTrend2D
-        W={W}
-        flowIndex={safeSlot + 1}
-        onPickFlowIndex={(idx) => pickSlot(idx - 1)}
-        minFlowIndex={from + 1}
-        maxFlowIndex={to + 1}
-        compact
-      />
-      <Line>
-        After layer {W.layer}, {W.me} runs through {to === from ? <>layer <b>{W.lastLayer}</b></> : <>layers <b>{layer(W, from)}</b> to <b>{W.lastLayer}</b></>}.
-      </Line>
-      <Extra title="Check another layer">
-        <TowerControls {...props} />
-        <LayerTrendExplain W={W} flowIndex={safeSlot + 1} />
-      </Extra>
-      <Extra title="See it in 3D">
-        <TowerPicture {...props} />
-      </Extra>
-    </>
-  );
-}
-
-function WholeWay({ W }: Props) {
-  const scope = `${W.opened.slot}:${W.layers}:${W.pos}:${W.T}`;
-  const [state, setState] = useState<{ key: string; flowIdx: number } | null>(null);
-  const raw = state?.key === scope ? state.flowIdx : W.opened.slot + 1;
-  const flowIdx = Math.max(0, Math.min(W.layers, raw));
-  const safeSlot = Math.max(0, Math.min(Math.max(0, W.layers - 1), flowIdx === 0 ? 0 : flowIdx - 1));
-  const pickSlot = (s: number) => setState({ key: scope, flowIdx: Math.max(1, Math.min(W.layers, s + 1)) });
-  const props: TowerProps = { W, from: 0, to: Math.max(0, W.layers - 1), at: safeSlot, all: true, onPick: pickSlot };
-  const row = W.j.flow.layers[flowIdx];
-  return (
-    <>
-      <LayerTrend2D
-        W={W}
-        flowIndex={flowIdx}
-        onPickFlowIndex={(idx) => setState({ key: scope, flowIdx: Math.max(0, Math.min(W.layers, idx)) })}
-        minFlowIndex={0}
-        maxFlowIndex={W.layers}
-        compact
-      />
-      <Line>
-        After {W.layers === 1 ? "1 layer" : `${W.layers} layers`}, {W.me} carries {count(W.dim)} numbers. At <b>{stopLabel(W.j.flow.layers, flowIdx)}</b>, {winner(W)} is at {chance(row.final_p)}.
-      </Line>
-      <Extra title="Check another layer">
-        <TowerControls {...props} />
-        <LayerTrendExplain W={W} flowIndex={flowIdx} />
-      </Extra>
-      <Extra title="See it in 3D">
-        <TowerPicture {...props} />
-      </Extra>
-    </>
-  );
-}
-
 function BendExact({ W }: Props) {
   const m = W.mlp;
   const dec = useDecodedMlp(m);
@@ -1057,74 +953,5 @@ export const views: Views = {
     value: ({ dim }) => count(dim) + " notes",
     picture: Fold,
     exact: (W) => <FoldExact W={W} />,
-  },
-  "why-more": {
-    term: (W) => `Why ${W.layers} layers`,
-    lead: true,
-    fold: "Why go through more than one layer?",
-    head: () => ["Why repeat?", "New clues let the next layer ask new questions."],
-    why: (W) => <>A layer can only ask about what’s already in the notes. To use the clues {W.me} just gathered in a new search takes another layer.</>,
-    what: (W) => <>Each layer looks back, then thinks, using its own tables. Blue tracks the chance of <b>{winner(W)}</b>, the final favourite. Grey shows the best chance at each point.</>,
-    next: (W) => W.has.above ? "What do the remaining layers find?" : "What did the layers collect?",
-    value: (W) => chance(W.j.flow.layers[W.layers].final_p),
-    picture: Chances,
-    exact: (W) => <>
-      <p>At each stop we read the notes as if they were finished, using the same final steps. Chance in percent = probability × 100.</p>
-      {[0, W.opened.slot + 1, W.layers].filter((k, i, ks) => ks.indexOf(k) === i).map((k) => {
-        const p = W.j.flow.layers[k].final_p;
-        const g = W.j.flow.layers[k].guess;
-        return <p key={k}>At <b>{stopLabel(W.j.flow.layers, k)}</b>, top guess is {quotedWord(g.text)} ({num(100 * g.p)}%) and the chance of {winner(W)} is {p > 0 && p < 1e-6 ? `less than 0.0001% (${num(100 * p)}%)` : `${num(100 * p)}%`}.</p>;
-      })}
-    </>,
-  },
-  "the-rest": {
-    term: (W) => W.opened.slot === W.layers - 2 ? `Layer ${W.lastLayer}` : `Layers ${layer(W, W.opened.slot + 1)} to ${W.lastLayer}`,
-    lead: true,
-    fold: "What happens in the remaining layers?",
-    head: (W) => [W.opened.slot === W.layers - 2 ? "One layer left." : "Up through the rest.", `Pick up after layer ${W.layer}.`],
-    why: (W) => <>Layer {W.layer} left new clues in the notes of {W.me}. The next layer can use them right away.</>,
-    what: (W) => <>Follow {W.me} {W.opened.slot === W.layers - 2 ? "through the last layer" : `from layer ${layer(W, W.opened.slot + 1)} to layer ${W.lastLayer}`}. {W.has.several ? "Watch where it looks and what it would guess next." : "With just one token it can only look at itself, but its notes can still change."}</>,
-    next: () => "What did it collect in all?",
-    value: (W) => `${W.layers - W.opened.slot - 1} above`,
-    picture: Rest,
-    exact: (W) => {
-      const from = W.opened.slot + 1, to = W.layers - 1;
-      const rows = W.j.flow.layers.slice(from + 1, to + 2);
-      return <>
-        <p>Remaining layers: {from === to ? layer(W, from) : `${layer(W, from)} to ${W.lastLayer}`} ({rows.length} {rows.length === 1 ? "layer" : "layers"}).</p>
-        {[0, rows.length - 1].filter((k, i, ks) => k >= 0 && ks.indexOf(k) === i).map((k) => {
-          const r = rows[k], idx = from + 1 + k;
-          return <p key={idx}>After <b>{stopLabel(W.j.flow.layers, idx)}</b>: top guess {quotedWord(r.guess.text)} ({num(100 * r.guess.p)}%), {winner(W)} = {num(100 * r.final_p)}%.</p>;
-        })}
-      </>;
-    },
-  },
-  "whole-way": {
-    term: () => "The whole way",
-    lead: true,
-    fold: "How do the clues gather across all layers?",
-    head: (W) => ["The whole way up.", `What ${W.me} collected.`],
-    why: (W) => W.has.several ? "A single search only shows one part of the story. The notes carry updates from every search and every MLP." : "With one token there is nowhere else to look. Each layer can still build on the notes it gets.",
-    what: (W) => {
-      const hits = marks(W);
-      if (!hits.length) return <>After {W.layers === 1 ? "one layer" : `all ${W.layers} layers`}, {W.me} carries {count(W.dim)} numbers. Now those notes have to give us a token.</>;
-      const parts = hits.map((h) => `${W.name(h.i)} in layer ${layer(W, h.slot)}`);
-      const list = parts.length < 2 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
-      return <>{W.me} found {list}. The clues now travel together in {count(W.dim)} numbers.</>;
-    },
-    next: () => "How does a list become a token?",
-    value: (W) => count(W.dim) + " numbers",
-    picture: WholeWay,
-    exact: (W) => {
-      const hits = marks(W);
-      const endRow = W.j.flow.layers[W.layers];
-      return <>
-        <p>After Embedding, the notes pass through {W.layers} {W.layers === 1 ? "layer" : "layers"} ({2 * W.layers} residual additions: attention + MLP per layer). Final stop: <b>{stopLabel(W.j.flow.layers, W.layers)}</b>, {winner(W)} = {num(100 * endRow.final_p)}%.</p>
-        {hits.length ? <>
-          <p>The highlights pick out tokens from your text that got at least 35% of one head’s attention.</p>
-          {hits.map((h) => <p key={h.slot}>{stopLabel(W.j.flow.layers, h.slot + 1)}, head {h.head} gave <b>{num(h.w * 100)}%</b> to {W.name(h.i)}.</p>)}
-        </> : <p>No earlier token received at least 35% of a single head’s attention across the stack.</p>}
-      </>;
-    },
   },
 };

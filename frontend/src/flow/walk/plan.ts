@@ -66,9 +66,7 @@ export const STEPS = [
   { id: "answers", ch: "think", part: "neurons", quiz: "neurons", when: (h) => h.neurons },
   { id: "fold", ch: "think", part: "narrow", quiz: "addmlp" },
 
-  { id: "why-more", ch: "layers", part: "layers", when: (h) => h.below || h.above },
-  { id: "the-rest", ch: "layers", part: "layers", when: (h) => h.above && h.attention },
-  { id: "whole-way", ch: "layers", part: "map", quiz: "confidence", when: (h) => h.attention },
+  { id: "every-layer", ch: "layers", part: "layers", quiz: "confidence", when: (h) => h.attention },
 
   { id: "one-list", ch: "choose", part: "finalnorm" },
   { id: "compare", ch: "choose", part: "unembedding", quiz: "match" },
@@ -89,14 +87,24 @@ export const stepsFor = (h: Has): WalkStep[] => (STEPS as readonly WalkStep[]).f
 );
 export const isStepId = (x: string): x is StepId => STEPS.some((s) => s.id === x);
 
+const LEGACY_STEPS: Record<string, StepId> = {
+  "why-more": "every-layer",
+  "the-rest": "every-layer",
+  "whole-way": "every-layer",
+};
+/** The new step for an old address. */
+export const stepIdFor = (x: string): StepId | null => (isStepId(x) ? x : LEGACY_STEPS[x] ?? null);
+
 /**
  * The step to show for an id. A step this model or text does not have gives way to the next one that exists,
  * so a link or a remembered place never leads nowhere.
  */
-export function placeIn(steps: WalkStep[], id: StepId): number {
-  const own = steps.findIndex((s) => s.id === id);
+export function placeIn(steps: WalkStep[], id: StepId | string): number {
+  const want = (stepIdFor(id) ?? id) as StepId;
+  const own = steps.findIndex((s) => s.id === want);
   if (own >= 0) return own;
-  const after = STEPS.slice(STEPS.findIndex((s) => s.id === id));
+  const at = STEPS.findIndex((s) => s.id === want);
+  const after = at >= 0 ? STEPS.slice(at) : [];
   const near = after.map((s) => steps.findIndex((x) => x.id === s.id)).find((n) => n >= 0);
   return near ?? Math.max(0, steps.length - 1);
 }
@@ -118,7 +126,7 @@ const BOOKMARK = "glassbox.flow.step";
 export function savedStep(): StepId | null {
   try {
     const id = localStorage.getItem(BOOKMARK);
-    return id && isStepId(id) ? id : null;
+    return id ? stepIdFor(id) : null;
   } catch { return null; }
 }
 export function saveStep(id: StepId) {
@@ -137,7 +145,7 @@ export function startFromHash(raw: string): { view: "walk" | "glass"; step: Step
   if (h === "" || h === "flow") return { view: "walk", step: null };
   if (h === "flow/walk") return { view: "walk", step: null };
   const m = /^flow\/walk\/([a-z-]+)$/.exec(h);
-  return m ? { view: "walk", step: isStepId(m[1]) ? m[1] : null } : null;
+  return m ? { view: "walk", step: stepIdFor(m[1]) } : null;
 }
 
 // ---------------------------------------------------------------- which layer to open

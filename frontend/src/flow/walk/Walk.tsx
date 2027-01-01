@@ -11,9 +11,10 @@ import { views as numbersViews } from "./numbers";
 import { views as problemViews } from "./problem";
 import { views as lookViews } from "./look";
 import { views as thinkViews } from "./think";
+import { views as everyViews } from "./every";
 import { views as chooseViews } from "./choose";
 
-const ALL_VIEWS: Views = { ...numbersViews, ...problemViews, ...lookViews, ...thinkViews, ...chooseViews };
+const ALL_VIEWS: Views = { ...numbersViews, ...problemViews, ...lookViews, ...thinkViews, ...everyViews, ...chooseViews };
 
 // Keep the reader's choices while a full page or the glass is open. A new sampler
 // result can have a new revision and still be about exactly the same text.
@@ -79,7 +80,7 @@ export function WalkPage({ requested, reader, retry, ...controls }: Props) {
   }, [id, requested]);
 
   const loading = !j.locked && !W.error && (
-    (W.has.attention && !W.ins && ["problem", "look", "think", "layers"].includes(ch)) ||
+    (W.has.attention && !W.ins && ["problem", "look", "think"].includes(ch)) ||
     (ch === "look" && (!W.more || !W.match)) ||
     (ch === "think" && W.has.neurons && W.mlpStatus === "loading") ||
     (ch === "choose" && !W.out) ||

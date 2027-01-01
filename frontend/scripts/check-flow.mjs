@@ -1918,9 +1918,7 @@ const WALK_STEP_ORDER = [
   { id: "bend", ch: "think", when: (h) => h.neurons },
   { id: "answers", ch: "think", when: (h) => h.neurons },
   { id: "fold", ch: "think" },
-  { id: "why-more", ch: "layers", when: (h) => h.below || h.above },
-  { id: "the-rest", ch: "layers", when: (h) => h.above && h.attention },
-  { id: "whole-way", ch: "layers", when: (h) => h.attention },
+  { id: "every-layer", ch: "layers", when: (h) => h.attention },
   { id: "one-list", ch: "choose" },
   { id: "compare", ch: "choose" },
   { id: "chances", ch: "choose" },
@@ -1940,12 +1938,12 @@ function expectedWalkSteps(h) {
 
 const WALK_FLAT_STEPS = new Set([
   "job", "speakers", "pieces", "ids", "only-a-place",
-  "equal", "alike", "mask", "think", "why-more", "recap",
+  "equal", "alike", "mask", "think", "recap",
 ]);
 // These lead with a flat picture. Their 3D view waits in a fold and must cost nothing until it is opened.
 const WALK_FOLDED_3D = new Set(["row", "space", "places", "notes", "alone", "needed", "plan", "up-to-here",
   "level", "query", "key", "value", "tables", "position", "score", "reach", "scores", "shares", "take", "heads", "join", "add",
-  "widen", "bend", "answers", "fold", "the-rest", "whole-way",
+  "widen", "bend", "answers", "fold", "every-layer",
   "one-list", "compare", "chances", "settings", "draw", "append", "memory", "stop"]);
 const OPEN_3D = `(doc) => { const d = [...doc.querySelectorAll('.w-extra')].find((x) => /3D/.test(x.querySelector('summary')?.textContent || '')); if (d) d.open = true; return Boolean(d); }`;
 const expectedCanvasCount = (id) => (WALK_FLAT_STEPS.has(id) ? 0 : id === "fold" ? 2 : 1);
@@ -2543,7 +2541,7 @@ const currentStep = (b) => b.ev(`document.querySelector('.w-root')?.dataset.walk
 async function checkNoWebgl(ctx, failures) {
   const b = await startCase(ctx, { hash: "#flow/walk/job", wait: '[data-walk="job"] .w-job', scripts: [NO_WEBGL_SCRIPT, WEBGL_TRACK_SCRIPT] });
   try {
-    const steps = ["pieces", "space", "notes", "query", "scores", "mask", "shares", "take", "heads", "join", "think", "widen", "answers", "one-list", "chances", "settings", "draw", "memory", "stop"];
+    const steps = ["pieces", "space", "notes", "query", "scores", "mask", "shares", "take", "heads", "join", "think", "widen", "answers", "every-layer", "one-list", "chances", "settings", "draw", "memory", "stop"];
     for (const id of steps) {
       await goStep(b, id);
       const got = await currentStep(b);
@@ -2796,7 +2794,7 @@ async function checkStaleSelection(ctx, failures) {
     await b.send("Page.reload", {});
     await b.until(`window.__t && document.querySelector('.w-root')`, 25000).catch(() => {});
     await waitWalkReady(b);
-    for (const id of ["up-to-here", "query", "scores", "heads", "take", "think", "answers", "whole-way"]) {
+    for (const id of ["up-to-here", "query", "scores", "heads", "take", "think", "answers", "every-layer"]) {
       await goStep(b, id);
       const snap = await b.ev(WALK_SNAP_SCRIPT);
       if (!snap.ok) failures.push(`stale/${id}: blank after the text changed`);

@@ -494,9 +494,9 @@ const FULL = {
 };
 const ids = (h) => P.stepsFor(h).map((s) => s.id);
 const conditional = P.STEPS.filter((s) => s.when).map((s) => s.id);
-test("the plan has 47 unique step ids and every step has a chapter", () => {
-  assert.equal(P.STEPS.length, 47);
-  assert.equal(new Set(P.STEPS.map((s) => s.id)).size, 47);
+test("the plan has 45 unique step ids and every step has a chapter", () => {
+  assert.equal(P.STEPS.length, 45);
+  assert.equal(new Set(P.STEPS.map((s) => s.id)).size, 45);
   const chapters = new Set(P.CHAPTERS.map((c) => c.id));
   for (const s of P.STEPS) assert.ok(chapters.has(s.ch), s.id);
 });
@@ -512,19 +512,14 @@ for (const [flag, expected] of Object.entries(gates)) {
     assert.deepEqual(off, all.filter((x) => !expected.includes(x)), "order of the rest is untouched");
   });
 }
-test("below/above gate the layer chapter, and attention gates four chapters", () => {
-  assert.ok(ids(FULL).includes("why-more") && ids(FULL).includes("the-rest"));
-  const noAbove = ids({ ...FULL, above: false });
-  assert.ok(noAbove.includes("why-more") && !noAbove.includes("the-rest"));
-  const noBelow = ids({ ...FULL, below: false });
-  assert.ok(noBelow.includes("why-more") && noBelow.includes("the-rest"));
-  const single = ids({ ...FULL, below: false, above: false });
-  assert.ok(!single.includes("why-more") && !single.includes("the-rest"));
-  assert.ok(single.includes("whole-way"), "whole-way depends on attention, not on neighbours");
+test("attention gates the layer step and its chapter, not the neighbours", () => {
+  assert.ok(ids(FULL).includes("every-layer"));
+  assert.ok(ids({ ...FULL, above: false }).includes("every-layer"));
+  assert.ok(ids({ ...FULL, below: false }).includes("every-layer"));
+  assert.ok(ids({ ...FULL, below: false, above: false }).includes("every-layer"), "every-layer depends on attention, not on neighbours");
   const none = P.stepsFor({ ...FULL, attention: false });
   assert.deepEqual([...new Set(none.map((s) => s.ch))], ["job", "numbers", "choose", "again"]);
-  assert.ok(!none.some((s) => ["query", "think", "up-to-here", "whole-way"].includes(s.id)));
-  assert.ok(!ids({ ...FULL, attention: false, above: true }).includes("the-rest"));
+  assert.ok(!none.some((s) => ["query", "think", "up-to-here", "every-layer"].includes(s.id)));
 });
 test("every combination of flags yields an ordered, unique, non-empty walk that always ends on the recap", () => {
   const keys = Object.keys(FULL);
@@ -555,7 +550,7 @@ test("single token, single head and single layer shapes read sensibly", () => {
   const tiny = ids({ ...FULL, below: false, above: false, several: false, heads: false });
   assert.ok(tiny.includes("think") && tiny.includes("recap"));
   assert.equal(conditional.length, new Set(conditional).size);
-  assert.equal(conditional.length, 17, "17 steps carry their own `when` gate; the rest only depend on attention");
+  assert.equal(conditional.length, 15, "15 steps carry their own `when` gate; the rest only depend on attention");
 });
 test("every step maps to a quiz and part that exist, and a step beyond the end resolves to the last", () => {
   for (const s of P.STEPS) if (s.quiz) assert.ok(quizFor(s.quiz), s.quiz);
