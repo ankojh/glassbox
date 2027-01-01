@@ -21,6 +21,8 @@ export type Has = {
   chat: boolean; several: boolean; rope: boolean; learnedPlaces: boolean; norm: boolean; causal: boolean;
   /** The MLP is one bank of neurons that can be drawn. */
   neurons: boolean; attention: boolean; below: boolean; heads: boolean;
+  /** True when the tokenizer has no BPE merge rules and reads single bytes directly. */
+  byteOnly?: boolean;
 };
 type StepPlan = { id: string; ch: ChapterId; part: PartId | null; quiz?: string; when?: (h: Has) => boolean };
 

@@ -57,7 +57,7 @@ import {
   type PartId,
   isLayerScoped,
 } from "./parts";
-import { quotedWord, namedWord } from "./partShared";
+import { isByteOnly, modelDisplayName, quotedWord, namedWord } from "./partShared";
 import { StreamPage } from "./StreamPage";
 import { TransformerMap } from "./TransformerMap";
 import type { WeightsSummary } from "./weights";
@@ -117,7 +117,7 @@ function headlineFor(
     return ["The transformer.", part.line];
   }
   if (partId === "model") {
-    const name = info?.model?.name ?? info?.arch?.name ?? "This model";
+    const name = modelDisplayName(info) ?? "This model";
     return [
       `${name}.`,
       weights
@@ -235,7 +235,11 @@ function headlineFor(
     const last = j.turns?.[j.turns.length - 1];
     return ["Open turn.", !last ? "There is none here: the model just carries on." : last.closed ? "The model has ended its turn." : "The last turn is left unfinished, for the model to fill."];
   }
-  if (partId === "tokenizer") return ["Tokenizer.", "Your text is cut into tokens: words, parts of words and punctuation."];
+  if (partId === "tokenizer") {
+    return isByteOnly(info)
+      ? ["Tokenizer.", "Your text is cut into single bytes: letters, spaces and punctuation."]
+      : ["Tokenizer.", "Your text is cut into tokens: words, parts of words and punctuation."];
+  }
   if (partId === "ids") return ["Token IDs.", "Every token is swapped for its number."];
   if (partId === "embedding") return ["Embedding.", "Every number is swapped for a list that carries its meaning."];
   if (partId === "finalnorm") return ["Final norm.", "Only the last token’s list goes on, levelled one last time."];
@@ -266,6 +270,7 @@ function headlineFor(
   if (partId === "loop") return ["The loop.", over === "closed" ? "The reply is finished, so it stops here." : "Round and round, one token at a time."];
   if (partId === "cache") return ["KV cache.", cacheWarning(j) ? "The keys and values of earlier tokens are kept, but here they may not be enough." : "The keys and values of earlier tokens are kept, so only the new one is worked out."];
   if (partId === "stopping") return ["Stopping.", over === "closed" ? "The reply is finished."
+    : j.flow.run_end?.reason === "context_limit" ? "The text is full, so it stopped."
     : j.flow.run_end?.reason === "stop string" ? "The model wrote your stop phrase, so it stopped."
     : j.flow.run_end?.reason === "stopped" ? "You pressed Stop, so it stopped."
     : "A reply ends when the model picks its end marker."];

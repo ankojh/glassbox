@@ -1841,10 +1841,98 @@ async function suiteModels(ctx) {
     }
   });
 
+  // Also train a Small model on Train your own, use it, walk key Flow steps, and go back to the default model.
+  const bScratch = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#train-your-own`, { w: 1280, h: 860 });
+  try {
+    await bScratch.until(`document.querySelector('[data-testid="scratch-train-btn"]:not([disabled])')`, 25000);
+    const orig = await bScratch.ev(`(async () => {
+      const tok = sessionStorage.getItem('glassbox.workspace');
+      const h = tok ? { 'X-Lab-Workspace': tok } : {};
+      const [info, state] = await Promise.all([
+        fetch('/api/info', { headers: h }).then((r) => r.json()),
+        fetch('/api/state', { headers: h }).then((r) => r.json()),
+      ]);
+      return { id: info.model?.model_id ?? info.model_id, name: info.model?.name, mode: state.compose?.mode };
+    })()`);
+
+    await bScratch.ev(`(() => {
+      const small = document.querySelector('label.ty-opt input[value="small"]');
+      if (small) small.click();
+      document.querySelector('[data-testid="scratch-train-btn"]')?.click();
+    })()`);
+    await bScratch.until(`document.querySelector('[data-testid="scratch-stop-btn"]')`, 12000);
+    await wait(3500);
+    await bScratch.ev(`document.querySelector('[data-testid="scratch-stop-btn"]')?.click()`);
+    await bScratch.until(`document.querySelector('[data-testid="scratch-back-btn"]')`, 20000);
+    await wait(400);
+    bScratch.errs.length = 0;
+
+    // Walk Flow steps with the trained Small byte model.
+    const scratchWalkSteps = ["job", "pieces", "ids", "row", "score", "shares", "chances", "settings", "draw", "append", "stop", "recap"];
+    for (const s of scratchWalkSteps) {
+      await bScratch.ev(`location.hash = ${JSON.stringify(`#flow/walk/${s}`)}`);
+      await bScratch.until(`document.querySelector('[data-walk="${s}"] .w-step') && !document.querySelector('.w-waiting')`, 15000);
+      await wait(250);
+      const snap = await bScratch.ev(`(() => {
+        const main = document.querySelector('.main') || document.body;
+        const text = main.innerText || '';
+        return {
+          textLen: text.length,
+          hasNaN: /\\bNaN\\b/.test(text),
+          hasUndefined: /\\bundefined\\b/.test(text),
+          hasBlackBox: /black\\s*box/i.test(text),
+          hasSubword: /a word, part of a word/i.test(text),
+          hasByteToken: /single byte/i.test(text),
+        };
+      })()`);
+      if (snap.textLen < 40) failures.push(`model:trained-small walk/${s}: empty`);
+      if (snap.hasNaN) failures.push(`model:trained-small walk/${s}: NaN`);
+      if (snap.hasUndefined) failures.push(`model:trained-small walk/${s}: undefined`);
+      if (snap.hasBlackBox) failures.push(`model:trained-small walk/${s}: "black box"`);
+      if (s === "job" && (snap.hasSubword || !snap.hasByteToken)) {
+        failures.push(`model:trained-small walk/job: expected single-byte token wording (subword=${snap.hasSubword}, byte=${snap.hasByteToken})`);
+      }
+      if (s === "pieces" && snap.hasSubword) {
+        failures.push(`model:trained-small walk/pieces: untrue subword wording`);
+      }
+    }
+
+    // Model facts page must show the model's real name, not its built-* id.
+    await bScratch.ev(`location.hash = '#flow/model'`);
+    await bScratch.until(`document.querySelector('[data-part-view="model"]')`, 10000);
+    await wait(200);
+    const modelHead = await bScratch.ev(`document.querySelector('.fi-head')?.textContent?.trim() || ''`);
+    if (/^built-/.test(modelHead)) failures.push(`model:trained-small #flow/model shows raw id: ${modelHead}`);
+
+    // Return to Train your own and go back to the original model.
+    await bScratch.ev(`location.hash = '#train-your-own'`);
+    await bScratch.until(`document.querySelector('[data-testid="scratch-back-btn"]')`, 15000);
+    await bScratch.ev(`document.querySelector('[data-testid="scratch-back-btn"]')?.click()`);
+    await bScratch.until(`document.querySelector('[data-testid="scratch-use-btn"]')`, 20000);
+    await wait(300);
+    const afterBack = await bScratch.ev(`(async () => {
+      const tok = sessionStorage.getItem('glassbox.workspace');
+      const h = tok ? { 'X-Lab-Workspace': tok } : {};
+      const [info, state] = await Promise.all([
+        fetch('/api/info', { headers: h }).then((r) => r.json()),
+        fetch('/api/state', { headers: h }).then((r) => r.json()),
+      ]);
+      return { id: info.model?.model_id ?? info.model_id, mode: state.compose?.mode };
+    })()`);
+    if (afterBack.id !== orig.id) failures.push(`model:trained-small go-back loaded ${afterBack.id}, expected ${orig.id}`);
+    if (orig.mode && afterBack.mode !== orig.mode) failures.push(`model:trained-small go-back mode ${afterBack.mode}, expected ${orig.mode}`);
+
+    if (bScratch.errs.length > 0) failures.push(`model:trained-small: errors: ${bScratch.errs.slice(0, 5).join(" | ")}`);
+  } catch (err) {
+    failures.push(`model:trained-small: ${err.message}`);
+  } finally {
+    await bScratch.close();
+  }
+
   return {
     suite: "models",
     pass: failures.length === 0,
-    summary: `models=${MODEL_CASES.map((m) => m.id).join(",")} (41 views each); notices=[${noticesLog.join(" | ") || "none"}]`,
+    summary: `models=${MODEL_CASES.map((m) => m.id).join(",")},trained-small (41 views each + walk); notices=[${noticesLog.join(" | ") || "none"}]`,
     failures,
   };
 }

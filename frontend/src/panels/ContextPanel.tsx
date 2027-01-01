@@ -279,7 +279,17 @@ function GenerateControls({ draft }: { draft: Draft }) {
     // Words typed above are what the reader means to continue.
     if (draft.dirty && !(await draft.apply())) return;
     const r = await generate(count, count > 1);
-    if (r.count) setSpeed(`${r.count} tokens · ${(r.count / r.seconds).toFixed(1)} tok/s`);
+    const limit = Number(info?.arch?.effective_context_limit ?? info?.arch?.max_position_embeddings ?? 0);
+    if (r.reason === "context_limit") {
+      const lim = limit > 0 ? ` (${limit.toLocaleString()} tokens at most)` : "";
+      setSpeed(
+        r.count > 0
+          ? `${r.count} tokens · ${(r.count / r.seconds).toFixed(1)} tok/s · stopped because the text is full${lim}`
+          : `The text is full${lim}. Shorten it or delete a token to keep going.`,
+      );
+    } else if (r.count) {
+      setSpeed(`${r.count} tokens · ${(r.count / r.seconds).toFixed(1)} tok/s`);
+    }
   };
 
   if (stateSpace) {

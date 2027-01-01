@@ -5,6 +5,7 @@ import { Check, Explain, Field, Num } from "../components/ui";
 import { Info } from "../components/Info";
 import { vis } from "../lib/color";
 import { BY_HAND, ownInput, ownText, withOwnText } from "../lib/ownText";
+import { isByteOnly } from "../flow/glass/partShared";
 import { sendText, useOwnInput, usePromptWait } from "../lib/promptDraft";
 import { some, useModelShape } from "../model/shape";
 import { tokDisplay } from "../panels/ContextPanel";
@@ -235,6 +236,16 @@ function AllTokens() {
 
 /** Where it costs a beginner something that the model reads tokens. */
 function WhyTokens() {
+  const info = useLab((s) => s.info);
+  if (isByteOnly(info)) {
+    return (
+      <>
+        <p>This model uses single bytes instead of joining letters into words. Every ordinary letter, space and punctuation mark is its own token, and each has an ID number.</p>
+        <p>Like spelling out a sentence one letter at a time. The model can see every letter directly, so counting letters or spelling is simpler — though any sentence takes many more tokens than in a larger model.</p>
+        <p>Larger models usually group common letter pairs with byte-pair encoding (BPE) so they read faster with fewer tokens.</p>
+      </>
+    );
+  }
   return (
     <>
       <p>A token can be a word, part of a word, punctuation or a space, and each has an ID number. The tokenizer decides where to cut, often with byte-pair encoding (BPE).</p>

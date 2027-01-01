@@ -724,7 +724,8 @@ export function Builder() {
     setBusy(true); setActionError(null); setNotice(null);
     try {
       const st = useLab.getState();
-      const replaced = st.info?.model?.model_id ? { id: String(st.info.model.model_id), name: String(st.info.model.name || st.info.model.model_id) } : null;
+      const m = st.info?.model;
+      const replaced = m?.model_id ? { id: String(m.model_id), name: String(m.provenance?.name || m.builder?.name || m.name || m.model_id) } : null;
       const rev = Number(st.info?.model_revision ?? st.info?.model?.model_revision ?? st.modelRevision ?? 0);
       const body: any = { spec, activate: true, expected_model_revision: rev };
       if (preset) body.preset = preset;
@@ -826,7 +827,7 @@ export function Builder() {
   const arch = info?.arch;
   const invalid = !!preview && !preview.valid && !preview.fetch_error;
   const justMade = created && String(created.model_id) === activeId;
-  const replaces = info?.model?.model_id && !justMade ? String(info.model.name || info.model.model_id) : null;
+  const replaces = info?.model?.model_id && !justMade ? String(info.model.provenance?.name || info.model.builder?.name || info.model.name || info.model.model_id) : null;
   const edits = state?.modified_weights?.length || 0;
   const why = busy ? null : !schema || !spec ? null : invalid ? "The button is grey because these choices do not fit together." : !preview ? "The button is grey until the sizes have been worked out." : null;
   const canCreate = !busy && !busyId && !!preview?.valid;
@@ -1082,7 +1083,9 @@ export function Builder() {
               <span className="pill">{state?.tokens?.length ?? 0} context tokens</span>
               <span className="pill">active {activeId || "—"}</span>
               <span className="pill">model rev {activeRev}</span>
-              <span className={`pill ${activeUntrained ? "warn" : "ghost"}`}>{activeUntrained ? "untrained" : "not built-from-scratch"}</span>
+              <span className={`pill ${activeUntrained ? "warn" : info?.model?.trained && info?.model?.source === "workspace_builder" ? "ok" : "ghost"}`}>
+                {activeUntrained ? "untrained" : info?.model?.trained && info?.model?.source === "workspace_builder" ? "trained from scratch" : "not built-from-scratch"}
+              </span>
             </div>
           </Card>
       </Fold>

@@ -176,9 +176,13 @@ export function Chips({ places, extra, all, ids, mates }: {
 }
 
 /** Which odd signs are on the chips, so only those are explained. */
-export function Signs({ texts }: { texts: string[] }) {
+export function Signs({ texts, byteOnly = false }: { texts: string[]; byteOnly?: boolean }) {
   const dot = texts.some((t) => /^ /.test(t)), line = texts.some((t) => t.includes("\n")), part = texts.some(isPart);
-  const list = [dot && "· is a space, and belongs to the token after it", line && "↵ is a line break", part && <><Ring /> is only part of a character</>].filter(Boolean);
+  const list = [
+    dot && (byteOnly ? "· is a space (its own token)" : "· is a space, and belongs to the token after it"),
+    line && "↵ is a line break",
+    part && <><Ring /> is only part of a character</>,
+  ].filter(Boolean);
   return list.length ? <p className="fw-signs">{list.map((x, i) => <span key={i}>{x}</span>)}</p> : null;
 }
 

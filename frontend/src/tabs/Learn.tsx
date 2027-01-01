@@ -247,7 +247,7 @@ export function Learn() {
     <>
       <TabHead
         title="Learn"
-        sub="A language model guesses the next token, a small piece of text such as a word, part of a word or punctuation."
+        sub="A language model guesses the next token, a small piece of text such as a word, part of a word, a single letter or punctuation."
         info="operation_search"
       />
 

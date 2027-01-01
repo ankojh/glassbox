@@ -3,7 +3,7 @@ import { useApi, useLab } from "../../store";
 import { stepById } from "../journey/steps";
 import { PartLink, Say, Sec, StepTail, ToolLink, type AttnPageProps } from "./attnShared";
 import { isPart } from "./moments";
-import { quotedWord } from "./partShared";
+import { isByteOnly, quotedWord } from "./partShared";
 import { bytesOf, bytesOfPiece, formsOf, joined, rareChars, wholeText } from "./way";
 import { Chips, PartChip, Replay, Ring, Signs, WordBar, many, useBpe, useCuts, useText, useWord, type StationMap, type TextInfo } from "./wayShared";
 
@@ -131,8 +131,10 @@ export function TokenizerPage({ onOpen, weights, stations }: AttnPageProps & { s
   const t = useText();
   const { j } = t;
   const step = stepById.split;
-  const special = useLab((s) => s.info?.special) as Record<string, number> | undefined;
+  const info = useLab((s) => s.info);
+  const special = info?.special as Record<string, number> | undefined;
   const { data: profile } = useApi<Profile>("/text/profile");
+  const byteOnly = isByteOnly(info) || profile?.merges === 0;
   const { data: w } = useWord(j);
   const tok = j.flow.tokens[j.tokIdx], bytes = bytesOf(tok);
   const shownTexts = (t.mine.length && t.mine.includes(j.tokIdx) ? t.mine : t.origins.map((_, i) => i)).map((i) => j.flow.tokens[i].text);
@@ -147,28 +149,44 @@ export function TokenizerPage({ onOpen, weights, stations }: AttnPageProps & { s
       <div className="fi-picture">
         <WordBar />
         <Chips places={t.mine} extra={j.turns ? ", with the markers" : ""} all={false} mates={mates ? [mates.from, mates.to] : undefined} />
-        <Signs texts={shownTexts} />
+        <Signs texts={shownTexts} byteOnly={byteOnly} />
         <Say>
-          Each box is one <b>token</b>: a piece of text the model has a number for. A word may be one token or several, depending on the tokenizer.
+          {byteOnly
+            ? <>Each box is one <b>token</b>: a single byte (usually one letter, space or punctuation mark) with a number of its own.</>
+            : <>Each box is one <b>token</b>: a piece of text the model has a number for. A word may be one token or several, depending on the tokenizer.</>}
         </Say>
       </div>
 
       <div className="fi-sections">
-        <Sec t="What happens" open><p>{step.plain as React.ReactNode}</p></Sec>
+        <Sec t="What happens" open>
+          <p>
+            {byteOnly
+              ? "This model reads one byte at a time instead of joining letters into words. Every ordinary letter, space and punctuation mark is its own token, from a fixed set of 256 bytes."
+              : (step.plain as React.ReactNode)}
+          </p>
+        </Sec>
         <Sec t="In your text">
           <p>
-            Your {many(t.wordCount, "word")} became {pieces}.{t.wordCount !== t.mine.length && " Punctuation, line breaks and parts of words count as well."}
+            Your {many(t.wordCount, "word")} became {pieces}.{t.wordCount !== t.mine.length && (byteOnly ? " Each letter, space and mark is its own token." : " Punctuation, line breaks and parts of words count as well.")}
             {t.total > t.mine.length && <> With the markers{t.system ? ", the system message" : ""} and everything else in the chat it is {t.total.toLocaleString()}.</>}
           </p>
           <p>
             {isPart(tok.text) ? "The token you are following is only part of a character" : <>You are following {quotedWord(tok.text)}</>}: {many(bytes.length, "byte")} of text
             ({bytes.slice(0, 12).join(" ")}{bytes.length > 12 ? " …" : ""}) in one token{/^ \S/.test(tok.text) && bytes.length > 1 ? "; the first one, 32, is the space" : ""}.
-            {mates && <> Its word was cut into {many(mates.to - mates.from + 1, "token")}.</>}
+            {mates && !byteOnly && <> Its word was cut into {many(mates.to - mates.from + 1, "token")}.</>}
           </p>
         </Sec>
-        <Sec t="How a word is put together"><Together t={t} /></Sec>
-        {formsOf(tok.text).length > 1 && <Sec t={`Is ${quotedWord(tok.text)} always the same token?`}><SameWord key={tok.text} word={tok.text} /></Sec>}
-        <Sec t="Why is spelling hard for a model?"><Spelling /></Sec>
+        <Sec t="How a word is put together">
+          {byteOnly
+            ? <p>This model has no merge rules (byte-pair encoding is not used). Every byte stays separate, so there are no joining steps to replay.</p>
+            : <Together t={t} />}
+        </Sec>
+        {!byteOnly && formsOf(tok.text).length > 1 && <Sec t={`Is ${quotedWord(tok.text)} always the same token?`}><SameWord key={tok.text} word={tok.text} /></Sec>}
+        <Sec t="Why is spelling hard for a model?">
+          {byteOnly
+            ? <p>Unlike larger models that bundle letters into longer tokens, this tiny model receives every letter one by one. So it can see the spelling directly, though it needs more tokens to read the same sentence.</p>
+            : <Spelling />}
+        </Sec>
         <Sec t="Emoji and other scripts"><OtherScripts t={t} /></Sec>
         {marks.length > 0 && (
           <Sec t="Tokens that are never cut">
@@ -177,18 +195,28 @@ export function TokenizerPage({ onOpen, weights, stations }: AttnPageProps & { s
           </Sec>
         )}
         <Sec t="The exact maths">
-          <p>{step.maths as React.ReactNode}</p>
-          <p>As a rule: while any neighbours <code>(a, b)</code> have a rule, join the pair with the lowest rank everywhere in the stretch.</p>
+          {byteOnly ? (
+            <p>This model skips byte-pair encoding completely: it uses the 256 raw byte values (0–255) directly, plus any special tokens.</p>
+          ) : (
+            <>
+              <p>{step.maths as React.ReactNode}</p>
+              <p>As a rule: while any neighbours <code>(a, b)</code> have a rule, join the pair with the lowest rank everywhere in the stretch.</p>
+            </>
+          )}
           {profile && v && (
             <p>
-              {adds ? <>{v.byte_level_single_byte_pieces.toLocaleString()} single bytes + {profile.merges.toLocaleString()} rules, each making one new token, + {v.special.toLocaleString()} special tokens = <strong>{profile.vocab_size.toLocaleString()}</strong> tokens in the dictionary.</>
-                : <>{profile.merges.toLocaleString()} rules, and {profile.vocab_size.toLocaleString()} tokens in the dictionary.</>}
+              {adds ? <>{v.byte_level_single_byte_pieces.toLocaleString()} single bytes{byteOnly ? "" : <> + {profile.merges.toLocaleString()} rules, each making one new token,</>} + {v.special.toLocaleString()} special tokens = <strong>{profile.vocab_size.toLocaleString()}</strong> tokens in the dictionary.</>
+                : <>{byteOnly ? "No merge rules" : `${profile.merges.toLocaleString()} rules`}, and {profile.vocab_size.toLocaleString()} tokens in the dictionary.</>}
             </p>
           )}
         </Sec>
         <StepTail
           partId="tokenizer" onOpen={onOpen} weights={weights}
-          mixup={<p>Tokens aren’t words or syllables. Nobody chose where to cut; most longer tokens are simply chunks that were frequent in the text the tokenizer was trained on.</p>}
+          mixup={
+            byteOnly
+              ? <p>Larger models usually group common letter pairs into longer tokens to read faster. This tiny model skips that and reads single bytes directly.</p>
+              : <p>Tokens aren’t words or syllables. Nobody chose where to cut; most longer tokens are simply chunks that were frequent in the text the tokenizer was trained on.</p>
+          }
           quiz={step.quiz}
           change={<>
             <p>Press a token to replace, hide or delete it. Later parts are out of date until you run it again.</p>

@@ -65,6 +65,7 @@ export type LabState = {
 };
 export type Info = {
   arch: any; activations: string[]; stages: string[]; default_sampler: Record<string, any>; special: Record<string, number>; eos: number; threads: number; template: any;
+  tokenizer?: { merges: number; byte_only: boolean };
   model_revision?: number; model_state?: "loaded" | "unloaded"; model?: any;
 };
 

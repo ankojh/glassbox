@@ -96,11 +96,13 @@ export function useWalk(j: Journey, opened: Opened, requested: StepId, sketch: R
   const on = attention && !j.locked;
   // Prefer per-layer info where present; only fall back to arch before `ins` arrives.
   const layerHasNeurons = ins ? ins.mlp.kind !== "other" : !(Number(arch?.moe_num_experts ?? 0) > 0);
+  const info = useLab((s) => s.info);
   const baseHas: Has = {
     chat: Boolean(j.turns), several: T > 1, rope: j.model.rope && ins?.rope.enabled !== false, learnedPlaces: j.model.learnedPlaces,
     norm: ins?.norm1.enabled !== false, causal: ins?.mask.causal !== false, attention,
     neurons: layerHasNeurons,
     below: opened.slot > 0, heads: j.model.heads > 1,
+    byteOnly: Boolean(info?.tokenizer?.byte_only),
   };
   const baseSteps = stepsFor(baseHas);
   const baseChapter = baseSteps[placeIn(baseSteps, requested)].ch;

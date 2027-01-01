@@ -348,6 +348,8 @@ export function useJourneyData(
 
   if (!ready || !preview) return null;
   const places = placesOf(arch);
+  const rawLimit = Number(arch?.effective_context_limit ?? arch?.max_position_embeddings ?? 0);
+  const limit = places ?? (Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : null);
   // While another head of the same layer is on its way, the numbers of the one before stay, marked as waiting. They
   // carry their own head number, so the pickers and the page keep their shape. A failed request shows its message instead.
   const waiting = changing && !detailError;
@@ -366,6 +368,6 @@ export function useJourneyData(
     dim: arch?.d_model ?? 576, vocab: arch?.vocab ?? 49152, nLayers: nSlots,
     last: ready.tokens[ready.pos], turns,
     written: (stateTokens ?? []).filter((t) => t.src === "gen").length,
-    model: traitsOf(arch, loaded), full: places !== null && ready.tokens.length >= places ? places : null, ignoreEnd,
+    model: traitsOf(arch, loaded), full: limit !== null && ready.tokens.length >= limit ? limit : null, ignoreEnd,
   };
 }

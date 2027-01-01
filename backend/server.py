@@ -7694,6 +7694,10 @@ def info():
     return {
         "arch": rt.model.architecture(), "activations": list(ACTIVATIONS), "stages": STAGES,
         "default_sampler": DEFAULT_SAMPLER, "special": rt.tok.special, "eos": rt.tok.eos_id,
+        "tokenizer": {
+            "merges": int(rt.tok.n_merges),
+            "byte_only": bool(int(rt.tok.n_merges) == 0 and int(rt.tok.size) - len(rt.tok.special) == 256),
+        },
         "threads": torch.get_num_threads(), "template": rt.tok.template,
         "model_revision": int(rt.model_revision),
         "model_state": "loaded",
@@ -7798,7 +7802,11 @@ def context_op(body: dict = Body(...)):
     try:
         return v1_mutation(go)
     except (ValueError, IndexError, KeyError) as e:
-        raise HTTPException(400, str(e))
+        msg = str(e)
+        limit = getattr(model, "effective_position_limit", None)
+        if limit is not None and "exceeds the configured absolute context limit" in msg:
+            raise HTTPException(400, f"This model can read {int(limit):,} tokens at most, so nothing was added.") from e
+        raise HTTPException(400, msg)
 
 
 @app.post("/api/policy")

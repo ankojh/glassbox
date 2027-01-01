@@ -107,7 +107,7 @@ The loader is chosen from `model_type` in `config.json`, never from the folder n
 | Qwen2 style (`qwen2`) | the same, with biased query, key and value projections and an optional sliding window | the same scaling, RoPE, quantization and expert limits |
 | Mistral style (`mistral`) | the same as Llama style, with an optional sliding window on every layer | the same |
 | GPT-2 style (`gpt2`) | learned positions, LayerNorm, plain GELU MLP, tied output. See [the adapter](#gpt-2-style-local-adapter) | RoPE and gate controls |
-| Made in **Model builder** | tiny versions of the families above, plus mixture of experts, encoder, encoder-decoder, state-space and hybrid models | |
+| Made in **Train your own** or **Model builder** | tiny byte-tokenizer decoders trained from scratch in about a minute (**Train your own**), or untrained versions of the families above plus mixture of experts, encoder, encoder-decoder, state-space and hybrid models (**Model builder**) | |
 
 A model that loads may still not fit every tool. These limits were checked with the default model and the tiny presets from Model builder:
 
@@ -120,7 +120,7 @@ A model that loads may still not fit every tool. These limits were checked with 
 | Teach it something else (quick training) | yes | yes. Some choices of which weights to train need Llama-style names | yes | no |
 | Backward pass trace, Optimizer step, Fit a tiny model, Fine-tuning and LoRA, Preference learning, Distillation | yes, within the memory limits | no | no | no |
 
-Each workbench reports the reason in its own `state` response, for example `gpt2_backward_unsupported`. Models from Model builder start with random weights and write nonsense until trained.
+Each workbench reports the reason in its own `state` response, for example `gpt2_backward_unsupported`. Models made in **Model builder** start with random weights and write nonsense until trained; models made on **Train your own** are trained from scratch in place and are not marked untrained.
 
 ### GPT-2-style local adapter
 
@@ -258,7 +258,7 @@ From any step you can open the **Map** (`#flow/transformer`) from the Menu, or c
 
 ## What each page shows and changes
 
-The app has 17 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Learn and Guided tour are in the top bar, the pages from Overview to Sampling are under **Explore**, and those from Weights to Experiments are under **Tinker**. Some tools need a certain kind of model; see [Model families and tool limits](#model-families-and-tool-limits).
+The app has 18 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Learn and Guided tour are in the top bar, the pages from Overview to Sampling are under **Explore**, and those from Weights to Experiments are under **Tinker**. Some tools need a certain kind of model; see [Model families and tool limits](#model-families-and-tool-limits).
 
 | Page | You can see | You can change |
 |---|---|---|
@@ -274,6 +274,7 @@ The app has 17 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Lea
 | Sampling | every sampler stage, the random draw, history, beam tree, many samples, constrained parser state/allowed bytes/token masks/sampler-order normalization, local mock tool template/context trace | temperature, top-k/p, min-p, typical, penalties, n-gram, XTC, mirostat, seed, chain order, logit bias, manual token choice; step through speculative draft/verify/decide/bonus rounds with independent caches and RNG streams; literal/JSON-schema masks, mask timing, schema/arguments/result editing with undo |
 | Weights | heatmaps, histograms, singular values, diffs | set values, noise, scale, prune, quantize, low-rank, shuffle, reset |
 | Surgery | what each switch does to the running model; exact, windowed and chunked long-context passes compared | RoPE base/scale, norms, ε, attention scale, causal mask, activation fn, layer order (skip/repeat/reorder), context window |
+| Train your own | fast CPU scratch training (`llama_2l_byte`, Small/Medium/Large) on Grimms’ fairy tales, Alice in Wonderland or in-memory own text, with live loss/sample curve | a tiny byte model trained from scratch and saved under Models you have made |
 | Model builder | parameter and memory estimates before you build, operation shapes, encoder and cross-attention, state-space and mixture-of-experts workbenches | the design of a tiny model; create, save and reload it |
 | Training | see the table below | the model's weights, from text |
 | Experiments | how much each of your tokens mattered for the guess, measured by hiding it; then see the table below | hide a token and see the new guess; mostly isolated runs that leave your workspace alone |
@@ -901,7 +902,7 @@ The server reports live limits in each workbench `state` payload and the authori
 - **Training/checkpoints**
   - Ensure the split is ready (`/api/corpus/.../split`, train/validation rows) and the active model supports backward/optimizer (built dense causal decoders; check `/api/fit/state`). Only one paused/running fit job per workspace by default.
   - Non-finite loss/gradient stops or skips the update and reports the reason; checkpoint save writes only at a clean paused/completed boundary (partial accumulation is preserved explicitly), validates schema/checksums/shapes before replacement, and a corrupted/truncated snapshot is rejected without changing active weights. Resume/fork requires the saved corpus/split/batch-plan fingerprint; weights-only portable export intentionally cannot resume optimizer/cursor.
-  - The tiny builder is randomly initialized (marked untrained) until training; tiny-model loss drops and continuations demonstrate mechanics, not general language quality.
+  - Models created in **Model builder** are randomly initialized (marked untrained) until training; models trained on **Train your own** are marked trained from scratch. Tiny-model loss drops and continuations demonstrate mechanics, not general language quality.
 - **Quick health checks.** Keep the cookies: without them each request opens another workspace, and the last command closes the one you used.
 
     curl -s -c /tmp/gb.cookies -b /tmp/gb.cookies http://127.0.0.1:8800/api/model/status

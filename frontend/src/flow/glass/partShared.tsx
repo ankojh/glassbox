@@ -14,8 +14,17 @@ export type ShapesInfo = {
   learned: React.ReactNode;
 };
 
+export const isByteOnly = (info: any): boolean => Boolean(info?.tokenizer?.byte_only);
+
+export const modelDisplayName = (info: any): string | null => {
+  const m = info?.model;
+  const name = m?.provenance?.name ?? m?.builder?.name ?? m?.name ?? info?.arch?.name ?? null;
+  return typeof name === "string" && name.trim() ? name.trim() : null;
+};
+
 export const cleanWord = (text: string) => {
   if (isPart(text)) return "part of a character";
+  if (/^ +$/.test(text)) return text.length === 1 ? "space" : `${text.length} spaces`;
   const bare = text.replace(/^ +| +$/g, "");
   if (bare.length > 0) return visible(bare);
   return visible(text);

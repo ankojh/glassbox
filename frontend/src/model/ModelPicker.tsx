@@ -387,9 +387,9 @@ export function ModelPicker() {
         <div className="grid3">
           <Stat
             label="active checkpoint"
-            value={active.loaded ? (active.name || active.model_id || "loaded") : "unloaded"}
+            value={active.loaded ? (active.provenance?.name || active.builder?.name || active.name || active.model_id || "loaded") : "unloaded"}
             sub={active.loaded
-              ? `${active.family || "?"} · adapter ${active.adapter_id || "?"} · ${active.format || "?"}${active.untrained ? " · untrained randomly initialized model" : ""}`
+              ? `${active.family || "?"} · adapter ${active.adapter_id || "?"} · ${active.format || "?"}${active.untrained ? " · untrained randomly initialized model" : active.trained && active.source === "workspace_builder" ? " · trained from scratch" : ""}`
               : "load a compatible local checkpoint below to resume calculations"}
           />
           <Stat
@@ -436,9 +436,13 @@ export function ModelPicker() {
               <tr key={m.id} className={selectedId === m.id ? "sel" : undefined}>
                 <td>
                   <div>
-                    <b>{m.name || m.id}</b>{" "}
+                    <b>{m.provenance?.name || m.name || m.id}</b>{" "}
                     {m.active_candidate && <span className="pill ghost">default</span>}
-                    {m.built && <span className="pill warn" data-testid={`built-untrained-${m.id}`}>built · untrained</span>}
+                    {m.built && (
+                      m.trained
+                        ? <span className="pill ok" data-testid={`built-trained-${m.id}`}>built · trained</span>
+                        : <span className="pill warn" data-testid={`built-untrained-${m.id}`}>built · untrained</span>
+                    )}
                   </div>
                   <div className="mono small faint">{m.id} · {m.family || "?"} · {m.format || "no weights"}{m.source === "workspace_builder" ? " · owner-private builder store" : ""}</div>
                   {m.fingerprint && <div className="mono faint small">{shortHash(m.fingerprint)}</div>}

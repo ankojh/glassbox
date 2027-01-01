@@ -460,7 +460,7 @@ const LESSON_LIST: Lesson[] = [
         challenge: "build_tiny_model_challenge",
       },
       {
-        text: <>To really make a model, open Model builder, choose a size and press <b>Create this model</b>. You do not have to. Press Escape to leave the lesson.</>,
+        text: <>To make a model and train it in about a minute, open <b>Train your own</b>. To pick every layer and setting yourself, open Model builder and press <b>Create this model</b>. You do not have to. Press Escape to leave the lesson.</>,
         tab: "builder",
         challenge: "build_tiny_model_challenge",
       },

@@ -110,7 +110,15 @@ function Job({ W }: { W: Walk }) {
         <p className="w-job-yet">Only chances. The slot is still empty.</p>
       </div>
       <p className="w-job-token">
-        <b>Token</b>: a word, part of a word or punctuation.
+        {W?.has?.byteOnly ? (
+          <>
+            <b>Token</b>: one letter, space or mark (a single byte).
+          </>
+        ) : (
+          <>
+            <b>Token</b>: a word, part of a word or punctuation.
+          </>
+        )}
       </p>
     </div>
   );
@@ -816,8 +824,10 @@ export const views: Views = {
     head: () => ["One job.", "Guess the next token."],
     lead: true,
     fold: "Why one token at a time?",
-    why: () =>
-      "A token is a small piece of text: a word, part of a word, punctuation or a space. The model builds a reply one token at a time, using each new one to guess the next.",
+    why: (W) =>
+      W?.has?.byteOnly
+        ? "This model reads one byte at a time: usually one letter, space or punctuation mark. It builds text one token at a time, using each new one to guess the next."
+        : "A token is a small piece of text: a word, part of a word, punctuation or a space. The model builds a reply one token at a time, using each new one to guess the next.",
     what: ({ j: { flow } }) => (
       <>
         The model gives <b>{namedWord(flow.top[0].text)}</b> the highest chance, <b>{chance(flow.top[0].p)}</b>. Follow
@@ -876,13 +886,30 @@ export const views: Views = {
   },
   pieces: {
     term: () => "Tokens",
-    head: () => ["Small pieces.", "One word can take several."],
+    head: (W) => (W?.has?.byteOnly ? ["One byte at a time.", "Each letter is its own token."] : ["Small pieces.", "One word can take several."]),
     lead: true,
     fold: "Why not letters or whole words?",
-    why: () => "Spelling out every letter takes a lot of steps. But a list of whole words would miss new names and typos.",
+    why: (W) =>
+      W?.has?.byteOnly
+        ? "This tiny model skips word-joining rules and uses the 256 raw bytes directly. Every letter, space and mark is always one token, though reading a sentence takes more steps."
+        : "Spelling out every letter takes a lot of steps. But a list of whole words would miss new names and typos.",
     what: (W) => {
       const c = tally(originsOf(W.j.flow, W.j.turns));
-      return (
+      return W.has.byteOnly ? (
+        <>
+          This model has no word-joining rules: each ordinary letter, space and punctuation mark is its own <b>token</b> (one byte).{" "}
+          {W.has.chat ? (
+            <>
+              Of the <b>{num(W.T)}</b> tokens in this chat, <b>{num(c.you)}</b> come from you. The rest include the marks
+              around each turn.
+            </>
+          ) : (
+            <>
+              The model reads <b>{many(W.T, "token")}</b> in all.
+            </>
+          )}
+        </>
+      ) : (
         <>
           A word can stay whole or split into smaller pieces, depending on the tokenizer. Each piece is a <b>token</b>, and
           punctuation counts too. Many tokenizers learn where to split with byte-pair encoding, or <b>BPE</b>.{" "}

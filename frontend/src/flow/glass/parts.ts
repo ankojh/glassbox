@@ -1089,7 +1089,7 @@ export const TERMS = [
   {
     id: "term:token",
     name: "Token",
-    line: "One short piece of text (a word, part of a word, punctuation or marker) from the model’s dictionary.",
+    line: "One short piece of text (a word, part of a word, a single letter/byte, punctuation or marker) from the model’s dictionary.",
     partId: "tokenizer",
     section: "What happens",
     aliases: ["tokens", "subword", "piece"],

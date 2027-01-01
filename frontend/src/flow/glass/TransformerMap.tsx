@@ -3,7 +3,8 @@ import { useLab } from "../../store";
 import { layerName } from "../layerOrder";
 import { useJourney } from "../journey/data";
 import { visible } from "../journey/parts";
-import { answerOf, isPart, percent } from "./moments";
+import { answerOf, percent } from "./moments";
+import { cleanWord, modelDisplayName } from "./partShared";
 import { layerOrder, type PartId } from "./parts";
 import { searchParts } from "./search";
 import { tileLooks } from "./scoreRows";
@@ -59,8 +60,7 @@ function cleanSnippet(text: string, max = 30): string {
 }
 
 function cleanTok(text: string): string {
-  const bare = text.replace(/^ (?=\S)/, "");
-  return isPart(text) ? "part of a character" : visible(bare);
+  return cleanWord(text);
 }
 
 /** Calm search field + one link to A to Z, sitting quietly above the transformer map. */
@@ -257,7 +257,7 @@ export function TransformerMap({
   const pickedTok = j.flow.tokens[j.tokIdx] ?? j.last;
   const answer = answerOf(j);
   const topWord = j.flow.top[0];
-  const modelName = info?.model?.name ?? arch?.name ?? "Loaded transformer";
+  const modelName = modelDisplayName(info) ?? "Loaded transformer";
   const family = arch?.family ? `${String(arch.family).charAt(0).toUpperCase()}${String(arch.family).slice(1)} family` : "Transformer";
   const greedy = j.cfg.mode === "greedy";
   const end = j.flow.end;

@@ -12,6 +12,7 @@ import { ContextWorkbench } from "../context/ContextWorkbench";
 import { CrossWorkbench } from "../cross/CrossWorkbench";
 import { StateWorkbench } from "../state/StateWorkbench";
 import { CompareWorkbench } from "../compare/CompareWorkbench";
+import { isByteOnly, modelDisplayName } from "../flow/glass/partShared";
 import { some, useModelShape } from "../model/shape";
 import { Fold, Page } from "../shell/Page";
 import { focusOn } from "../shell/followSection";
@@ -177,7 +178,7 @@ function ArchCard() {
         </defs>
         <Box x={C} y={26} w={200} h={34} title="Text" sub="what you type" active={isOn("text")} />
         <Arrow d={`M${C},43V68`} active={isOn("text")} />
-        <Box x={C} y={90} w={260} h={40} title="Tokenizer" sub={`byte-level BPE · ${vocab}vocab`} tab="tokens" accent active={isOn("tokenizer")} />
+        <Box x={C} y={90} w={260} h={40} title="Tokenizer" sub={`${isByteOnly(info) ? "single bytes" : "byte-level BPE"} · ${vocab}vocab`} tab="tokens" accent active={isOn("tokenizer")} />
         <Arrow d={`M${C},110V134`} active={isOn("tokenizer")} />
         <Box x={C} y={156} w={260} h={40} title="Embedding lookup" sub={m.vocab === null || m.width === null ? "one row per token" : `${big(m.vocab)} × ${m.width} table${m.rope ? "" : " + learned positions"}`} tab="embeddings" accent active={isOn("embedding")} />
         <Arrow d={`M${C - 130},156H${R + 4}V206`} active={isOn("embedding")} />
@@ -433,7 +434,7 @@ function Numbers() {
     ["Total", p.total],
   ];
   return (
-    <Card title="The model in numbers" info="parameter" hint={`${info.model?.name || info.model?.model_id || "active model"} · model rev ${info.model_revision ?? info.model?.model_revision ?? "?"} · fp32 compute${info.model?.untrained ? " · untrained" : ""}`}>
+    <Card title="The model in numbers" info="parameter" hint={`${modelDisplayName(info) ?? info.model?.model_id ?? "active model"} · model rev ${info.model_revision ?? info.model?.model_revision ?? "?"} · fp32 compute${info.model?.untrained ? " · untrained" : ""}`}>
       <div className="grid3">
         <Stat label="parameters" info="parameter" value={big(p.total)} />
         <Stat label="layers × heads" info="layer" value={cross ? `${a.n_encoder_layers ?? 0}E + ${a.n_decoder_layers ?? 0}D × ${a.n_heads}` : state ? `${a.n_layers}L · ${a.state.ssm_layer_count} SSM + ${a.state.attention_layer_count} attn × ${a.n_heads}` : `${a.n_layers} × ${a.n_heads}`} sub={state ? `SSM layers ${JSON.stringify(a.state.ssm_layers)} · attention ${JSON.stringify(a.state.attention_layers)}` : a.n_kv_heads === a.n_heads ? "ordinary multi-head (MHA)" : `${a.n_kv_heads} key/value heads (GQA)`} />

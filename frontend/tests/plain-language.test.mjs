@@ -121,7 +121,7 @@ const jobWalk = (over = {}) => ({
 test("a first-time reader learns what a token is before using the word", () => {
   bookmark(null);
   const learn = text(renderToString(h(Learn)));
-  assert.match(learn, /next token, a small piece of text such as a word, part of a word or punctuation/);
+  assert.match(learn, /next token, a small piece of text such as a word, part of a word, a single letter or punctuation/);
   assert.match(numbers.job.head().join(" "), /next token/);
   assert.equal(numbers.job.fold, "Why one token at a time?");
   const why = text(renderToString(h("div", null, numbers.job.why({}))));

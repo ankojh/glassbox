@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { fmt, pct } from "../../lib/color";
+import { useLab } from "../../store";
 import type { TokenData } from "../journey/data";
 import { stepById } from "../journey/steps";
 import { PartLink, Say, Sec, StepTail, ToolLink, signed, useDetail, type AttnPageProps } from "./attnShared";
 import { isPart } from "./moments";
-import { BidiStrip, cleanWord, quotedWord } from "./partShared";
+import { BidiStrip, cleanWord, isByteOnly, quotedWord } from "./partShared";
 import { WordBar, chipText, many, useCuts, useRow, useText, type StationMap } from "./wayShared";
 import { fmtCompactLearned } from "./weights";
 
@@ -61,6 +62,7 @@ export function EmbeddingPage({ onOpen, weights, stations }: AttnPageProps & { s
   // Another word or another text starts from its own row again.
   useEffect(() => setHops([]), [j.tokIdx, j.flow]);
   const hop = hops[hops.length - 1] ?? null;
+  const info = useLab((s) => s.info);
   const own = useRow(j);
   const { data: hopped, error } = useDetail<TokenData>("/flow/token", { id: hop?.id ?? 0 }, hop !== null);
   const row = hop ? hopped : own;
@@ -129,7 +131,11 @@ export function EmbeddingPage({ onOpen, weights, stations }: AttnPageProps & { s
                   </button>
                 ))}
               </div>
-              <p>1.00 would be exactly the same direction, and 0 no relation at all. A dot · is a space in front: the same word with a capital or without a space has a row of its own, and usually lands close by.</p>
+              <p>
+                {isByteOnly(info)
+                  ? "1.00 would be exactly the same direction, and 0 no relation at all. A dot · is a space token. Uppercase and lowercase letters each have their own row."
+                  : "1.00 would be exactly the same direction, and 0 no relation at all. A dot · is a space in front: the same word with a capital or without a space has a row of its own, and usually lands close by."}
+              </p>
               {(isPart(row.text) || j.flow.tokens.some((x) => x.id === row.id && x.special)) && <p>Markers and parts of characters have odd neighbours, because they are not words with a meaning.</p>}
             </>
           ) : <p>Looking up the row…</p>}

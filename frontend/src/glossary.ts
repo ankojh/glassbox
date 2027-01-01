@@ -179,7 +179,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   // ---- Generation and context ----
   token: {
     title: "Token",
-    what: "A small piece of text that the model reads as one unit: a whole word, part of a word, punctuation, a space or some other piece.",
+    what: "A small piece of text that the model reads as one unit: a whole word, part of a word, a single letter or byte, punctuation, a space or some other piece.",
     why: "The model receives token IDs, not the text itself. Letters inside a longer token are not given one by one, so spelling and counting letters can trip it up. A common word may be one token or several, depending on the tokenizer, and spaces can affect the split.",
     example: "In SmolLM2-135M, “The capital of France is” is 5 tokens; “unbelievably” splits into 4 tokens: un, belie, v, ably.",
     learn: "token",
