@@ -132,7 +132,7 @@ test("toggling flips what the screen shows, saves it and leaves other tabs alone
 const TABS = {
   flow: null, debug: null, overview: "Explore", tokens: "Explore", embeddings: "Explore", attention: "Explore",
   mlp: "Explore", residual: "Explore", cache: "Explore", sampling: "Explore", weights: "Tinker", surgery: "Tinker",
-  builder: "Tinker", training: "Tinker", experiments: "Tinker", learn: null, tour: null,
+  scratch: "Tinker", builder: "Tinker", training: "Tinker", experiments: "Tinker", learn: null, tour: null,
 };
 const WAITING = ["tokens", "cache", "sampling", "surgery", "experiments"];
 
@@ -152,7 +152,7 @@ function renderTab(tab) {
 
 test("every tab renders before the session arrives, and those that read it wait", () => {
   const ids = Object.keys(TABS);
-  assert.equal(ids.length, 17);
+  assert.equal(ids.length, 18);
   const pages = new Set();
   for (const [tab, group] of Object.entries(TABS)) {
     let html;

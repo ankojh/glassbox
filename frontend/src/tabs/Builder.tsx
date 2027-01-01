@@ -3,7 +3,7 @@ import { api, workspaceFetch } from "../api";
 import { Fold, Page } from "../shell/Page";
 import { openSection } from "../shell/sections";
 import { BuildPicture } from "../builder/BuildPicture";
-import { SIZES, sizeOf, STYLES, useBuild, withSize, type SizeId } from "../builder/build";
+import { SIZES, sizeOf, STYLES, syncAfterModelChange as syncModelChange, useBuild, withSize, type SizeId } from "../builder/build";
 import { useApi, useLab } from "../store";
 import { Card, Check, Empty, Explain, Field, Seg, Stat } from "../components/ui";
 import { big, bytes, fmt } from "../lib/color";
@@ -38,7 +38,7 @@ type BuilderSchema = {
   model_revision?: number;
 };
 type BuiltModel = {
-  id: string; name?: string; family?: string; built?: boolean; source?: string; untrained?: boolean;
+  id: string; name?: string; family?: string; built?: boolean; source?: string; untrained?: boolean; trained?: boolean;
   compatible?: boolean; config?: Record<string, any>; weights?: Record<string, any>;
   tokenizer?: Record<string, any>; created_at?: number; provenance?: any;
   files?: { name: string; bytes: number; sha256: string }[];
@@ -477,7 +477,7 @@ function SavedModels({
     <Card
       title="Saved built checkpoints (owner-private, durable)"
       hint={`${models.length} in this workspace`}
-      actions={<span className="pill">untrained from scratch</span>}
+      actions={<span className="pill">{models.some((m) => m.trained && !m.untrained) ? "saved models" : "untrained from scratch"}</span>}
     >
       {models.length === 0 ? (
         <Empty>No built checkpoints yet. Create one above; it is saved in your workspace, and you can reload or export it.</Empty>
@@ -494,7 +494,7 @@ function SavedModels({
                 return (
                   <tr key={m.id} data-testid={`builder-saved-${m.id}`}>
                     <td>
-                      <div><b>{m.name || m.id}</b> {isActive && <span className="pill ok">active</span>} <span className="pill warn">untrained</span></div>
+                      <div><b>{m.name || m.id}</b> {isActive && <span className="pill ok">active</span>} {m.trained && !m.untrained ? <span className="pill ok">trained</span> : <span className="pill warn">untrained</span>}</div>
                       <div className="mono small faint">{m.id}</div>
                       <div className="small faint">{m.family || cfg.model_type} · created {m.created_at ? new Date(Number(m.created_at) * 1000).toLocaleString() : "—"}</div>
                     </td>
@@ -712,15 +712,8 @@ export function Builder() {
     setSpec({ ...ps.spec, name: spec?.name || ps.spec.name });
   };
 
-  const syncAfterModelChange = async (modelRevision: number, modelId?: string | null) => {
-    const st = useLab.getState();
-    st.syncModelRevision(modelRevision, modelId);
-    const nextInfo = await api.get<any>("/info");
-    st.set({ info: nextInfo });
-    st.syncModelRevision(nextInfo?.model_revision ?? nextInfo?.model?.model_revision, nextInfo?.model?.model_id ?? nextInfo?.model_id);
-    await st.refresh();
-    await loadModels();
-  };
+  const syncAfterModelChange = (modelRevision: number, modelId?: string | null) =>
+    syncModelChange(modelRevision, modelId, loadModels);
 
   const createModel = async () => {
     if (!spec || busy) return;

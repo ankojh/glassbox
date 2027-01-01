@@ -70,7 +70,7 @@ export type Info = {
 
 export type TabId =
   | "flow" | "debug" | "overview" | "tokens" | "embeddings" | "attention" | "mlp" | "residual" | "cache"
-  | "sampling" | "weights" | "surgery" | "builder" | "training" | "experiments" | "learn" | "tour";
+  | "sampling" | "weights" | "surgery" | "scratch" | "builder" | "training" | "experiments" | "learn" | "tour";
 
 export type ViewportPlanSlot = {
   slot: number;

@@ -110,7 +110,7 @@ function withFakeDom(fn) {
 const TAB_FILES = {
   training: "tabs/Training.tsx", experiments: "tabs/Experiments.tsx",
   overview: "tabs/Overview.tsx", sampling: "tabs/Sampling.tsx",
-  surgery: "tabs/Surgery.tsx", builder: "tabs/Builder.tsx",
+  surgery: "tabs/Surgery.tsx", scratch: "tabs/Scratch.tsx", builder: "tabs/Builder.tsx",
   tokens: "tabs/Tokens.tsx", embeddings: "tabs/Embeddings.tsx",
   attention: "tabs/Attention.tsx", mlp: "tabs/Mlp.tsx",
   residual: "tabs/Residual.tsx", cache: "tabs/Cache.tsx",

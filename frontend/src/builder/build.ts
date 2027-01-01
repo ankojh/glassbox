@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { api } from "../api";
+import { useLab } from "../store";
 
 export type Spec = Record<string, any>;
 export type SizeId = "small" | "medium" | "large";
@@ -80,3 +82,14 @@ export const blockWidth = (hidden: number): number => Math.round(Math.min(100, M
 export const useBuild = create<{ spec: Spec | null; preset: string; created: any; previous: { id: string; name: string } | null }>(() => ({
   spec: null, preset: "", created: null, previous: null,
 }));
+
+/** Refresh app-wide model info and session state after switching to a different model. */
+export async function syncAfterModelChange(modelRevision: number, modelId?: string | null, after?: () => Promise<void> | void): Promise<void> {
+  const st = useLab.getState();
+  st.syncModelRevision(modelRevision, modelId);
+  const nextInfo = await api.get<any>("/info");
+  st.set({ info: nextInfo });
+  st.syncModelRevision(nextInfo?.model_revision ?? nextInfo?.model?.model_revision, nextInfo?.model?.model_id ?? nextInfo?.model_id);
+  await st.refresh();
+  if (after) await after();
+}

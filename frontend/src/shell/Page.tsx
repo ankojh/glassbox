@@ -25,15 +25,15 @@ import type { TabId } from "../store";
 import { SectionNote } from "./SectionNavigation";
 import { pageTitle, sectionById, type SectionId } from "./sections";
 
-export function Page({ tab, info, sentence, picture, next, about, analogy, children }: {
-  tab: TabId; info?: string; sentence: ReactNode; picture: ReactNode; next: ReactNode; children?: ReactNode;
+export function Page({ tab, info, heading, sentence, picture, next, about, analogy, children }: {
+  tab: TabId; info?: string; heading?: ReactNode; sentence: ReactNode; picture: ReactNode; next: ReactNode; children?: ReactNode;
   /** What the page is for in a little more detail, and what it is like. Both go in the last fold. */
   about?: ReactNode; analogy?: ReactNode;
 }) {
   return (
     <>
       <div className="tab-head">
-        <h1 className="title-with-info">{pageTitle(tab)}{info && <Info term={info} />}</h1>
+        <h1 className="title-with-info">{heading ?? pageTitle(tab)}{info && <Info term={info} />}</h1>
         <p className="page-sentence">{sentence}</p>
       </div>
       <section className="card page-first" aria-label={`${pageTitle(tab)}: the picture`}>

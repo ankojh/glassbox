@@ -18,6 +18,8 @@ import { Sampling } from "./tabs/Sampling";
 import { Weights } from "./tabs/Weights";
 import { Surgery } from "./tabs/Surgery";
 import { Training } from "./tabs/Training";
+import { Scratch } from "./tabs/Scratch";
+import { SCRATCH_HASH } from "./scratch/scratch";
 import { Experiments } from "./tabs/Experiments";
 import { Learn } from "./tabs/Learn";
 import { Builder } from "./tabs/Builder";
@@ -51,7 +53,7 @@ const menuItems = (ids: TabId[]): MenuItem[] =>
   DESTINATIONS.filter((d) => ids.includes(d.id)).map((d) => ({ id: d.id, label: d.title, desc: d.desc }));
 const START: MenuItem = { id: "flow", label: "New here? Start with Flow", desc: "It follows one prediction from start to end, with your own text", pointer: true };
 const EXPLORE_ITEMS = [START, ...menuItems(["overview", "tokens", "embeddings", "attention", "mlp", "residual", "sampling", "cache"])];
-const TINKER_ITEMS = menuItems(["weights", "surgery", "training", "builder", "experiments"]);
+const TINKER_ITEMS = menuItems(["weights", "surgery", "scratch", "training", "builder", "experiments"]);
 /** A phone has room for one menu, so it holds every page that has no button of its own. */
 const inGroup = (group: string, items: MenuItem[]) => items.map((i) => ({ ...i, group }));
 const PHONE_ITEMS = [
@@ -150,10 +152,12 @@ export default function App() {
     return hash && (startFromHash(hash) || parseFlowHash(hash) || isAzHash(hash));
   };
 
-  // Open the Flow tab whenever a `#flow/...` part link is loaded or navigated to from another tab.
+  // Open Flow or Train your own whenever their hash link is loaded or navigated to.
   useEffect(() => {
     const syncHashTab = () => {
-      if (isFlowAddress() && useLab.getState().tab !== "flow") {
+      if (window.location.hash === SCRATCH_HASH) {
+        if (useLab.getState().tab !== "scratch") useLab.getState().setTab("scratch");
+      } else if (isFlowAddress() && useLab.getState().tab !== "flow") {
         useLab.getState().setTab("flow");
       }
     };
@@ -166,10 +170,15 @@ export default function App() {
     };
   }, []);
 
-  // Leaving Flow for another tab clears any `#flow/...` hash via pushState so Back returns to that part.
+  // Keep #train-your-own in sync with the tab, and clear page hashes when leaving them.
   const prevTabRef = useRef<TabId>(tab);
   useEffect(() => {
-    if (prevTabRef.current === "flow" && tab !== "flow" && isFlowAddress()) {
+    const prev = prevTabRef.current;
+    if (tab === "scratch" && window.location.hash !== SCRATCH_HASH) {
+      window.history.pushState(null, "", SCRATCH_HASH);
+    } else if (prev === "flow" && tab !== "flow" && isFlowAddress()) {
+      window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
+    } else if (prev === "scratch" && tab !== "scratch" && window.location.hash === SCRATCH_HASH) {
       window.history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
     }
     prevTabRef.current = tab;
@@ -320,6 +329,7 @@ export default function App() {
     weights: <Weights />,
     surgery: <Surgery />,
     builder: <Builder />,
+    scratch: <Scratch />,
     training: <Training />,
     experiments: <Experiments />,
     learn: <Learn />,
@@ -491,7 +501,7 @@ export default function App() {
               )}
               {tab !== "debug" && debugActive && debug.snapshot && <DebugBanner snapshot={debug.snapshot} open={() => setTab("debug")} stop={() => void endRun()} />}
               {trouble && <ConnectionTrouble trouble={trouble} page={shut} retry={() => askNow.current()} />}
-              {shut ? null : modelUnloaded && tab !== "builder" ? (
+              {shut ? null : modelUnloaded && tab !== "builder" && tab !== "scratch" ? (
                 <div className="tab-stage">
                   <div className="tab-head">
                     <div className="row">

@@ -28,6 +28,7 @@ export const DESTINATIONS: { id: TabId; title: string; desc: string; words?: str
   { id: "cache", title: "KV cache", desc: "What the model saves (keys and values) so it need not redo earlier tokens", words: "KV spare" },
   { id: "weights", title: "Weights", desc: "The numbers the model learned. Look at them, change them or shrink them", words: "edit quantize quantization parameters" },
   { id: "surgery", title: "Surgery", desc: "Switch parts of the model off or change their order, and see what breaks", words: "reorder norms positions RoPE causal mask layers" },
+  { id: "scratch", title: "Train your own", desc: "Start from random numbers and watch a tiny model learn to write", words: "fast training grimm alice own text from scratch" },
   { id: "training", title: "Training", desc: "Teach the model something new, and check what it learned or forgot", words: "small gradient steps measure what changed" },
   { id: "builder", title: "Model builder", desc: "Make a tiny model of your own from scratch, then save it", words: "create reload" },
   { id: "experiments", title: "Experiments", desc: "Test which tokens and parts of the model an answer depended on", words: "compare with and without edits swap activations patching mattered" },
@@ -170,6 +171,9 @@ export const SECTIONS = [
   { id: "experts", tab: "builder", group: "Other kinds of model", label: "Many small specialists, a few used at a time", words: "router expert routing capacity load balance", names: ["mixture of experts (moe)", "mixture of experts"] },
   { id: "builder-saved", tab: "builder", group: "More detail", label: "Models you have made", words: "saved reload export zip snapshot edited weights last created untrained", names: ["saved models", "last created model"] },
   { id: "builder-shapes", tab: "builder", group: "More detail", label: "Exact shapes and memory", words: "derived geometry parameter table resident active bytes kv cache preview tensors", names: ["derived preview", "parameter count table"] },
+
+  { id: "scratch-how", tab: "scratch", group: "More", label: "What happens when it trains?", words: "guess next letter check adjust repeat random weights training loop", names: ["how training works"] },
+  { id: "scratch-more-settings", tab: "scratch", group: "More", label: "Choose every setting yourself", words: "model builder detailed training page advanced settings", names: ["model builder and detailed training"] },
 ] as const satisfies readonly Entry[];
 
 export type SectionId = (typeof SECTIONS)[number]["id"];

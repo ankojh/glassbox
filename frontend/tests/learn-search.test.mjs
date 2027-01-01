@@ -158,7 +158,7 @@ test("ranking orders exact before prefix before body, preserves ties, groups res
 });
 
 test("catalog coverage, links, uniqueness, bodies, and new-topic try prompts hold", () => {
-  assert.equal(DESTINATIONS.length, 17);
+  assert.equal(DESTINATIONS.length, 18);
   for (const d of DESTINATIONS) assert.ok(CONCEPTS.some((c) => c.tab === d.id), `no concept for tab ${d.id}`);
   for (const s of SECTIONS) {
     const linked = CONCEPTS.some((c) => c.section === s.id);
@@ -181,10 +181,10 @@ test("catalog coverage, links, uniqueness, bodies, and new-topic try prompts hol
   }
 });
 
-test("ticket 06: 92 unique concepts in 5 ordered groups, 11 illustrated stories, safe wording, and valid try-it links", () => {
-  assert.equal(CONCEPTS.length, 92);
+test("ticket 06: 93 unique concepts in 5 ordered groups, 11 illustrated stories, safe wording, and valid try-it links", () => {
+  assert.equal(CONCEPTS.length, 93);
   assert.deepEqual([...LEARN_GROUPS], ["How it predicts", "How it is made", "How to use it well", "Where it fails", "How it runs"]);
-  assert.deepEqual(LEARN_GROUPS.map((g) => CONCEPTS.filter((c) => c.group === g).length), [51, 20, 5, 6, 10]);
+  assert.deepEqual(LEARN_GROUPS.map((g) => CONCEPTS.filter((c) => c.group === g).length), [51, 21, 5, 6, 10]);
 
   const expectedStories = [
     "how-made", "makes-things-up", "what-it-knows", "scale", "examples",

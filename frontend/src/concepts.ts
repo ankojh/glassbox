@@ -206,6 +206,10 @@ export const CONCEPTS: Concept[] = [
     body: "Training repeats the same steps many times: batch, loss, backward pass, optimizer step. The loss on the training text should fall. When the loss on the kept-aside text starts to rise, the model is learning the examples by heart.",
     try: "Build a tiny model, make a batch plan, press Start training job and then Train to count.",
     limit: "It runs on the CPU, so keep the model and the number of steps small." },
+  { id: "train-your-own", group: "How it is made", sub: "Training, stage by stage", tab: "scratch", title: "Train your own model", aliases: ["scratch training", "fast training", "train from random numbers"],
+    body: "Start from random numbers and watch a tiny model learn to write from Grimms’ fairy tales, Alice in Wonderland, or text you paste. Every second it measures how wrong its guesses are on text it has not seen, and writes a short continuation so you can compare.",
+    try: "Choose Grimms’ fairy tales and Medium, press Train, and drag along the chart to see what it wrote at each moment.",
+    limit: "One minute teaches words and short phrases, not stories that make sense. You can switch back to your earlier model afterwards." },
 
   // After the first training (3)
   { id: "lora", group: "How it is made", sub: "After the first training", tab: "training", section: "adapters", title: "LoRA (low-rank adaptation)", aliases: ["fine-tuning", "adapter", "peft", "layer-wise learning rates"],

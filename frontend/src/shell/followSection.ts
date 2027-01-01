@@ -40,7 +40,7 @@ export function followSection(id: SectionId, done: () => void): () => void {
       if (shut || main.querySelector(fold)) return;
       const h1 = main.querySelector<HTMLElement>("h1");
       if (info?.model_state === "unloaded" || info?.model?.loaded === false) {
-        if (section.tab === "builder") return; // The one page that works without a model. It is still loading.
+        if (section.tab === "builder" || section.tab === "scratch") return; // Pages that work without a model. Still loading.
         say(`${section.label} needs a model. Load one here, then open it again.`);
         return focusOn(h1);
       }
