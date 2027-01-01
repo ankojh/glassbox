@@ -639,6 +639,9 @@ class ScratchRun:
         self.prev_model_id: str | None = None
         self.stale_model_ids: list[str] = []
         self.used_model_id: str | None = None
+        self.previous_model: dict[str, str] | None = None
+        self.previous_compose: dict[str, Any] | None = None
+        self._previous_recorded = False
         self.error: str | None = None
         self._seg_start: float | None = None
         self._seg_base_spent = 0.0
@@ -1093,6 +1096,22 @@ class ScratchRun:
             "tokens": len(gen_ids),
         }
 
+    def record_previous(
+        self,
+        model_info: Mapping[str, Any] | None,
+        compose: Mapping[str, Any] | None,
+    ) -> None:
+        with self._state_lock:
+            if self._previous_recorded:
+                return
+            self._previous_recorded = True
+            if isinstance(model_info, Mapping) and model_info.get("id"):
+                mid = str(model_info["id"])
+                self.previous_model = {"id": mid, "name": str(model_info.get("name") or mid)}
+            else:
+                self.previous_model = None
+            self.previous_compose = copy.deepcopy(dict(compose)) if isinstance(compose, Mapping) else None
+
     def mark_used(self, model_id: str) -> None:
         with self._state_lock:
             self.used_model_id = str(model_id)
@@ -1114,6 +1133,8 @@ class ScratchRun:
             "model_name": self._model_name if self.model_id else None,
             "used": bool(self.model_id and self.used_model_id == self.model_id),
             "used_model_id": self.used_model_id,
+            "previous_model": dict(self.previous_model) if self.previous_model else None,
+            "previous_compose": copy.deepcopy(self.previous_compose) if self.previous_compose else None,
             "error": self.error,
         }
 

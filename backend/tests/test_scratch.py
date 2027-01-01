@@ -433,3 +433,62 @@ def test_own_text_bounds_and_privacy():
         assert meta_obj["scratch_training"]["text_title"] == "Your own text"
     finally:
         _cleanup_client(c, tok)
+
+
+def test_use_more_use_keeps_original_previous_model_and_compose():
+    c, tok = _open_client()
+    try:
+        before_info = c.get("/api/model/status", headers=_headers(tok)).json()
+        orig_id = before_info["active"]["model_id"]
+        orig_name = before_info["active"]["name"]
+
+        chat_compose = {
+            "mode": "chat",
+            "messages": [{"role": "user", "content": "Hello ocean"}],
+        }
+        assert c.post("/api/compose", json=chat_compose, headers=_headers(tok)).status_code == 200
+        saved_compose = c.get("/api/state", headers=_headers(tok)).json()["compose"]
+
+        assert c.post("/api/scratch/start", json={"text": "grimm", "size": "small"}, headers=_headers(tok)).status_code == 200
+        assert _wait_until(
+            lambda: c.get("/api/scratch", headers=_headers(tok)).json()["run"]["rounds"] >= 10,
+            timeout=15.0,
+        )
+        run1 = c.post("/api/scratch/stop", headers=_headers(tok)).json()["run"]
+        m1 = run1["model_id"]
+        assert m1
+
+        u1 = c.post("/api/scratch/use", json={}, headers=_headers(tok))
+        assert u1.status_code == 200, u1.text
+        assert u1.json()["run"]["previous_model"] == {"id": orig_id, "name": orig_name}
+        assert u1.json()["run"]["previous_compose"] == saved_compose
+
+        # Replace compose with raw prompt as the page does after switching, then train more and use again.
+        assert c.post("/api/compose", json={"mode": "raw", "raw": "Once upon a time"}, headers=_headers(tok)).status_code == 200
+        assert c.post("/api/scratch/more", headers=_headers(tok)).status_code == 200
+        assert _wait_until(
+            lambda: c.get("/api/scratch", headers=_headers(tok)).json()["run"]["rounds"] > run1["rounds"] + 5,
+            timeout=15.0,
+        )
+        run2 = c.post("/api/scratch/stop", headers=_headers(tok)).json()["run"]
+        m2 = run2["model_id"]
+        assert m2 and m2 != m1
+
+        u2 = c.post("/api/scratch/use", json={}, headers=_headers(tok))
+        assert u2.status_code == 200, u2.text
+        assert u2.json()["run"]["previous_model"] == {"id": orig_id, "name": orig_name}
+        assert u2.json()["run"]["previous_compose"] == saved_compose
+
+        # GET /api/scratch returns the same previous model & compose (survives page reload).
+        got = c.get("/api/scratch", headers=_headers(tok)).json()["run"]
+        assert got["previous_model"] == {"id": orig_id, "name": orig_name}
+        assert got["previous_compose"] == saved_compose
+
+        # If the previous model can no longer be inspected/loaded, no link is offered.
+        ws = server._WORKSPACES[tok]
+        scratch_run = server._scratch_manager(ws).require_run()
+        scratch_run.previous_model = {"id": "built-missing-gone", "name": "Gone"}
+        got_missing = c.get("/api/scratch", headers=_headers(tok)).json()["run"]
+        assert got_missing["previous_model"] is None
+    finally:
+        _cleanup_client(c, tok)

@@ -49,7 +49,6 @@ function MarkedText({ text, start, className = "ty-text" }: { text: string; star
 export function Scratch() {
   const info = useLab((s) => s.info);
   const setTab = useLab((s) => s.setTab);
-  const previous = useBuild((b) => b.previous);
 
   const {
     textId, ownText, sizeId, choosing, knownRunId, knownRunHadModel, runGone, autoUsedIds,
@@ -184,20 +183,24 @@ export function Scratch() {
       if (auto) markAutoUsed(targetRun.model_id);
       setSwitchError(null);
       try {
+        const freshInfo = await api.get<any>("/info");
         const lab = useLab.getState();
-        const curModel = lab.info?.model;
-        const replaced =
-          curModel?.loaded && curModel?.model_id && curModel.model_id !== targetRun.model_id
-            ? { id: String(curModel.model_id), name: String(curModel.name || curModel.model_id), source: curModel.source }
-            : null;
-        const expected = Number(lab.info?.model_revision ?? lab.info?.model?.model_revision ?? lab.modelRevision ?? 0);
+        lab.syncModelRevision(freshInfo?.model_revision ?? freshInfo?.model?.model_revision, freshInfo?.model?.model_id ?? freshInfo?.model_id);
+        lab.set({ info: freshInfo });
+        const expected = Number(freshInfo?.model_revision ?? freshInfo?.model?.model_revision ?? 0);
         const res = await api.post<any>("/scratch/use", {
           expected_model_revision: expected,
         });
-        if (replaced && (!useBuild.getState().previous || replaced.source !== "workspace_builder")) {
-          useBuild.setState({ previous: { id: replaced.id, name: replaced.name } });
+        const savedPrev = res.run?.previous_model ?? null;
+        if (savedPrev) {
+          useBuild.setState({ previous: { id: savedPrev.id, name: savedPrev.name } });
         }
         await syncAfterModelChange(Number(res.model_revision), res.model_id);
+        // Replace the chat prompt with the plain start from "Try it" so the new model sees text it understands.
+        const prompt = useScratch.getState().tryStart.trim() || SAMPLE_PROMPT;
+        try {
+          await useLab.getState().act("/compose", { mode: "raw", raw: prompt });
+        } catch {}
         if (!mountedRef.current) return true;
         setOverview((cur) => (cur ? { ...cur, run: res.run ?? cur.run, active: res.active ?? cur.active, model_revision: res.model_revision ?? cur.model_revision } : cur));
         announce("Glassbox now uses your model.");
@@ -336,26 +339,36 @@ export function Scratch() {
     }
   };
 
+  const backTarget = run?.previous_model ? { id: run.previous_model.id, name: run.previous_model.name } : null;
+
   const goBackToPrevious = async () => {
-    if (!previous || busy) return;
+    if (!backTarget || busy) return;
     setBusy(true);
     setSwitchError(null);
     try {
+      const freshInfo = await api.get<any>("/info");
       const lab = useLab.getState();
-      const expected = Number(lab.info?.model_revision ?? lab.info?.model?.model_revision ?? lab.modelRevision ?? 0);
+      lab.syncModelRevision(freshInfo?.model_revision ?? freshInfo?.model?.model_revision, freshInfo?.model?.model_id ?? freshInfo?.model_id);
+      lab.set({ info: freshInfo });
+      const expected = Number(freshInfo?.model_revision ?? freshInfo?.model?.model_revision ?? 0);
       const res = await api.post<any>("/model/swap", {
-        model_id: previous.id,
+        model_id: backTarget.id,
         expected_model_revision: expected,
         swap_id: `ty-${Date.now().toString(36)}`,
       });
-      await syncAfterModelChange(Number(res.model_revision), previous.id);
-      const prevName = previous.name;
+      await syncAfterModelChange(Number(res.model_revision), backTarget.id);
+      if (run?.previous_compose) {
+        try {
+          await useLab.getState().act("/compose", run.previous_compose);
+        } catch {}
+      }
+      const prevName = backTarget.name;
       useBuild.setState({ previous: null });
       setOverview((cur) => (cur ? { ...cur, active: res.active ?? cur.active, model_revision: res.model_revision ?? cur.model_revision } : cur));
       announce(`${prevName} is loaded again.`);
     } catch (e) {
       setSwitchError(
-        plainScratchError(e, `Could not load ${previous.name}. Your current model is still loaded.`),
+        plainScratchError(e, `Could not load ${backTarget.name}. Your current model is still loaded.`),
       );
     } finally {
       setBusy(false);
@@ -386,6 +399,12 @@ export function Scratch() {
 
   const onChooseFile = async (file: File | undefined) => {
     if (!file) return;
+    const maxBytes = maxChars * 4;
+    if (file.size > maxBytes) {
+      const mb = (file.size / (1024 * 1024)).toFixed(1);
+      setActionError(`That file is too large (${mb} MB). Choose a text file with at most ${formatCount(maxChars)} characters.`);
+      return;
+    }
     try {
       const text = await file.text();
       useScratch.setState({ ownText: text, textId: "own" });
@@ -394,6 +413,28 @@ export function Scratch() {
       setActionError("Could not read that file. Try pasting your text instead.");
     }
   };
+
+  const folds = (
+    <>
+      <Fold id="scratch-how" hint="guess the next letter, check, adjust, repeat">
+        <p>
+          The model reads a piece of the text and guesses each next letter. Glassbox checks the guesses and changes
+          every number in the model a little, so that the right letters get a higher chance. Then it does this again
+          with another piece.
+        </p>
+      </Fold>
+      <Fold id="scratch-more-settings" hint="opens Model builder and the detailed training page">
+        <p>
+          Use Model builder to pick every layer, width and rule yourself, or open the detailed Training page to watch
+          each small update one at a time.
+        </p>
+        <div className="ty-links">
+          <button type="button" className="btn" onClick={() => setTab("builder")}>Open Model builder</button>
+          <button type="button" className="btn" onClick={() => setTab("training")}>Open Training</button>
+        </div>
+      </Fold>
+    </>
+  );
 
   const startAgain = () => {
     setActionError(null);
@@ -569,23 +610,7 @@ export function Scratch() {
             </div>
           }
         >
-          <Fold id="scratch-how" hint="guess the next letter, check, adjust, repeat">
-            <p>
-              The model reads a piece of the text and guesses each next letter. Glassbox checks the guesses and changes
-              every number in the model a little, so that the right letters get a higher chance. Then it does this again
-              with another piece.
-            </p>
-          </Fold>
-          <Fold id="scratch-more-settings" hint="opens Model builder and the detailed training page">
-            <p>
-              Use Model builder to pick every layer, width and rule yourself, or open the detailed Training page to watch
-              each small update one at a time.
-            </p>
-            <div className="ty-links">
-              <button type="button" className="btn" onClick={() => setTab("builder")}>Open Model builder</button>
-              <button type="button" className="btn" onClick={() => setTab("training")}>Open Training</button>
-            </div>
-          </Fold>
+          {folds}
         </Page>
       </>
     );
@@ -693,7 +718,9 @@ export function Scratch() {
             </div>
           }
           next={null}
-        />
+        >
+          {folds}
+        </Page>
       </>
     );
   }
@@ -739,7 +766,9 @@ export function Scratch() {
               <button type="button" className="btn primary" onClick={startAgain}>Start again</button>
             </div>
           }
-        />
+        >
+          {folds}
+        </Page>
       </>
     );
   }
@@ -748,12 +777,14 @@ export function Scratch() {
   const extraFailed = run.status === "failed" && !!run.model_id;
   const usingThisModel = !!run.model_id && activeModelId === run.model_id;
   const tryText = tryOutput ? tryOutput.text : "";
+  const secsDone = wholeSeconds(run.seconds_done);
+  const readyMadeFull = run.text.id !== "own" && !run.stopped_early && secsDone >= 30;
   const heading = extraFailed ? "The extra minute failed" : "Your model is ready";
   const sentence = extraFailed
     ? "The extra minute stopped, and your earlier model still works."
-    : run.stopped_early
-      ? `Stopped after ${wholeSeconds(run.seconds_done)} seconds and saved. It still makes many mistakes, and its stories make little sense.`
-      : `It learned words and short phrases in ${wholeSeconds(run.seconds_done)} seconds. It still makes many mistakes, and its stories make little sense.`;
+    : readyMadeFull
+      ? `It learned words and short phrases in ${secsDone} seconds on ${run.text.title}. It still makes many mistakes, and its stories make little sense.`
+      : `Trained for ${secsDone} second${secsDone === 1 ? "" : "s"} on ${run.text.title}${run.stopped_early ? " and saved" : ""}. It still makes many mistakes.`;
 
   return (
     <>
@@ -889,7 +920,7 @@ export function Scratch() {
               {usingThisModel ? (
                 <>
                   <span>Glassbox now uses your model on every page.</span>
-                  {previous && (
+                  {backTarget && (
                     <button
                       type="button"
                       className="link-btn"
@@ -897,7 +928,7 @@ export function Scratch() {
                       disabled={busy}
                       onClick={() => void goBackToPrevious()}
                     >
-                      Go back to {previous.name}
+                      Go back to {backTarget.name}
                     </button>
                   )}
                 </>
@@ -918,7 +949,9 @@ export function Scratch() {
             </p>
           </div>
         }
-      />
+      >
+        {folds}
+      </Page>
     </>
   );
 }

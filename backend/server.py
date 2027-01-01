@@ -5940,6 +5940,21 @@ def _scratch_manager(ws: WorkspaceState) -> SCRATCHMOD.ScratchManager:
     return mgr
 
 
+def _scratch_filter_previous(ws: WorkspaceState, run_pub: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(run_pub, dict):
+        return run_pub
+    prev = run_pub.get("previous_model")
+    if isinstance(prev, Mapping) and prev.get("id"):
+        try:
+            info = _inspect_model_from_workspace_dir(ws.workspace_dir, str(prev["id"]))
+        except Exception:
+            info = None
+        if info is None or not info.get("compatible", True) or not info.get("loadable", True):
+            run_pub = dict(run_pub)
+            run_pub["previous_model"] = None
+    return run_pub
+
+
 def _scratch_meta(ws: WorkspaceState) -> dict[str, Any]:
     rt = ws.runtime
     return {
@@ -5952,6 +5967,7 @@ def _scratch_meta(ws: WorkspaceState) -> dict[str, Any]:
 def scratch_get():
     ws = current_workspace()
     out = _scratch_manager(ws).overview()
+    out["run"] = _scratch_filter_previous(ws, out.get("run"))
     out.update(_scratch_meta(ws))
     return out
 
@@ -5959,7 +5975,7 @@ def scratch_get():
 @app.post("/api/scratch/start")
 def scratch_start(body: dict = Body(default={})):
     ws = current_workspace()
-    run = _scratch_manager(ws).start(body if isinstance(body, dict) else {})
+    run = _scratch_filter_previous(ws, _scratch_manager(ws).start(body if isinstance(body, dict) else {}))
     return {"ok": True, "run": run, **_scratch_meta(ws)}
 
 
@@ -5967,27 +5983,27 @@ def scratch_start(body: dict = Body(default={})):
 def scratch_pause():
     ws = current_workspace()
     changed, run = _scratch_manager(ws).pause()
-    return {"ok": True, "changed": bool(changed), "run": run, **_scratch_meta(ws)}
+    return {"ok": True, "changed": bool(changed), "run": _scratch_filter_previous(ws, run), **_scratch_meta(ws)}
 
 
 @app.post("/api/scratch/resume")
 def scratch_resume():
     ws = current_workspace()
     changed, run = _scratch_manager(ws).resume()
-    return {"ok": True, "changed": bool(changed), "run": run, **_scratch_meta(ws)}
+    return {"ok": True, "changed": bool(changed), "run": _scratch_filter_previous(ws, run), **_scratch_meta(ws)}
 
 
 @app.post("/api/scratch/stop")
 def scratch_stop():
     ws = current_workspace()
     changed, run = _scratch_manager(ws).stop()
-    return {"ok": True, "changed": bool(changed), "run": run, **_scratch_meta(ws)}
+    return {"ok": True, "changed": bool(changed), "run": _scratch_filter_previous(ws, run), **_scratch_meta(ws)}
 
 
 @app.post("/api/scratch/more")
 def scratch_more():
     ws = current_workspace()
-    run = _scratch_manager(ws).more()
+    run = _scratch_filter_previous(ws, _scratch_manager(ws).more())
     return {"ok": True, "run": run, **_scratch_meta(ws)}
 
 
@@ -6011,7 +6027,21 @@ def scratch_use(body: dict = Body(default={})):
     swap_id = body.get("swap_id")
     if swap_id is not None and (not isinstance(swap_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", swap_id)):
         raise SCRATCHMOD.ScratchError("invalid_request", "swap_id must be a short safe opaque id", status=400)
+    with ws.model_lock:
+        rt_before = ws.runtime
+        prev_model = (
+            {"id": str(rt_before.model_id), "name": str(getattr(rt_before.model, "name", None) or rt_before.model_id)}
+            if rt_before.model is not None and rt_before.model_state == "loaded" and rt_before.model_id
+            else None
+        )
+        prev_compose = (
+            copy.deepcopy(rt_before.S.compose)
+            if rt_before.S is not None and isinstance(getattr(rt_before.S, "compose", None), Mapping)
+            else None
+        )
     activation = _swap_workspace_model(ws, str(model_id), expected=expected, swap_id=swap_id)
+    if prev_model is None or prev_model["id"] != str(model_id):
+        run.record_previous(prev_model, prev_compose)
     run.mark_used(str(model_id))
     run.cleanup_stale_models(keep_id=str(model_id))
     out: dict[str, Any] = {
@@ -6022,7 +6052,7 @@ def scratch_use(body: dict = Body(default={})):
         "previous_model_revision": activation.get("previous_model_revision"),
         "selection_persisted": activation.get("selection_persisted"),
         "active": activation.get("active"),
-        "run": run.public(),
+        "run": _scratch_filter_previous(ws, run.public()),
     }
     if ws.runtime.S is not None:
         try:

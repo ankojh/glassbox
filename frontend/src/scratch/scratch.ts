@@ -48,6 +48,8 @@ export type ScratchRun = {
   model_name: string | null;
   used: boolean;
   used_model_id: string | null;
+  previous_model?: { id: string; name: string } | null;
+  previous_compose?: Record<string, any> | null;
   error: string | null;
 };
 
