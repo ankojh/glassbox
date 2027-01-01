@@ -1,4 +1,19 @@
-/* Inside the transformer: stacked glass sheets, map, model facts, and part pages. */
+/* Inside the transformer: map, model facts, part pages and the Flow page base. */
+/* The Flow page base: colours follow the app's theme through color-scheme. */
+.main:has(.flow-col) { background: light-dark(#f5f5f7, #08090b); overflow-x: hidden; }
+.flow-col {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Inter", system-ui, sans-serif;
+  --accent: light-dark(#0066cc, #6cb2ff); --accent-soft: light-dark(#e8f2fd, #12263d); --accent-text: light-dark(#fff, #06121f);
+  --border: light-dark(#e3e3e8, #292a2f); --border-strong: light-dark(#cbcbd2, #3b3c43);
+  --surface: light-dark(#fff, #151619); --surface-2: light-dark(#f2f2f5, #1e1f23);
+  --text: light-dark(#1d1d1f, #f5f5f7); --text-2: light-dark(#55555a, #b3b3b9); --text-3: light-dark(#6e6e73, #98989f);
+  max-width: 1080px; font-family: var(--font); letter-spacing: -.011em;
+}
+/* Clipping the page here keeps the walk and part pages from getting wider. */
+.main-inner:has(.flow-col) { margin-inline: auto; overflow-x: clip; }
+.flow-controls { position: absolute; right: 0; top: 0; z-index: 3; }
+/* On a phone the line at the top is taken by the path, so this sits at the bottom of the screen. */
+@media (max-width: 720px) { .flow-controls { position: fixed; top: auto; right: 12px; bottom: 12px; padding: 6px 12px; border-radius: 999px; background: var(--panel, light-dark(#fff, #1c1d22)); box-shadow: 0 2px 12px rgba(0, 0, 0, .18); } }
 .fi-root, .closer, .jr-player, .w-root, .w-modes {
   --fi-page: light-dark(#f5f5f7, #08090b);
   --fi-ink: light-dark(#1d1d1f, #f5f5f7);

@@ -62,13 +62,6 @@ import { StreamPage } from "./StreamPage";
 import { TransformerMap } from "./TransformerMap";
 import type { WeightsSummary } from "./weights";
 
-export type ReturnTour = {
-  id: string;
-  title: string;
-  at: number;
-  total: number;
-};
-
 /** The nine steps inside attention, each with its own page. */
 const ATTENTION_STEPS = {
   qkv: QkvPage, position: PositionPage, scores: ScoresPage, mask: MaskPage, softmax: SoftmaxPage,
@@ -299,8 +292,6 @@ export function InsideView({
   onBackOut,
   onHome,
   returnStep,
-  returnTour,
-  onReturnToTour,
   weights,
   weightsLoading,
   promptText,
@@ -316,11 +307,9 @@ export function InsideView({
   onOpen: (id: PartId, section?: string) => void;
   onOpenAz: () => void;
   onBackOut: () => void;
-  /** Back to the start of the page: the glass with the reader’s words. */
+  /** Back to the steps, at the reader’s saved place. */
   onHome: () => void;
   returnStep?: string;
-  returnTour?: ReturnTour | null;
-  onReturnToTour?: () => void;
   weights: WeightsSummary | null;
   weightsLoading: boolean;
   promptText: string;
@@ -446,26 +435,15 @@ export function InsideView({
       data-part-view={azOpen ? "a-z" : partId}
       aria-label={azOpen ? "A to Z" : partLabel(partId, layerTag)}
     >
-      {!returnTour && (returnStep || partId === "transformer") && (
+      {(returnStep || partId === "transformer") && (
         <nav className="fi-tour-bar" aria-label="Flow views">
           <a className="fi-pill-link tool" href={returnStep ?? "#flow"}>← Back to step by step</a>
-          <a className="fi-pill-link" href="#flow/glass">Glass</a>
+          {partId === "transformer" && !azOpen ? (
+            <span className="fi-pill-link" aria-current="page">Map</span>
+          ) : (
+            <button type="button" className="fi-pill-link" onClick={() => onOpen("transformer")}>Map</button>
+          )}
         </nav>
-      )}
-      {returnTour && onReturnToTour && (
-        <div className="fi-tour-bar" role="region" aria-label="Active tour">
-          <span>
-            <b>{returnTour.title}</b> · step {returnTour.at + 1} of {returnTour.total}
-          </span>
-          <button
-            type="button"
-            className="fi-pill-link tool"
-            data-action="return-to-tour"
-            onClick={onReturnToTour}
-          >
-            ← Return to tour
-          </button>
-        </div>
       )}
 
       {/* The way here. On a phone it stays at the top, with Next beside it, because the footer is far below. */}

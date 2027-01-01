@@ -47,7 +47,6 @@ const VIEWPORTS = [
 ];
 
 const LAYOUT_SCREENS = [
-  { id: "glass", hash: "#flow/glass", waitSel: ".glass" },
   { id: "map", hash: "#flow/transformer", waitSel: '[data-part-view="transformer"]' },
   { id: "layer", hash: "#flow/layer-13", waitSel: '[data-part-view="layer"]' },
   { id: "attention", hash: "#flow/layer-13/attention", waitSel: '[data-part-view="attention"]' },
@@ -977,8 +976,8 @@ const EDGE_CASES = {
       await b.ev(`document.querySelector('[data-part="stopping"]').click()`); await b.until(`document.querySelector('${view("stopping")}')`); await wait(300);
       await b.ev(`history.back()`); await b.until(`document.querySelector('${view("transformer")}')`); await wait(700);
       if (Math.abs(await b.ev(`__t.top()`) - left) > 2) fail(`Back went to ${await b.ev(`__t.top()`)}, not to ${left}`);
-      await b.ev(`document.querySelector('[data-action="flow-home"]').click()`); await b.until(`document.querySelector('[data-action="open-transformer"]')`); await wait(300);
-      await b.ev(`document.querySelector('[data-action="open-transformer"]').click()`); await b.until(`document.querySelector('${view("transformer")}')`); await wait(700);
+      await b.ev(`document.querySelector('[data-action="flow-home"]').click()`); await b.until(`document.querySelector('.w-root .w-step')`, 15000); await wait(300);
+      await b.ev(`document.querySelector('.w-modes button')?.click()`); await b.until(`document.querySelector('${view("transformer")}')`, 15000); await wait(700);
       const top = await b.ev(`__t.top()`);
       if (top > 2) fail(`the map opened ${top} pixels down`);
     } finally { await b.close(); }
@@ -1008,7 +1007,7 @@ const EDGE_CASES = {
 
   /** The totals of the model were asked for with the old text. The next text must ask for its own. */
   async "late-weights"(ctx, fail) {
-    const b = await startCase(ctx, { hash: "#flow/glass", wait: '[data-action="open-transformer"]', setup: [raw("The capital of France is")] });
+    const b = await startCase(ctx, { hash: "#flow/walk/job", wait: '[data-walk="job"] .w-step', setup: [raw("The capital of France is")] });
     try {
       const h = await b.ev(`__t.hold('/api/weights$', 1, { before: true })`);
       await b.ev(`location.hash = '#flow/model'`);
@@ -1170,12 +1169,12 @@ const EDGE_CASES = {
         const hit = (await b.ev(`document.querySelector('.fi-sheet').textContent`)).match(no);
         if (hit) fail(`${part}: “${hit[0]}”`);
       }
-      await b.ev(`__t.press('^Start$', document.querySelector('.fi-crumb'))`); await b.until(`document.querySelector('.glass')`); await wait(300);
-      await b.ev(`__t.press('Look closer')`); await b.until(`document.querySelector('.c-bar')`);
-      await b.ev(`__t.press('^All \\\\d+ steps')`); await wait(200); await b.ev(`__t.press('^Open all')`); await wait(900);
-      for (const id of ["norm", "qkv", "position", "mlp", "neurons", "match"]) {
-        const hit = (await b.ev(`document.querySelector('[data-step-row="${id}"]').textContent`)).match(no);
-        if (hit) fail(`step “${id}”: “${hit[0]}”`);
+      for (const id of ["level", "query", "position", "think", "answers", "compare"]) {
+        await b.ev(`location.hash = '#flow/walk/${id}'`);
+        await waitWalkReady(b);
+        const cur = await b.ev(`document.querySelector('.w-root')?.dataset.walk || ''`);
+        const hit = (await b.ev(`document.querySelector('.w-root')?.innerText || ''`)).match(no);
+        if (hit) fail(`step “${cur || id}”: “${hit[0]}”`);
       }
     } finally { await b.close(); }
   },
@@ -1193,39 +1192,6 @@ const EDGE_CASES = {
       await b.ev(`__t.free(${h})`);
       const total = await b.ev(`__t.api('/weights').then((r) => r.tensors.reduce((a, t) => a + t.numel, 0).toLocaleString('en-US'))`);
       await b.until(`__t.root().textContent.includes(${JSON.stringify(total)})`, 8000).catch(() => fail(`the new total ${total} never appeared`));
-    } finally { await b.close(); }
-  },
-
-  /** The glass, the lists of layers and the attention page give one answer to “where does this layer look?”. */
-  async "one-story"(ctx, fail) {
-    const b = await startCase(ctx, { hash: "#flow/glass", wait: ".glass" });
-    try {
-      const real = await b.ev(`__t.api('/flow').then((f) => {
-        const raw = atob(f.looks.w.b64), bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0)), scale = f.looks.w.dtype === 'f32' ? 1 : 0;
-        const w = scale ? new Float32Array(bytes.buffer) : Array.from(bytes, (x) => x / 255), T = f.tokens.length;
-        return f.looks.head.map((h, s) => { let a = 0; for (let i = 0; i < T; i++) if (w[s * T + i] > w[s * T + a]) a = i; return { i: a, text: f.tokens[a].text.trim(), head: h[a] }; });
-      })`);
-      await b.ev(`__t.press('Look closer')`); await b.until(`document.querySelector('.c-bar')`);
-      for (const slot of [0, 4, 9, 13, 16]) {
-        await b.ev(`(() => { const d = document.querySelector('.glass [role="slider"]'); d.focus(); d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })); })()`);
-        for (let i = 0; i < slot + 3; i++) { await b.ev(`document.querySelector('.glass [role="slider"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`); await wait(20); }
-        await b.until(`document.querySelector('.glass').dataset.k === '${slot + 3}'`, 6000); await wait(700);
-        // The cards follow the glass when it arrives. Without a graphics card one frame can take over a second, so wait for them, not for the clock.
-        await b.until(`document.querySelector('.c-bar h2').textContent === 'Inside layer ${slot}' && /neurons/.test(document.querySelectorAll('.c-facts strong')[1]?.textContent)`, 8000).catch(() => fail(`layer ${slot}: the cards below never followed the glass`));
-        const said = await b.ev(`({ head: document.querySelector('.g-head').textContent, also: document.querySelector('[data-testid="glass-also"]')?.textContent ?? '', facts: [...document.querySelectorAll('.c-facts strong')].map((e) => e.textContent), card: document.querySelector('.c-facts p').textContent })`);
-        const want = real[slot].text || "a line break", all = `${said.head} ${said.also}`;
-        if (!all.includes(want)) fail(`layer ${slot}: the glass never names “${want}”, which head ${real[slot].head} looks at hardest: “${all}”`);
-        if (!/%.* on /.test(said.facts[0]) || !/neurons/.test(said.facts[1]) || !/sure/.test(said.facts[2])) fail(`layer ${slot}: bare numbers: ${said.facts.join(" | ")}`);
-        const h = (said.card.match(/head (\d+)/) || [])[1];
-        await b.until(`/give head/.test(document.querySelector('[data-step-row="blend"]').textContent)`, 6000).catch(() => {});
-        const steps = await b.ev(`document.querySelector('[data-step-row="blend"]').textContent`);
-        if (h && !steps.includes(`head ${h} `)) fail(`layer ${slot}: the glass speaks of head ${h}, the steps below say “${steps.slice(0, 160)}”`);
-        await b.ev(`document.querySelector('[data-step-row="shares"] .c-part-link').click()`);
-        await b.until(`document.querySelector('[data-testid="attn-head"]')`); await wait(400);
-        const got = await b.ev(`document.querySelector('[data-testid="attn-head"]').value`);
-        if (h && got !== h) fail(`layer ${slot}: the attention page opens on head ${got}, the glass spoke of head ${h}`);
-        await b.ev(`history.back()`); await b.until(`document.querySelector('.glass')`); await wait(300);
-      }
     } finally { await b.close(); }
   },
 
@@ -1413,118 +1379,117 @@ async function suiteWalk(ctx) {
   }
 }
 
+/** The two views, the old Glass address, and the way back from part pages. */
 async function suiteSteps(ctx) {
-  const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/glass`, { w: 1440, h: 900 });
   const failures = [];
-
+  const b = await openBrowser(ctx.chrome, `${ctx.baseUrl}/#flow/walk/job`, { w: 1440, h: 900 });
   try {
-    await b.until(`document.querySelector('.glass')`, 25000);
-    await wait(400);
+    await b.until(`document.querySelector('[data-walk="job"] .w-step')`, 25000);
+    await wait(300);
+    b.errs.length = 0;
 
-    // 1. Open Look closer -> All 29 steps
-    await b.ev(`(() => {
-      const btn = [...document.querySelectorAll('.g-foot-links button')].find(e => /look closer/i.test(e.textContent || ''));
-      if (!btn) throw new Error('missing Look closer button');
-      btn.click();
+    // 1. Only Step by step and Map are offered, and the help text names only them.
+    const views = await b.ev(`(() => {
+      const modes = [...document.querySelectorAll('.w-modes a, .w-modes button')].map((e) => e.textContent.trim());
+      const help = document.querySelector('.w-views details')?.textContent || '';
+      const text = document.querySelector('.flow-col')?.innerText || '';
+      return { modes, help, text };
     })()`);
-    await b.until(`document.querySelector('.closer')`, 10000);
-    await b.ev(`(() => {
-      const btn = [...document.querySelectorAll('.closer button')].find(e => /all \\d+ steps/i.test(e.textContent || ''));
-      if (!btn) throw new Error('missing All steps toggle');
-      btn.click();
-    })()`);
-    await wait(400);
+    if (JSON.stringify(views.modes) !== JSON.stringify(["Step by step", "Map"])) failures.push(`view switch shows ${JSON.stringify(views.modes)}`);
+    if (!/Step by step/.test(views.help) || !/Map/.test(views.help)) failures.push(`view help is missing a view: ${views.help.slice(0, 160)}`);
+    if (/\bGlass\b|Look closer|\bTours\b/.test(views.help)) failures.push(`view help still offers removed views: ${views.help.slice(0, 160)}`);
+    if (/\bGlass\b|Look closer|\bTours\b/.test(views.text)) failures.push("Flow still mentions Glass, Look closer or Tours");
 
-    const stepStats = await b.ev(`(() => {
-      const rows = [...document.querySelectorAll('[data-step-row]')];
-      const links = [...document.querySelectorAll('.c-part-link')];
-      const text = document.querySelector('.closer')?.innerText || '';
-      return {
-        rowCount: rows.length,
-        linkCount: links.length,
-        hasDice: /\\bdice\\b/i.test(text),
-        hasBlackBox: /black\\s*box/i.test(text),
-      };
-    })()`);
-    if (stepStats.rowCount !== 29) failures.push(`Expected 29 step rows, found ${stepStats.rowCount}`);
-    if (stepStats.linkCount !== 29) failures.push(`Expected 29 part links in All 29 steps, found ${stepStats.linkCount}`);
-    if (stepStats.hasDice) failures.push("Closer contains reader-facing 'dice'");
-    if (stepStats.hasBlackBox) failures.push("Closer contains 'black box'");
-
-    // Open all 29 steps and verify zero errors
-    await b.ev(`(() => {
-      const btn = [...document.querySelectorAll('.closer button')].find(e => /open all/i.test(e.textContent || ''));
-      if (btn) btn.click();
-    })()`);
-    await wait(600);
-    const expandedCount = await b.ev(`document.querySelectorAll('.c-row[aria-expanded="true"]').length`);
-    if (expandedCount !== 29) failures.push(`Expected 29 expanded steps, found ${expandedCount}`);
-
-    // 2. Tours: open Flow Tours -> start Short tour ("quick") -> verify stops -> open real part -> Return to tour preserves step
-    await b.ev(`(() => {
-      const btn = [...document.querySelectorAll('.g-foot-links button')].find(e => /^tours$/i.test((e.textContent || '').trim()));
-      if (!btn) throw new Error('missing Tours button in .g-foot-links');
-      btn.click();
-    })()`);
-    await b.until(`document.querySelector('.jr-picker')`, 8000);
-    await wait(150);
-    await b.ev(`(() => {
-      const btn = document.querySelector('button[data-tutorial="quick"]');
-      if (!btn) throw new Error('missing Short tour (quick) button in .jr-picker');
-      btn.click();
-    })()`);
-    await b.until(`document.querySelector('.jr-player')`, 8000);
+    // 2. An old #flow/glass address opens Every layer, and Back is not trapped.
+    await b.ev(`location.hash = '#flow/glass'`);
+    await b.until(`document.querySelector('[data-walk="every-layer"] .w-step')`, 20000);
     await wait(250);
+    const legacy = await b.ev(`({ hash: location.hash, step: document.querySelector('.w-root')?.dataset.walk || '' })`);
+    if (legacy.step !== "every-layer" || legacy.hash !== "#flow/walk/every-layer") failures.push(`#flow/glass opened ${legacy.hash} (${legacy.step || "no step"})`);
+    if (/\bGlass\b|Look closer|\bTours\b/.test(await b.ev(`document.querySelector('.flow-col')?.innerText || ''`))) failures.push("#flow/glass still offers a removed view");
+    await b.ev(`history.back()`);
+    await b.until(`document.querySelector('[data-walk="job"] .w-step')`, 8000).catch(() => {});
+    await wait(250);
+    if ((await currentStep(b)) !== "job") failures.push(`Back from #flow/glass landed on ${await currentStep(b) || "blank"}, not job`);
 
-    const tourCheck = await b.ev(`(async () => {
-      const outlineText = document.querySelector('.jr-outline')?.innerText || '';
-      const hasMap = /whole transformer/i.test(outlineText);
-      const hasLayer = /layer/i.test(outlineText);
-      const hasAttn = /looking back|attention/i.test(outlineText);
+    // 3. Start on a part page and Back with no earlier step go to the saved step.
+    await b.ev(`location.hash = '#flow/walk/shares'`);
+    await waitWalkReady(b, "shares");
+    if ((await currentStep(b)) !== "shares") failures.push("could not open the shares step to save it");
+    await b.ev(`location.hash = '#flow/transformer'`);
+    await b.until(`document.querySelector('[data-part-view="transformer"]')`, 15000);
+    await wait(300);
+    await b.ev(`document.querySelector('[data-action="flow-home"]').click()`);
+    await b.until(`document.querySelector('.w-root .w-step')`, 15000);
+    await wait(250);
+    if ((await currentStep(b)) !== "shares") failures.push(`Start on a part page went to ${await currentStep(b) || "blank"}, not the saved step (shares)`);
 
-      // Jump to the Attention stop in the outline so we also confirm non-zero step restoration
-      const attnStepBtn = [...document.querySelectorAll('.jr-outline button')].find(b => /looking back|attention/i.test(b.textContent || ''));
-      if (attnStepBtn) {
-        attnStepBtn.click();
-        await new Promise(r => setTimeout(r, 250));
-      }
-      const stepBefore = document.querySelector('.jr-player')?.getAttribute('data-step') || '';
+    await b.ev(`location.hash = '#flow/transformer'`);
+    await b.until(`document.querySelector('[data-part-view="transformer"]')`, 15000);
+    await wait(300);
+    await b.ev(`document.querySelector('[data-action="back-out"]').click()`);
+    await b.until(`document.querySelector('.w-root .w-step')`, 15000);
+    await wait(250);
+    if ((await currentStep(b)) !== "shares") failures.push(`Back out with no earlier step went to ${await currentStep(b) || "blank"}, not the saved step (shares)`);
 
-      const openBtn = document.querySelector('button[data-action="tour-open-part"]');
-      if (!openBtn) return { hasMap, hasLayer, hasAttn, openedPart: false, note: 'missing tour-open-part button' };
-      openBtn.click();
-      await new Promise(r => setTimeout(r, 450));
+    // 4. A part page opened from a step links back to that exact step, and shows only the two views.
+    await b.ev(`location.hash = '#flow/walk/ids'`);
+    await waitWalkReady(b, "ids");
+    await b.ev(`document.querySelector('.w-about').click()`);
+    await b.until(`document.querySelector('[data-part-view="ids"]')`, 15000);
+    await wait(250);
+    const bar = await b.ev(`({ href: document.querySelector('.fi-tour-bar a')?.getAttribute('href') || '', text: document.querySelector('.fi-tour-bar')?.innerText || '' })`);
+    if (bar.href !== "#flow/walk/ids") failures.push(`part page from ids links back to ${bar.href || "nothing"}`);
+    if (!/Map/.test(bar.text) || /\bGlass\b|Look closer|\bTours\b/.test(bar.text)) failures.push(`part page view links: ${bar.text.replace(/\s+/g, " ")}`);
+    await b.ev(`document.querySelector('.fi-tour-bar a')?.click()`);
+    await b.until(`document.querySelector('[data-walk="ids"] .w-step')`, 15000);
 
-      const partView = document.querySelector('.fi-root')?.getAttribute('data-part-view') || '';
-      const retBtn = document.querySelector('button[data-action="return-to-tour"]');
-      const barText = document.querySelector('.fi-tour-bar')?.innerText?.trim() || '';
-      if (!retBtn) return { hasMap, hasLayer, hasAttn, openedPart: Boolean(partView), partView, returned: false };
-      retBtn.click();
-      await new Promise(r => setTimeout(r, 350));
-
-      const stepAfter = document.querySelector('.jr-player')?.getAttribute('data-step') || '';
-      return {
-        hasMap, hasLayer, hasAttn,
-        openedPart: Boolean(partView),
-        partView,
-        barText,
-        returned: Boolean(stepAfter) && stepBefore === stepAfter,
-        stepBefore, stepAfter,
-      };
-    })()`);
-    if (!tourCheck.hasMap || !tourCheck.hasLayer || !tourCheck.hasAttn) {
-      failures.push(`Short tour missing map/layer/attention stops: ${JSON.stringify(tourCheck)}`);
+    // 5. A layer and head picked in the steps go along to the part pages and into attention and MLP links.
+    await b.ev(`location.hash = '#flow/walk/up-to-here'`);
+    await waitWalkReady(b, "up-to-here");
+    const counts = await b.ev(`(() => { const d = document.querySelector('.w-picker'); if (d) d.open = true; return [...document.querySelectorAll('.w-picker select')].map((s) => s.options.length); })()`);
+    if (counts.length < 2 || counts[0] < 3 || counts[1] < 2) {
+      failures.push(`layer/head picker missing on up-to-here: ${JSON.stringify(counts)}`);
+    } else {
+      const pick = (index, value) => b.ev(`(() => { const s = document.querySelectorAll('.w-picker select')[${index}]; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(String(value))}); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await pick(0, 2);
+      await pick(1, 1);
+      await wait(250);
+      const chosen = await b.ev(`[...document.querySelectorAll('.w-picker select')].map((s) => Number(s.value))`);
+      if (chosen[0] !== 2 || chosen[1] !== 1) failures.push(`picker could not choose layer 2 and head 1: ${chosen.join("/")}`);
+      const layerNum = await b.ev(`(async () => { const r = await fetch('/api/flow', { headers: { 'X-Lab-Workspace': sessionStorage.getItem('glassbox.workspace') } }); const f = await r.json(); return f.layers[3].layer; })()`);
+      await b.ev(`location.hash = '#flow/walk/level'`);
+      await waitWalkReady(b, "level");
+      await b.ev(`document.querySelector('.w-about').click()`);
+      await b.until(`document.querySelector('[data-part-view="norm1"]')`, 15000);
+      await wait(300);
+      const normHash = await b.ev(`location.hash`);
+      if (!normHash.includes(`/layer-${layerNum}/`)) failures.push(`picked layer ${layerNum} is missing from the part link ${normHash}`);
+      await b.ev(`[...document.querySelectorAll('.fi-crumb button')].find((x) => /^Layer /.test(x.textContent.trim()))?.click()`);
+      await b.until(`document.querySelector('[data-part-view="layer"]')`, 15000);
+      await wait(300);
+      await b.ev(`document.querySelector('.fi-node-attn')?.click()`);
+      await b.until(`document.querySelector('[data-part-view="attention"] [data-testid="attn-head"]')`, 15000);
+      await wait(300);
+      const attn = await b.ev(`({ hash: location.hash, head: document.querySelector('[data-testid="attn-head"]')?.value })`);
+      if (attn.head !== "1" || !/[?&]head=1(?:&|$)/.test(attn.hash)) failures.push(`attention page lost the picked head: ${attn.hash} / head ${attn.head}`);
+      await b.ev(`[...document.querySelectorAll('.fi-crumb button')].find((x) => /^Layer /.test(x.textContent.trim()))?.click()`);
+      await b.until(`document.querySelector('[data-part-view="layer"]')`, 15000);
+      await wait(300);
+      await b.ev(`document.querySelector('.fi-node-mlp')?.click()`);
+      await b.until(`document.querySelector('[data-part-view="mlp"] .fi-layer-select')`, 15000);
+      await wait(300);
+      const mlp = await b.ev(`({ hash: location.hash, slot: document.querySelector('.fi-layer-select[aria-label="Layer"]')?.value })`);
+      if (mlp.slot !== "2" || !mlp.hash.includes(`/layer-${layerNum}/mlp`)) failures.push(`MLP page lost the picked layer: ${mlp.hash} / slot ${mlp.slot}`);
     }
-    if (!tourCheck.openedPart || !tourCheck.returned) {
-      failures.push(`Tour open/return failed: ${JSON.stringify(tourCheck)}`);
-    }
 
-    if (b.errs.length > 0) failures.push(`Console/HTTP errors (${b.errs.length}): ${b.errs.slice(0, 5).join(" | ")}`);
+    const errs = b.errs.filter((e) => !isKnownThreeWarn(e));
+    if (errs.length) failures.push(`Console/HTTP errors (${errs.length}): ${errs.slice(0, 5).join(" | ")}`);
 
     return {
       suite: "steps",
       pass: failures.length === 0,
-      summary: `steps=${stepStats.rowCount}/29, expanded=${expandedCount}/29, tour=${tourCheck.partView || "n/a"}->returned=${tourCheck.returned} (${tourCheck.stepAfter || "?"}), errs=${b.errs.length}`,
+      summary: `views=${views.modes.join("/")}, legacy=${legacy.step}, saved-step, part-back, head/layer links, errs=${errs.length}`,
       failures,
     };
   } finally {

@@ -159,7 +159,7 @@ test("one voice: the phrase for what we are not is never used, and 'dice' is not
   const files = walk(FLOW_DIR).filter((f) => /\.(tsx?|css)$/.test(f));
   assert.ok(files.length > 20);
   for (const f of files) assert.ok(!/black box/i.test(fs.readFileSync(f, "utf8")), f);
-  for (const name of ["Glass.tsx", "StationSampler.tsx", "Closer.tsx", "steps.tsx", "DrawPage.tsx", "SamplingPage.tsx"]) {
+  for (const name of ["StationSampler.tsx", "steps.tsx", "DrawPage.tsx", "SamplingPage.tsx"]) {
     const f = files.find((x) => x.endsWith(path.sep + name));
     assert.ok(f, name);
     // Identifiers and ids such as stepById.dice or "flow-step-dice" are fine; words a reader sees are not.

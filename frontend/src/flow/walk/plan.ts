@@ -135,13 +135,12 @@ export function saveStep(id: StepId) {
 
 // ---------------------------------------------------------------- addresses
 export const WALK_HASH = "#flow/walk";
-export const GLASS_HASH = "#flow/glass";
 export const walkHash = (id: StepId) => `${WALK_HASH}/${id}`;
 const clean = (raw: string) => raw.replace(/^#/, "").split("?")[0].replace(/\/+$/, "").toLowerCase();
-/** Which of the two starting views an address means, and the step if it names one. Null when it is neither. */
-export function startFromHash(raw: string): { view: "walk" | "glass"; step: StepId | null } | null {
+/** Which step address means, and the step if it names one. Null when it is a part page or another address. */
+export function startFromHash(raw: string): { view: "walk"; step: StepId | null } | null {
   const h = clean(raw);
-  if (h === "flow/glass") return { view: "glass", step: null };
+  if (h === "flow/glass") return { view: "walk", step: "every-layer" };
   if (h === "" || h === "flow") return { view: "walk", step: null };
   if (h === "flow/walk") return { view: "walk", step: null };
   const m = /^flow\/walk\/([a-z-]+)$/.exec(h);

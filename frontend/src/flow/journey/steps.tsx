@@ -366,13 +366,3 @@ export const stepById = Object.fromEntries(STEPS.map((s) => [s.id, s])) as Recor
 /** A step as it reads for the model, the settings and the run on screen. */
 export const stepFor = (id: string, j: Journey): Step => ({ ...stepById[id], ...stepById[id].fit?.(j) });
 export const numberOf = (id: string) => STEPS.findIndex((s) => s.id === id) + 1;
-
-export type Tutorial = { id: string; title: string; blurb: string; minutes: number; steps: string[] };
-export const TUTORIALS: Tutorial[] = [
-  { id: "quick", title: "The short version", minutes: 4, blurb: "The whole idea in 11 steps, from the transformer map into a layer and attention. Start here if this is all new.", steps: ["part:transformer", "text", "split", "lookup", "map", "part:attention", "shares", "repeat", "probs", "dice", "loop"] },
-  { id: "full", title: "The full journey", minutes: 15, blurb: "Every single step, from your text to the next token.", steps: STEPS.map((s) => s.id) },
-  { id: "chat", title: "Chat markers explained", minutes: 3, blurb: "What <|im_start|> means, and why the last <|im_end|> isn’t there.", steps: ["text", "wrap", "openturn", "split", "ids", "loop"] },
-  { id: "attention", title: "Attention, move by move", minutes: 6, blurb: "How a token looks back and decides what matters.", steps: ["stream", "map", "norm", "qkv", "position", "scores", "shares", "blend", "heads", "addattn"] },
-  { id: "thinking", title: "The rest of the layer", minutes: 5, blurb: "Neurons, the running total, and how a guess forms.", steps: ["map", "addattn", "mlp", "neurons", "addmlp", "repeat", "confidence"] },
-  { id: "picking", title: "Picking the token", minutes: 5, blurb: "Scores, chances, temperature, the draw and memory.", steps: ["match", "probs", "filter", "dice", "append", "memory", "loop"] },
-];

@@ -128,25 +128,22 @@ test("a first-time reader learns what a token is before using the word", () => {
   assert.match(why, /token is a small piece of text: a word, part of a word, punctuation or a space/);
 });
 
-test("Step by step, Glass and Map are explained where they are chosen", () => {
-  const show = (props) => renderToString(h(FlowModes, { openMap() {}, ...props }));
-  for (const props of [{}, { glass: true }]) {
-    const html = show(props);
-    const match = html.match(/<details\b([^>]*)>\s*<summary>([^<]+)<\/summary>([\s\S]*?)<\/details>/);
-    assert.ok(match, "expected a details control");
-    const [, attrs, summary, body] = match;
-    assert.equal(summary.trim(), "What are these views?");
-    assert.doesNotMatch(attrs, /\bopen\b/i);
-    const inside = text(body);
-    for (const [name, about] of [
-      ["Step by step", "explains one prediction"],
-      ["Glass", "is one long scene"],
-      ["Map", "shows every part"],
-    ]) {
-      assert.ok(body.includes(`<b>${name}</b>`), name);
-      assert.match(inside, new RegExp(`${name} ${about}`), name);
-    }
+test("Step by step and Map are explained where they are chosen", () => {
+  const html = renderToString(h(FlowModes, { openMap() {} }));
+  const match = html.match(/<details\b([^>]*)>\s*<summary>([^<]+)<\/summary>([\s\S]*?)<\/details>/);
+  assert.ok(match, "expected a details control");
+  const [, attrs, summary, body] = match;
+  assert.equal(summary.trim(), "What are these views?");
+  assert.doesNotMatch(attrs, /\bopen\b/i);
+  const inside = text(body);
+  for (const [name, about] of [
+    ["Step by step", "explains one prediction"],
+    ["Map", "shows every part"],
+  ]) {
+    assert.ok(body.includes(`<b>${name}</b>`), name);
+    assert.match(inside, new RegExp(`${name} ${about}`), name);
   }
+  assert.doesNotMatch(html, /Glass|Look closer|Tours/);
 });
 
 test("the first diagram links the prompt, the empty slot, and ranked chances", () => {
@@ -284,7 +281,7 @@ test("tokens are explained without promising how a word is split", () => {
     assert.match(said, /common word may be one token or several/);
     assert.match(said, /spaces? .*split/);
   }
-  for (const f of ["concepts.ts", "glossary.ts", "tabs/Tokens.tsx", "tour/lessons.tsx", "flow/journey/steps.tsx", "flow/glass/TokenizerPage.tsx", "flow/glass/Glass.tsx", "flow/walk/numbers.tsx"])
+  for (const f of ["concepts.ts", "glossary.ts", "tabs/Tokens.tsx", "tour/lessons.tsx", "flow/journey/steps.tsx", "flow/glass/TokenizerPage.tsx", "flow/walk/numbers.tsx"])
     assert.doesNotMatch(readFileSync(path.join(srcRoot, f), "utf8"), /never sees? (the |individual )?letters|common words (are|merge into|stay)|can’t read letters/i, f);
 });
 

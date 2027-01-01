@@ -3,7 +3,7 @@ import type { FlowData } from "../samplerPreview";
 import { useJourney } from "../journey/data";
 import { Step, WalkTop } from "./StepFrame";
 import { useSketch, useWalk, type Views, type Controls } from "./data";
-import { GLASS_HASH, clearestLook, savedStep, saveStep, walkHash, type StepId } from "./plan";
+import { clearestLook, savedStep, saveStep, walkHash, type StepId } from "./plan";
 import { Waiting } from "./kit";
 import "./walk.css";
 
@@ -16,7 +16,7 @@ import { views as chooseViews } from "./choose";
 
 const ALL_VIEWS: Views = { ...numbersViews, ...problemViews, ...lookViews, ...thinkViews, ...everyViews, ...chooseViews };
 
-// Keep the reader's choices while a full page or the glass is open. A new sampler
+// Keep the reader's choices while a full part page is open. A new sampler
 // result can have a new revision and still be about exactly the same text.
 type Choice = { slot: number; head: number };
 type Reader = { text: string; choice: Choice | null; sel: number | null; picks: number[] };
@@ -34,17 +34,15 @@ export function useReader(flow: FlowData | null) {
   };
 }
 
-/** The three ways to see Flow. The explanation stays closed, so the lesson comes first. */
-export function FlowModes({ glass, openMap }: { glass?: boolean; openMap: () => void }) {
+/** The two ways to see Flow. The explanation stays closed, so the step comes first. */
+export function FlowModes({ openMap }: { openMap: () => void }) {
   return <div className="w-views"><nav className="w-modes" aria-label="Flow views">
-    <a href="#flow" aria-current={!glass ? "page" : undefined}>Step by step</a>
-    <a href={GLASS_HASH} aria-current={glass ? "page" : undefined}>Glass</a>
+    <a href="#flow" aria-current="page">Step by step</a>
     <button type="button" onClick={openMap}>Map</button>
   </nav>
   <details>
     <summary>What are these views?</summary>
-    <p>All three show the same model and your own text. <b>Step by step</b> explains one prediction, one idea at a time.{" "}
-      <b>Glass</b> is one long scene you slide through, from your text to the next token, with a details panel under it for the stop you are on.{" "}
+    <p>Both show the same model and your own text. <b>Step by step</b> explains one prediction, one idea at a time.{" "}
       <b>Map</b> shows every part of the transformer on one page. Press a part to read about it.</p>
   </details></div>;
 }

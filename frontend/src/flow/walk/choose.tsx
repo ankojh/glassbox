@@ -28,7 +28,7 @@ import { chance, computeSamplerPreview, pickSlices } from "../samplerPreview";
 import type { Views, Walk } from "./data";
 import { BidiStrip, Slider, Waiting } from "./kit";
 import { Extra, Key as Legend, Line } from "./StepFrame";
-import { GLASS_HASH, chaptersOf, walkHash, type StepId } from "./plan";
+import { chaptersOf, walkHash, type StepId } from "./plan";
 import "./choose.css";
 import {
   AppendBoundary3D,
@@ -1669,7 +1669,6 @@ function Recap({ W }: Props) {
               Write your own
             </button>
             <button className="w-quiet" onClick={() => W.openPart("transformer")}>Open the map</button>
-            <a href={GLASS_HASH}>Open the glass</a>
           </div>
           <div className="wc-place-grid">
             <div>

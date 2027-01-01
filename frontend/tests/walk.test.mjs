@@ -36,7 +36,7 @@ test("step links never open identically named glass parts", () => {
     assert.deepEqual(P.startFromHash(hash), { view: "walk", step: null });
   }
   assert.equal(P.startFromHash("#FLOW/WALK/IDS/?x=1").step, "ids");
-  assert.equal(P.startFromHash("#flow/glass").view, "glass");
+  assert.deepEqual(P.startFromHash("#flow/glass"), { view: "walk", step: "every-layer" });
   for (const hash of ["#flow/transformer", "#flow/layer-0/attention", "#flow/a-z"]) {
     assert.equal(P.startFromHash(hash), null);
   }
