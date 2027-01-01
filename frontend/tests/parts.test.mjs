@@ -127,23 +127,6 @@ test("nearestLayerSlot clamps and picks nearest", () => {
   assert.deepEqual(P.nearestLayerSlot(sparse, 8), { slot: 2, layer: 9 });
 });
 
-test("momentForPart and partForMoment", () => {
-  assert.equal(P.momentForPart("text", 0, 30), 0);
-  assert.equal(P.momentForPart("ids", 0, 30), 1);
-  assert.equal(P.momentForPart("embedding", 0, 30), 2);
-  assert.equal(P.momentForPart("scores", 12, 30), 15);
-  assert.equal(P.momentForPart("scores", 99, 30), 32);
-  assert.equal(P.momentForPart("scores", -3, 30), 3);
-  assert.equal(P.momentForPart("sampling", 5, 30), 33);
-  assert.equal(P.momentForPart("layer", 5, 0), 2);
-  assert.equal(P.partForMoment("words"), "tokenizer");
-  assert.equal(P.partForMoment("numbers"), "ids");
-  assert.equal(P.partForMoment("meaning"), "embedding");
-  assert.equal(P.partForMoment("layer"), "layer");
-  assert.equal(P.partForMoment("answer"), "sampling");
-  assert.equal(P.partLabel("layer", 13), "Layer 13");
-});
-
 test("defaultLayerSlot picks just before the middle and stays in range", () => {
   assert.equal(P.defaultLayerSlot(30), 13);
   assert.equal(P.defaultLayerSlot(12), 5);

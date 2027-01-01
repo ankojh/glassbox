@@ -20,7 +20,7 @@ export type ChapterId = (typeof CHAPTERS)[number]["id"];
 export type Has = {
   chat: boolean; several: boolean; rope: boolean; learnedPlaces: boolean; norm: boolean; causal: boolean;
   /** The MLP is one bank of neurons that can be drawn. */
-  neurons: boolean; attention: boolean; below: boolean; above: boolean; heads: boolean;
+  neurons: boolean; attention: boolean; below: boolean; heads: boolean;
 };
 type StepPlan = { id: string; ch: ChapterId; part: PartId | null; quiz?: string; when?: (h: Has) => boolean };
 

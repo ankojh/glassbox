@@ -1,6 +1,6 @@
 import { STEPS, type StepId } from "../journey/steps";
 import type { TabId } from "../../store";
-import { defaultLayerSlot, endOf, type Kind } from "./moments";
+import { defaultLayerSlot, type Kind } from "./moments";
 import { rowOf } from "../layerOrder";
 export { defaultLayerSlot };
 
@@ -24,7 +24,7 @@ export type PartDef = {
   readonly order: number;
   /** Which of the 29 steps in journey/steps.tsx belong to this part. */
   readonly steps: readonly StepId[];
-  /** Which moment on the glass line matches this part. */
+  /** Which kind of moment matches this part. */
   readonly moment: Kind;
   /** Which layout renders this part. */
   readonly page: PartPageKind;
@@ -1241,43 +1241,6 @@ export function siblingInfo(id: PartId): { index: number; total: number; parent:
 export function partLabel(id: PartId, layerNum?: number | string): string {
   if (id === "layer") return layerNum !== undefined ? `Layer ${layerNum}` : "Layer";
   return partById[id].name;
-}
-
-/** Primary part in the tree for any of the 29 journey steps. */
-const SHARED_STEP_PART: Partial<Record<StepId, PartId>> = {
-  norm: "norm1",
-  neurons: "neurons",
-  addmlp: "add2",
-};
-
-export function partForStep(stepId: string): PartId {
-  const pinned = SHARED_STEP_PART[stepId as StepId];
-  if (pinned) return pinned;
-  const owner = PARTS_TREE.find((p) => (p.steps as readonly string[]).includes(stepId));
-  return owner ? owner.id : "transformer";
-}
-
-/** Glass-line moment index matching a part, preserving the active layer slot. */
-export function momentForPart(id: PartId, slot: number, layers: number): number {
-  const kind = partById[id].moment;
-  switch (kind) {
-    case "words": return 0;
-    case "numbers": return 1;
-    case "meaning": return 2;
-    case "layer": return layers > 0 ? 3 + Math.max(0, Math.min(slot, layers - 1)) : 2;
-    case "answer": return endOf(layers);
-  }
-}
-
-/** The part opened when clicking the context button on a moment of the glass line. */
-export function partForMoment(kind: Kind): PartId {
-  switch (kind) {
-    case "words": return "tokenizer";
-    case "numbers": return "ids";
-    case "meaning": return "embedding";
-    case "layer": return "layer";
-    case "answer": return "sampling";
-  }
 }
 
 /** True for attention and its steps, where a link can also carry the chosen head. */

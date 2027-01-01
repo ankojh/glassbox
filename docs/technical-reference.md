@@ -241,20 +241,20 @@ unchanged when lesson/layout features are inactive.
 
 Opening **Flow** (`#flow`) starts a guided, step-by-step walk through one real prediction on the active model and prompt — from the task and tokens, through one layer's attention and MLP, across the rest of the layers, and out to sampling, appending, KV caching, stopping, and a one-sentence recap. The numbers come from the server for your text, each step shows *Why it is needed*, *What happens*, and an optional *The exact numbers* fold.
 
-The walk has **47 possible steps** in 8 chapters (`frontend/src/flow/walk/plan.ts`) and shows the ones that apply. No model has all 47, because learned positions and RoPE each have their own step.
+The walk has **45 possible steps** in 8 chapters (`frontend/src/flow/walk/plan.ts`) and shows the ones that apply. No model has all 45, because learned positions and RoPE each have their own step.
 
 | Loaded model and text | Steps shown |
 |---|---|
-| SmolLM2-135M-Instruct, default chat text | 46 |
-| SmolLM2-135M-Instruct, plain text | 45 (no chat format) |
-| SmolLM2-135M-Instruct, plain text of one token | 41 (nothing earlier to look at) |
-| Two-layer Llama, Qwen2, Mistral or GPT-2 style preset, plain text | 44 |
-| Two-layer mixture-of-experts preset, plain text | 41 (no single bank of neurons in the opened layer) |
+| SmolLM2-135M-Instruct, default chat text | 44 |
+| SmolLM2-135M-Instruct, plain text | 43 (no chat format) |
+| SmolLM2-135M-Instruct, plain text of one token | 39 (nothing earlier to look at) |
+| Two-layer Llama, Qwen2, Mistral or GPT-2 style preset, plain text | 43 |
+| Two-layer mixture-of-experts preset, plain text | 40 (no single bank of neurons in the opened layer) |
 | Encoder, encoder-decoder, state-space or hybrid | no walk |
 
-The walk opens the layer with the clearest look at your text, so the count can also change with the text, and when you switch parts off in Surgery. A link to a step that does not apply opens the next one that does.
+The walk opens the layer with the clearest look at your text, so for a mixture-of-experts model the count can change with the text; it also changes when you switch parts off in Surgery. A link to a step that does not apply opens the next one that does.
 
-From anywhere in the walk you can switch via the top bar to **Glass** (`#flow/glass`), the interactive scene with a details panel under it for each stop, open the **Map** (`#flow/transformer`), or click **Everything about … ›** on any step to open that part's full page and jump straight back to your exact step. Your last step is remembered in the URL (`#flow/walk/<step>`) and in local storage.
+From any step you can open the **Map** (`#flow/transformer`) from the Menu, or click **Everything about … ›** on any step to open that part's full page and jump straight back to your exact step. An old `#flow/glass` link opens the Every layer step. Your last step is remembered in the URL (`#flow/walk/<step>`) and in local storage.
 
 ## What each page shows and changes
 
@@ -262,7 +262,7 @@ The app has 17 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Lea
 
 | Page | You can see | You can change |
 |---|---|---|
-| Flow | step-by-step walk (`#flow`), Glass view (`#flow/glass`, the scene with a details panel for words, numbers, meaning, each layer and the answer), transformer map (`#flow/transformer`), and full part pages (`#flow/a-z`) | prompt, layer/head to inspect, sampling settings, and step-specific live controls |
+| Flow | step-by-step walk (`#flow`), transformer map (`#flow/transformer`), and full part pages (`#flow/a-z`) | prompt, layer/head to inspect, sampling settings, and step-specific live controls |
 | Debug | a picture of where the run is, one real operation at a time; in folds: the exact numbers of the step, the text, the output and sampler, recorded steps, tensor slices and charts, 3D, before/after comparison of an edit, the activity log | where to pause (step, run until, breakpoints, bookmarks), settings for a new run, and reversible edits in a side copy that leave the main run untouched. While a run is open, other pages cannot edit or generate |
 | Overview | a map of the whole model with your text’s own numbers, architecture, parameter counts, 3D activation skyline, two models compared on the same input | the loaded model (load, swap, unload), files in your private workspace |
 | Tokens | tokenizer, BPE merges step by step, vocabulary, chat template | template, positions, attention masking, insert by id |

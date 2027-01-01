@@ -57,7 +57,7 @@ Most pages open the same way: one sentence, one picture and one button. The rest
 
 | Menu | Page | What it is for |
 | :--- | :--- | :--- |
-| Top bar | **Flow** | Follow one prediction from your text to the next token. Three views of it: **Step by step**, **Glass** and **Map**. [More](docs/technical-reference.md#flow-step-by-step-path) |
+| Top bar | **Flow** | Follow one prediction from your text to the next token. Two views of it: **Step by step** and **Map**. [More](docs/technical-reference.md#flow-step-by-step-path) |
 | Top bar | **Debug** | Run the model one small calculation at a time and look inside. Jump ahead, go back, stop where you choose, open any table of numbers and edit it in a side copy |
 | Explore | **Overview** | A map of the whole model. Below it, its design and size, the model picker, your private workspace and files, and **Compare two models** |
 | Explore | **Tokens** | How text is cut into tokens and numbered, the vocabulary and the chat template |
@@ -96,7 +96,7 @@ The tools sit in closed sections below the picture. Those under **Look inside a 
 
 ### How long is the walk in Flow?
 
-There are 47 possible steps in 8 chapters, and you see the ones that fit your model and text. The default model with the default chat text shows 46. The same model with plain text shows 45, because there is no chat format to explain. Small or different models show fewer. See [the counts](docs/technical-reference.md#flow-step-by-step-path).
+There are 45 possible steps in 8 chapters, and you see the ones that fit your model and text. The default model with the default chat text shows 44. The same model with plain text shows 43, because there is no chat format to explain. Small or different models show fewer. See [the counts](docs/technical-reference.md#flow-step-by-step-path).
 
 ## Where the numbers come from
 

@@ -495,7 +495,7 @@ export function InsideView({
         {title} <span>{subtitle}</span>
       </h1>
 
-      {/* Stacked glass sheet */}
+      {/* Stacked sheet */}
       <div className="fi-stack">
         <div className="fi-sheet" ref={sheetRef} data-waiting={j.waiting || undefined} aria-busy={j.waiting || empty || undefined} style={empty ? { minHeight: tall.current } : undefined}>
           {j.late && createPortal(<p className="fi-late" role="status">Getting head {j.late.to}. Still showing head {j.late.from}.</p>, document.body)}

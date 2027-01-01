@@ -7,10 +7,9 @@ import { load, close } from "./load.mjs";
 
 const { resolveStopReason, views } = await load("/src/flow/walk/choose.tsx");
 const { JourneyProvider, traitsOf } = await load("/src/flow/journey/data.ts");
-const { ScoresVisual, MemoryVisual } = await load("/src/flow/journey/visuals.tsx");
 const { stepFor } = await load("/src/flow/journey/steps.tsx");
 const R = await load("/src/flow/glass/scoreRows.tsx");
-const { ScoresPage, moreLabel } = await load("/src/flow/glass/ScoresPage.tsx");
+const { moreLabel } = await load("/src/flow/glass/ScoresPage.tsx");
 const { DrawPage } = await load("/src/flow/glass/DrawPage.tsx");
 const { StoppingPage } = await load("/src/flow/glass/StoppingPage.tsx");
 const { CachePage } = await load("/src/flow/glass/CachePage.tsx");
@@ -113,8 +112,6 @@ test("with looks ahead allowed, the cache picture never says one token is enough
   assert.match(fine, one); assert.match(fine, /aria-label="1 token to work out next instead of 6"/);
   assert.doesNotMatch(ahead, one); assert.match(ahead, /aria-label="6 tokens to work out for an exact answer"/);
   assert.match(ahead, /aria-label="0 sets of keys and values are kept\. Tokens can look ahead/); assert.match(plain(ahead), /K\s?\?/);
-  assert.match(plain(show(run(), MemoryVisual)), one);
-  assert.doesNotMatch(plain(show(run({ flow: { cache_warning: "ahead" } }), MemoryVisual)), /\b1 new token/);
 });
 
 /* ------------------------------------------------------------------ 6: layers that differ */
@@ -129,12 +126,4 @@ test("Model facts counts each kind of layer and names the experts", () => {
   assert.match(said([...dense(0), ...dense(1)]), /^Each of the 2 layers holds 500 learned numbers/);
   const facts = plain(show(run(), ModelFacts, { weights: W.summarizeWeights(mixed), loading: false }));
   assert.match(facts, /not all built the same way/); assert.doesNotMatch(facts, /Other ·/); assert.match(facts, /MLP, with its experts · 970/);
-});
-
-/* ------------------------------------------------------------------ 7: one sum, one picture */
-test("the small and the full Scores page draw the same bars in the same order", () => {
-  const bars = (html) => html.slice(html.indexOf('class="fa-rows"')).match(/<i style="[^"]*"/g);
-  const j = run(), small = bars(show(j, ScoresVisual)), full = bars(show(j, ScoresPage)).slice(0, small.length);
-  assert.equal(small.length, 5); assert.deepEqual(small, full);
-  assert.ok(small.some((s) => /left:0%/.test(s)) && small.some((s) => !/left:0%/.test(s)), "bars go both ways from zero");
 });

@@ -1195,6 +1195,52 @@ const EDGE_CASES = {
     } finally { await b.close(); }
   },
 
+  /** Every layer, the lists of layers and the attention page give one answer to “where does this layer look?”. */
+  async "one-story"(ctx, fail) {
+    const b = await startCase(ctx, { hash: "#flow/walk/every-layer", wait: ".we-screen" });
+    try {
+      const real = await b.ev(`__t.api('/flow').then((f) => {
+        const raw = atob(f.looks.w.b64), bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0)), scale = f.looks.w.dtype === 'f32' ? 1 : 0;
+        const w = scale ? new Float32Array(bytes.buffer) : Array.from(bytes, (x) => x / 255), T = f.tokens.length;
+        return f.looks.head.map((h, s) => { let a = 0; for (let i = 0; i < T; i++) if (w[s * T + i] > w[s * T + a]) a = i; return { i: a, raw: f.tokens[a].text, text: f.tokens[a].text.trim(), head: h[a] }; });
+      })`);
+      const slots = [0, 4, 13].filter((s) => s < real.length);
+      for (const slot of slots) {
+        await b.ev(`(() => { const d = document.querySelector('.we-chart'); d.focus(); d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })); })()`);
+        for (let i = 0; i < slot; i++) {
+          await b.ev(`document.querySelector('.we-chart').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+          await wait(20);
+        }
+        await b.until(`document.querySelector('.we-chart')?.getAttribute('aria-valuenow') === '${slot}'`, 5000);
+        await wait(180);
+        const said = await b.ev(`document.querySelector('.we-look')?.innerText || ''`);
+        const raw = real[slot].raw;
+        const want = real[slot].text || (/[\r\n]/.test(raw) ? "a line break" : /^ +$/.test(raw) ? (raw.length === 1 ? "a space" : `${raw.length} spaces`) : "part of a character");
+        if (!said.includes(want)) fail(`layer ${slot}: “It looks back” never names “${want}”: ${said}`);
+        const hm = /head (\d+) gives it/.exec(said);
+        if (!hm || Number(hm[1]) !== real[slot].head) fail(`layer ${slot}: “It looks back” says head ${hm?.[1] ?? "?"}, the numbers say ${real[slot].head}`);
+        // Open the attention page for this layer from the steps that follow it.
+        await b.ev(`document.querySelector('.we-open')?.click()`);
+        await waitWalkReady(b, "level");
+        await b.ev(`document.querySelector('.w-about')?.click()`);
+        await b.until(`document.querySelector('[data-part-view="norm1"]')`, 12000);
+        await wait(250);
+        await b.ev(`[...document.querySelectorAll('.fi-crumb button')].find((x) => /^Layer /.test(x.textContent.trim()))?.click()`);
+        await b.until(`document.querySelector('[data-part-view="layer"]')`, 12000);
+        await wait(250);
+        await b.ev(`document.querySelector('.fi-node-attn')?.click()`);
+        await b.until(`document.querySelector('[data-part-view="attention"] [data-testid="attn-head"]')`, 12000);
+        await wait(250);
+        const got = await b.ev(`document.querySelector('[data-testid="attn-head"]')?.value`);
+        if (got !== String(real[slot].head)) fail(`layer ${slot}: attention page opens on head ${got}, “It looks back” said ${real[slot].head}`);
+        await b.ev(`location.hash = '#flow/walk/every-layer'`);
+        await b.until(`document.querySelector('.we-screen')`, 12000);
+        await wait(350);
+      }
+      if (b.errs.length) fail(b.errs.slice(0, 2).join(" | "));
+    } finally { await b.close(); }
+  },
+
   /** “↵” means nothing to someone who has not met it, so each screen says what it is where it first comes up in a sentence. */
   async "line-break"(ctx, fail) {
     const b = await startCase(ctx, { hash: "#flow/transformer", wait: view("transformer"), w: 390, h: 844 });

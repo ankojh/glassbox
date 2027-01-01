@@ -42,7 +42,7 @@ const bookmark = (value) => {
 const text = (html) => html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 const full = {
   attention: true, chat: true, several: true, rope: true, learnedPlaces: true,
-  norm: true, causal: true, neurons: true, below: true, above: true, heads: true,
+  norm: true, causal: true, neurons: true, heads: true,
 };
 const at = (steps, id) => P.progressOf(steps, steps.find((s) => s.id === id));
 

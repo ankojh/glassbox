@@ -10,7 +10,7 @@ after(close);
 
 const full = {
   attention: true, chat: true, several: true, rope: true, learnedPlaces: true,
-  norm: true, causal: true, neurons: true, below: true, above: true, heads: true,
+  norm: true, causal: true, neurons: true, heads: true,
 };
 test("the script runs in order and every part and quiz exists", () => {
   const all = P.stepsFor(full);
@@ -44,7 +44,7 @@ test("step links never open identically named glass parts", () => {
 
 test("missing steps move forward to the next available step", () => {
   const short = P.stepsFor({ ...full, chat: false, several: false, rope: false, heads: false,
-    norm: false, causal: false, neurons: false, above: false, below: false });
+    norm: false, causal: false, neurons: false });
   for (const [id, to] of Object.entries({ speakers: "pieces", places: "places", needed: "plan", level: "query",
     position: "score", reach: "scores", mask: "shares", heads: "join", bend: "fold" })) {
     assert.equal(short[P.placeIn(short, id)].id, to);

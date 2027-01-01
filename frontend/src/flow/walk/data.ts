@@ -100,7 +100,7 @@ export function useWalk(j: Journey, opened: Opened, requested: StepId, sketch: R
     chat: Boolean(j.turns), several: T > 1, rope: j.model.rope && ins?.rope.enabled !== false, learnedPlaces: j.model.learnedPlaces,
     norm: ins?.norm1.enabled !== false, causal: ins?.mask.causal !== false, attention,
     neurons: layerHasNeurons,
-    below: opened.slot > 0, above: opened.slot < j.nLayers - 1, heads: j.model.heads > 1,
+    below: opened.slot > 0, heads: j.model.heads > 1,
   };
   const baseSteps = stepsFor(baseHas);
   const baseChapter = baseSteps[placeIn(baseSteps, requested)].ch;

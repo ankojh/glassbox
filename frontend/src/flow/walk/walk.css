@@ -1,10 +1,11 @@
-/* The page shares the colours and type of the parts behind the glass. */
+/* The page shares the colours and type of the part pages. */
 .w-root { container: walk / inline-size; color: var(--fi-ink); font-size: 17px; line-height: 1.45; letter-spacing: -.022em; overflow-wrap: anywhere; }
 .w-root :where(button), .w-modes button { background: none; border: 0; padding: 0; letter-spacing: inherit; cursor: pointer; }
 .w-root button:disabled { cursor: default; opacity: .55; }
 .w-root a, .w-modes a, .w-quiet { text-decoration: none; color: var(--fi-link); }
 .w-root :is(a, button, select, summary, input, textarea, [tabindex="0"]):focus-visible, .w-views :focus-visible { outline: 3px solid var(--fi-blue); outline-offset: 2px; }
 .w-root h1:focus { outline: none; }
+.w-root .w-quiet { min-height: 24px; }
 .w-quiet:hover:not(:disabled), .w-again:hover, .w-steps a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .w-note { color: var(--fi-mute); font-size: 15px; letter-spacing: -.01em; }
 .w-top, .w-scene-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; font-size: 14px; }

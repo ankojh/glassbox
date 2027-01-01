@@ -2,10 +2,8 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Line } from "@react-three/drei";
 import { DoubleSide } from "three";
 import { percent } from "../glass/moments";
-import { quotedWord } from "../glass/partShared";
 import type { Guess } from "../journey/data";
 import { layerName } from "../layerOrder";
-import type { Walk } from "./data";
 import { Slider, Switch } from "./kit";
 import { fmtSigned, sharedAbsScale } from "./math";
 import { Boxes, Scene, SignedSeries3D, Tag, useColors, type Box, type LegendItem, type ListRow, type V3 } from "./scene";
@@ -55,14 +53,6 @@ export type ResidualAdditionProps = {
 
 const shortNum = (n: number, digits = 3) => fmtSigned(n, digits);
 const normFmt = (n: number) => (Number.isFinite(n) ? (Math.abs(n) >= 10 ? n.toFixed(1) : n.toFixed(2)) : "—");
-const pctExact = (p: number) => {
-  if (!Number.isFinite(p)) return "—";
-  if (p === 1) return "100%";
-  if (p === 0) return "0%";
-  if (p > 0 && p < 1e-4) return "<0.01%";
-  if (p < 0.01) return `${(p * 100).toFixed(2)}%`;
-  return percent(p);
-};
 
 export function checkSampleEquality(sample: readonly [number, number, number][]) {
   const mismatches = sample.map(([b, u, a]) => {
@@ -557,187 +547,6 @@ export function HeadJoin3D({
           }
         />
       )}
-    </div>
-  );
-}
-
-/**
- * Shared 2D layer trend showing intermediate best guess probability (grey)
- * and final favourite probability (blue) across Embedding + all execution slots.
- * Syncs with `TowerPicture` / `TowerControls` in `the-rest` and `whole-way`,
- * and serves as the primary chart in `why-more`.
- */
-export function LayerTrend2D({
-  W,
-  flowIndex,
-  onPickFlowIndex,
-  minFlowIndex = 0,
-  maxFlowIndex,
-  compact = false,
-  showControls = false,
-}: {
-  W: Walk;
-  /** Index in `flow.layers`: 0 = Embedding, 1..N = execution slots 0..N-1. */
-  flowIndex: number;
-  onPickFlowIndex: (idx: number) => void;
-  minFlowIndex?: number;
-  maxFlowIndex?: number;
-  compact?: boolean;
-  showControls?: boolean;
-}) {
-  const { flow } = W.j;
-  const maxIdx = Math.max(0, flow.layers.length - 1);
-  const lo = Math.max(0, Math.min(maxIdx, minFlowIndex));
-  const hi = Math.max(lo, Math.min(maxIdx, maxFlowIndex ?? maxIdx));
-  const at = Math.max(0, Math.min(maxIdx, flowIndex));
-  const customOrder = isCustomLayerOrder(flow.layers);
-  const winnerText = quotedWord(flow.final.winner.text);
-  const winnerId = flow.final.winner.id;
-  const row = flow.layers[at];
-  const best = row.guess;
-  const favP = row.final_p;
-  const sameAsFinal = best.id === winnerId;
-  const rawMax = Math.max(0, ...flow.layers.map((l) => Math.max(l.guess.p, l.final_p)));
-  const hasScale = rawMax > 0;
-  const scale = hasScale ? rawMax : 1;
-  const lbl = (i: number) => stopLabel(flow.layers, i);
-  const shortLbl = (i: number) => shortStopLabel(flow.layers, i);
-
-  return (
-    <div className={`w-trend${compact ? " is-compact" : ""}`}>
-      <div className="w-trend-head">
-        <span className="w-trend-title">
-          {compact ? `Readout trend · ${lbl(at)}` : "If the model stopped here"}
-        </span>
-        {customOrder && (
-          <span className="w-res-chip">Custom order · execution slots</span>
-        )}
-      </div>
-
-      <div className="w-trend-readout" aria-live="polite">
-        <div>
-          <small>{at === 0 ? "At embedding" : `After ${lbl(at)}`}: first place</small>
-          <b>{quotedWord(best.text)} · {pctExact(best.p)}</b>
-        </div>
-        <div className="is-fav">
-          <small>Final favourite ({winnerText})</small>
-          <b>{pctExact(favP)}</b>
-        </div>
-      </div>
-
-      <div className="w-trend-chart" role="group" aria-label="Intermediate guess and final favourite chance at each stop">
-        {flow.layers.map((l, i) => {
-          const inRange = i >= lo && i <= hi;
-          const active = i === at;
-          const guessH = hasScale && l.guess.p > 0 ? (100 * l.guess.p) / scale : 0;
-          const favH = hasScale && l.final_p > 0 ? (100 * l.final_p) / scale : 0;
-          return (
-            <button
-              key={i}
-              type="button"
-              disabled={!inRange}
-              className={`${active ? "is-active " : ""}${!inRange ? "is-out" : ""}`.trim()}
-              aria-pressed={active}
-              title={`${lbl(i)}: top ${quotedWord(l.guess.text)} ${pctExact(l.guess.p)} · ${winnerText} ${pctExact(l.final_p)}`}
-              aria-label={`${lbl(i)}. First place ${quotedWord(l.guess.text)}, ${pctExact(l.guess.p)}. Chance of ${winnerText} is ${pctExact(l.final_p)}.${!inRange ? " Outside selectable range." : ""}`}
-              onClick={() => onPickFlowIndex(i)}
-            >
-              <i className="bar-guess" style={{ height: `${guessH}%` }} />
-              <i className="bar-fav" style={{ height: `${favH}%` }} />
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="w-trend-axis" aria-hidden="true">
-        <span>{shortLbl(0)}</span>
-        {flow.layers.length > 3 && <span>{shortLbl(Math.floor(maxIdx / 2))}</span>}
-        {flow.layers.length > 1 && <span>{shortLbl(maxIdx)}</span>}
-      </div>
-
-      <ul className="w-trend-legend" aria-label="Trend chart key">
-        <li><i className="is-guess" aria-hidden="true" />Top guess if stopped here</li>
-        <li><i className="is-fav" aria-hidden="true" />Final favourite ({winnerText})</li>
-        {lo > 0 && <li><i className="is-out" aria-hidden="true" />Outside current range</li>}
-      </ul>
-
-      {!compact && <LayerTrendExplain W={W} flowIndex={at} />}
-
-      {showControls && lo < hi && (
-        <LayerTrendControls W={W} flowIndex={at} onPickFlowIndex={onPickFlowIndex} minFlowIndex={lo} maxFlowIndex={hi} />
-      )}
-    </div>
-  );
-}
-
-/** What the chosen stop means, and the scale of the bars. Compact charts put it in a fold. */
-export function LayerTrendExplain({ W, flowIndex }: { W: Walk; flowIndex: number }) {
-  const { flow } = W.j;
-  const maxIdx = Math.max(0, flow.layers.length - 1), at = Math.max(0, Math.min(maxIdx, flowIndex));
-  const { guess: best, final_p: favP } = flow.layers[at];
-  const winnerText = quotedWord(flow.final.winner.text);
-  const rawMax = Math.max(0, ...flow.layers.map((l) => Math.max(l.guess.p, l.final_p)));
-  return (
-    <p className="w-note w-trend-explain">
-      {at === maxIdx ? (
-        <>This is the final stop ({stopLabel(flow.layers, at)}). The readout here matches the model’s actual prediction, {winnerText} ({pctExact(favP)}).</>
-      ) : best.id === flow.final.winner.id ? (
-        <>{winnerText} is already in first place at {stopLabel(flow.layers, at)} ({pctExact(favP)}), though later layers still adjust the notes before the real finish.</>
-      ) : (
-        <>Intermediate guess ({quotedWord(best.text)}) differs from the final winner ({winnerText}): reading notes early applies the final output head before the remaining layers run.</>
-      )}{" "}
-      {rawMax > 0 ? `Bar height runs linearly from 0% to ${pctExact(rawMax)}.` : "All recorded chances are 0%."}
-    </p>
-  );
-}
-
-/** Slider and step buttons synced with `LayerTrend2D`, kept separate so steps can fold them away. */
-export function LayerTrendControls({
-  W,
-  flowIndex,
-  onPickFlowIndex,
-  minFlowIndex = 0,
-  maxFlowIndex,
-}: {
-  W: Walk;
-  flowIndex: number;
-  onPickFlowIndex: (idx: number) => void;
-  minFlowIndex?: number;
-  maxFlowIndex?: number;
-}) {
-  const { flow } = W.j;
-  const maxIdx = Math.max(0, flow.layers.length - 1);
-  const lo = Math.max(0, Math.min(maxIdx, minFlowIndex));
-  const hi = Math.max(lo, Math.min(maxIdx, maxFlowIndex ?? maxIdx));
-  const at = Math.max(lo, Math.min(hi, flowIndex));
-  const customOrder = isCustomLayerOrder(flow.layers);
-  const lbl = (i: number) => stopLabel(flow.layers, i);
-  const shortLbl = (i: number) => shortStopLabel(flow.layers, i);
-  if (lo >= hi) return null;
-  return (
-    <div className="w-trend-controls">
-      <Slider
-        label={customOrder ? "Execution stop" : "Read the notes at"}
-        value={at}
-        min={lo}
-        max={hi}
-        format={lbl}
-        onChange={onPickFlowIndex}
-      />
-      <div className="w-step-btns" role="group" aria-label="Step through stops">
-        <button type="button" className="w-quiet" disabled={at <= lo} onClick={() => onPickFlowIndex(lo)}>
-          ⏮ {lo === 0 ? "Embedding" : shortLbl(lo)}
-        </button>
-        <button type="button" className="w-quiet" disabled={at <= lo} onClick={() => onPickFlowIndex(at - 1)}>
-          ← Back
-        </button>
-        <button type="button" className="w-quiet" disabled={at >= hi} onClick={() => onPickFlowIndex(at + 1)}>
-          Next →
-        </button>
-        <button type="button" className="w-quiet" disabled={at >= hi} onClick={() => onPickFlowIndex(hi)}>
-          Last ⏭
-        </button>
-      </div>
     </div>
   );
 }

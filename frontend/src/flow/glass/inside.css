@@ -14,7 +14,7 @@
 .flow-controls { position: absolute; right: 0; top: 0; z-index: 3; }
 /* On a phone the line at the top is taken by the path, so this sits at the bottom of the screen. */
 @media (max-width: 720px) { .flow-controls { position: fixed; top: auto; right: 12px; bottom: 12px; padding: 6px 12px; border-radius: 999px; background: var(--panel, light-dark(#fff, #1c1d22)); box-shadow: 0 2px 12px rgba(0, 0, 0, .18); } }
-.fi-root, .closer, .jr-player, .w-root, .w-modes {
+.fi-root, .w-root, .w-modes {
   --fi-page: light-dark(#f5f5f7, #08090b);
   --fi-ink: light-dark(#1d1d1f, #f5f5f7);
   --fi-mute: light-dark(#636368, #a1a1a6);
@@ -109,7 +109,7 @@
   font-weight: 500;
 }
 
-/* Stacked glass sheet */
+/* Stacked sheet */
 .fi-stack {
   position: relative;
   padding-top: 38px;
@@ -240,14 +240,6 @@
   font-size: 14px;
   line-height: 1.38;
   letter-spacing: -.01em;
-}
-.fi-tile-meta {
-  color: var(--fi-ink);
-  font-size: 13px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  opacity: .86;
-  margin-top: 2px;
 }
 .fi-m {
   height: 44px;
@@ -1476,20 +1468,9 @@
   gap: 12px;
   min-width: 0;
 }
-.fi-grid.cols-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
 .fi-grid.cols-1 {
   grid-template-columns: minmax(0, 1fr);
 }
-.fi-grid-num {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fi-mute);
-  letter-spacing: .01em;
-  text-transform: uppercase;
-}
-
 /* Lit attention words strip */
 .fi-words {
   display: flex;
@@ -1542,43 +1523,6 @@
 [data-part-view="scores"] .jr-bar.on .jr-track i {
   background: var(--fi-spark);
   opacity: 1;
-}
-
-.fi-rows {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 8px 14px;
-  align-items: center;
-  font-size: 16px;
-}
-.fi-rows b {
-  font-weight: 500;
-  max-width: 12em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.fi-rows .fi-track {
-  height: 12px;
-  border-radius: 6px;
-  background: light-dark(#edeff4, #25272d);
-  overflow: hidden;
-}
-.fi-rows .fi-track i {
-  display: block;
-  height: 100%;
-  border-radius: 6px;
-  background: light-dark(#aeb8cc, #59657c);
-}
-.fi-rows .fi-track.hot i {
-  background: var(--fi-spark);
-}
-.fi-rows em {
-  font-style: normal;
-  font-variant-numeric: tabular-nums;
-  color: var(--fi-mute);
-  min-width: 3.4em;
-  text-align: right;
 }
 
 /* Picture stage inside a part page */
@@ -1657,34 +1601,6 @@
 .fi-sec-body code {
   font: 500 .88em ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--fi-ink);
-}
-
-/* Multi-step parts show each step under its own clear heading */
-.fi-step-block {
-  display: grid;
-  gap: 18px;
-  min-width: 0;
-}
-.fi-step-block + .fi-step-block {
-  padding-top: 22px;
-  border-top: 1px solid var(--fi-edge);
-}
-.fi-step-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-}
-.fi-step-head h2 {
-  font-size: 22px;
-  line-height: 1.2;
-  letter-spacing: -.024em;
-  font-weight: 600;
-  margin: 0;
-}
-.fi-step-head small {
-  font-size: 14px;
-  color: var(--fi-mute);
 }
 
 /* Flatten existing station cards inside "Change it" so controls look native */
@@ -2046,8 +1962,7 @@
     font-size: 13.5px;
   }
   .fi-two,
-  .fi-grid,
-  .fi-grid.cols-2 {
+  .fi-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .fi-btn {
@@ -4939,7 +4854,7 @@ button.fw-chip:hover:not(:disabled):not(.on) {
   flex: none;
 }
 
-/* Return-to-tour bar shown when opening a part page from inside a guided tour. */
+/* The Flow views bar on the map and part pages. */
 .fi-tour-bar {
   display: flex;
   align-items: center;
@@ -5064,12 +4979,6 @@ button.fw-chip:hover:not(:disabled):not(.on) {
   font-size: 15px;
   color: var(--fi-mute);
 }
-.jr-tour-actions {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-
 @container (max-width: 600px) {
   .fi-way {
     position: sticky;

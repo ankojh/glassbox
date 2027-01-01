@@ -5,9 +5,9 @@ import type { Slice } from "./out";
 import { cleanWord, quotedWord } from "./partShared";
 
 /*
- * Leaf picture components shared by the part pages, the Look closer rows, and the tours.
+ * Leaf picture components shared by the part pages and the walk.
  * Kept free of imports from journey/steps, journey/Tutorials, and journey/visuals so
- * both glass/ and journey/ can import from here without creating a module cycle.
+ * the part pages and the walk can import from here without creating a module cycle.
  */
 
 /** A number with a true minus sign. */

@@ -490,7 +490,7 @@ test("resolveNeuron never attaches the detailed breakdown to a different neuron"
 /* ---------------------------------------------------------------- plan.ts: every conditional step */
 const FULL = {
   attention: true, chat: true, several: true, rope: true, learnedPlaces: true,
-  norm: true, causal: true, neurons: true, below: true, above: true, heads: true,
+  norm: true, causal: true, neurons: true, heads: true,
 };
 const ids = (h) => P.stepsFor(h).map((s) => s.id);
 const conditional = P.STEPS.filter((s) => s.when).map((s) => s.id);
@@ -514,9 +514,6 @@ for (const [flag, expected] of Object.entries(gates)) {
 }
 test("attention gates the layer step and its chapter, not the neighbours", () => {
   assert.ok(ids(FULL).includes("every-layer"));
-  assert.ok(ids({ ...FULL, above: false }).includes("every-layer"));
-  assert.ok(ids({ ...FULL, below: false }).includes("every-layer"));
-  assert.ok(ids({ ...FULL, below: false, above: false }).includes("every-layer"), "every-layer depends on attention, not on neighbours");
   const none = P.stepsFor({ ...FULL, attention: false });
   assert.deepEqual([...new Set(none.map((s) => s.ch))], ["job", "numbers", "choose", "again"]);
   assert.ok(!none.some((s) => ["query", "think", "up-to-here", "every-layer"].includes(s.id)));
@@ -547,7 +544,7 @@ test("single token, single head and single layer shapes read sensibly", () => {
   assert.ok(!singleToken.includes("needed") && !singleToken.includes("reach") && singleToken.includes("query"));
   const singleHead = ids({ ...FULL, heads: false });
   assert.ok(!singleHead.includes("heads") && singleHead.includes("join"));
-  const tiny = ids({ ...FULL, below: false, above: false, several: false, heads: false });
+  const tiny = ids({ ...FULL, several: false, heads: false });
   assert.ok(tiny.includes("think") && tiny.includes("recap"));
   assert.equal(conditional.length, new Set(conditional).size);
   assert.equal(conditional.length, 15, "15 steps carry their own `when` gate; the rest only depend on attention");
