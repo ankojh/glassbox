@@ -2596,6 +2596,32 @@ def _slugify(name: str) -> str:
     return (s[:28] or "model")
 
 
+def _is_scratch_trained_meta(meta: Mapping[str, Any] | None) -> bool:
+    return bool(
+        isinstance(meta, Mapping)
+        and meta.get("source") == "scratch_training"
+        and meta.get("trained") is True
+        and meta.get("untrained") is False
+        and int(meta.get("training_steps") or 0) > 0
+    )
+
+
+def _format_scratch_training_label(trained: Mapping[str, Any]) -> str:
+    t_rounds = int(trained.get("rounds") or 0)
+    t_title = str(trained.get("text_title") or "your text")
+    t_size = str(trained.get("size_label") or trained.get("size") or "")
+    t_secs = trained.get("seconds")
+    label = (
+        f"trained from scratch on {t_title}"
+        + (f" ({t_size})" if t_size else "")
+        + f" for {t_rounds:,} rounds"
+        + (f" in {float(t_secs):g} seconds" if isinstance(t_secs, (int, float)) else "")
+    )
+    if trained.get("edited"):
+        label += ", then edited"
+    return label
+
+
 class BuiltModelStore:
     """Owner-private immutable checkpoints below one workspace directory.
 
@@ -2706,6 +2732,18 @@ class BuiltModelStore:
         meta = self._read_meta(model_id)
         if meta is None:
             return None
+        is_trained = _is_scratch_trained_meta(meta)
+        raw_labels = meta.get("labels") if isinstance(meta.get("labels"), Mapping) else {}
+        scratch_meta = copy.deepcopy(dict(meta["scratch_training"])) if is_trained and isinstance(meta.get("scratch_training"), Mapping) else None
+        training_label = (
+            str(raw_labels.get("training"))
+            if is_trained and raw_labels.get("training")
+            else (
+                "untrained: randomly initialized from scratch; snapshot includes workspace weight edits, still no training performed"
+                if meta.get("live_edit_snapshot") else
+                "untrained: randomly initialized from scratch; no training or fine-tuning was performed"
+            )
+        )
         # Re-shape as a small untrusted-data-safe public dict (no object identity fields).
         out = {
             "schema": PROVENANCE_SCHEMA,
@@ -2714,10 +2752,11 @@ class BuiltModelStore:
             "name": str(meta.get("name") or model_id),
             "family": str(meta.get("family") or ""),
             "preset": str(meta.get("preset") or ""),
-            "source": "builder_from_scratch",
-            "trained": False,
-            "untrained": True,
-            "training_steps": 0,
+            "source": "scratch_training" if is_trained else "builder_from_scratch",
+            "trained": is_trained,
+            "untrained": not is_trained,
+            "training_steps": int(meta.get("training_steps") or 0) if is_trained else 0,
+            "scratch_training": scratch_meta,
             "seed": meta.get("seed"),
             "initializer": copy.deepcopy(meta.get("initializer")) if isinstance(meta.get("initializer"), Mapping) else None,
             "created_at": meta.get("created_at"),
@@ -2734,11 +2773,7 @@ class BuiltModelStore:
             "weights_policy": meta.get("weights_policy"),
             "remapped_from": copy.deepcopy(meta.get("remapped_from")) if isinstance(meta.get("remapped_from"), Mapping) else None,
             "labels": {
-                "training": (
-                    "untrained: randomly initialized from scratch; snapshot includes workspace weight edits, still no training performed"
-                    if meta.get("live_edit_snapshot") else
-                    "untrained: randomly initialized from scratch; no training or fine-tuning was performed"
-                ),
+                "training": training_label,
                 "storage": "owner-private workspace checkpoint files (mode 0600, atomic stage+rename)",
             },
         }
@@ -2770,12 +2805,13 @@ class BuiltModelStore:
             mid = child.name
             meta = self._read_meta(mid)
             prov = self.provenance(mid)
+            is_trained = bool(prov and prov.get("trained"))
             try:
                 info = reg.inspect_path(child, model_id=mid)
             except Exception as exc:
                 out.append({
                     "id": mid, "name": (prov or {}).get("name") or mid, "built": True,
-                    "source": "workspace_builder", "untrained": True, "trained": False,
+                    "source": "workspace_builder", "untrained": not is_trained, "trained": is_trained,
                     "provenance": prov, "compatible": False, "loadable": False,
                     "reasons": [{"code": "inspect_failed", "message": f"{type(exc).__name__}"}],
                     "fingerprint": None, "config": {}, "weights": {}, "tokenizer": {}, "estimate": {},
@@ -2787,13 +2823,20 @@ class BuiltModelStore:
                 "built": True,
                 "source": "workspace_builder",
                 "owner_private": True,
-                "untrained": True,
-                "trained": False,
+                "untrained": not is_trained,
+                "trained": is_trained,
                 "provenance": prov,
                 "builder": prov,
                 "created_at": (prov or {}).get("created_at") or meta.get("created_at") if meta else None,
                 "files": self.files_manifest(mid),
             })
+            if is_trained and isinstance((prov or {}).get("scratch_training"), Mapping):
+                entry["training_status"] = "locally_trained"
+                entry["local_training"] = {
+                    "source": "scratch_training",
+                    "updates": int((prov or {}).get("training_steps") or 0),
+                    **copy.deepcopy(dict(prov["scratch_training"])),
+                }
             # Add human friendly builder name for catalog display without exposing paths.
             entry["name"] = (prov or {}).get("name") or mid
             out.append(entry)
@@ -2803,7 +2846,8 @@ class BuiltModelStore:
     def save_checkpoint(self, *, name: str, spec: Mapping[str, Any], resolved: Mapping[str, Any],
                         config: Mapping[str, Any], tokenizer: Mapping[str, Any],
                         tensors: Mapping[str, torch.Tensor], distributions: Mapping[str, Any],
-                        preset: str = "", extra_provenance: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                        preset: str = "", extra_provenance: Mapping[str, Any] | None = None,
+                        trained: Mapping[str, Any] | None = None) -> dict[str, Any]:
         with self._lock:
             models_dir = self._check_models_dir(create=True)
             # serialize payloads deterministically
@@ -2869,6 +2913,28 @@ class BuiltModelStore:
                             continue
                         else:
                             provenance[k] = copy.deepcopy(v)
+                if trained is not None:
+                    t_rounds = int(trained.get("rounds") or 0)
+                    t_title = str(trained.get("text_title") or "your text")
+                    t_size = str(trained.get("size_label") or trained.get("size") or "")
+                    t_secs = trained.get("seconds")
+                    provenance["source"] = "scratch_training"
+                    provenance["trained"] = True
+                    provenance["untrained"] = False
+                    provenance["training_steps"] = t_rounds
+                    st_rec: dict[str, Any] = {
+                        "text_id": str(trained.get("text_id") or ""),
+                        "text_title": t_title,
+                        "size": str(trained.get("size") or ""),
+                        "size_label": t_size,
+                        "rounds": t_rounds,
+                        "seconds": float(t_secs) if isinstance(t_secs, (int, float)) else None,
+                        "held_out_loss": float(trained["held_out_loss"]) if isinstance(trained.get("held_out_loss"), (int, float)) else None,
+                    }
+                    if trained.get("edited"):
+                        st_rec["edited"] = True
+                    provenance["scratch_training"] = st_rec
+                    provenance["labels"]["training"] = _format_scratch_training_label(st_rec)
                 meta_bytes = json.dumps(provenance, ensure_ascii=True, allow_nan=False, sort_keys=True, indent=2).encode("utf-8")
                 WSMOD._atomic_write(staging / BUILDER_META_FILE, meta_bytes, mode=0o600)
                 # Validate through the same registry path used for activation before making it visible.
@@ -2891,23 +2957,25 @@ class BuiltModelStore:
                         os.close(dfd)
                 except Exception:
                     pass
+                saved_prov = self.provenance(model_id)
+                is_trained = bool(saved_prov and saved_prov.get("trained"))
                 return {
                     "model_id": model_id,
                     "name": name,
                     "saved": True,
-                    "untrained": True,
-                    "trained": False,
+                    "untrained": not is_trained,
+                    "trained": is_trained,
                     "weight_digest": wdigest,
                     "config_digest": cdigest,
                     "safetensors_sha256": sf_sha,
                     "params": int(sum(t.numel() for t in tensors.values())),
                     "tensor_count": len(tensors),
                     "files": self.files_manifest(model_id),
-                    "provenance": self.provenance(model_id),
+                    "provenance": saved_prov,
                     "registry": check,
                     "labels": {
                         "storage": "owner-private durable workspace checkpoint: mode 0700 directory, 0600 files, staged + atomically renamed",
-                        "training": "untrained: randomly initialized from scratch; no training performed",
+                        "training": (saved_prov or {}).get("labels", {}).get("training") or "untrained: randomly initialized from scratch; no training performed",
                     },
                 }
             except BuilderError:
@@ -2985,7 +3053,11 @@ class BuiltModelStore:
             "download": f"/api/builder/models/{model_id}/export",
             "labels": {
                 "export": "explicit download of the stored config.json, tokenizer.json, model.safetensors and provenance; safe checkpoint files only",
-                "untrained": "randomly initialized from scratch; no training performed",
+                **(
+                    {"training": prov["labels"]["training"]}
+                    if prov and prov.get("trained")
+                    else {"untrained": "randomly initialized from scratch; no training performed"}
+                ),
             },
         }
 
@@ -3461,13 +3533,21 @@ def create_edited_snapshot(store: BuiltModelStore, model: Any, model_id: str, *,
     if not _NAME_RE.match(out_name):
         out_name = "tiny-model-edited"
     modified = sorted(str(x) for x in (getattr(model, "modified", set()) or set()))
+    is_trained = _is_scratch_trained_meta(meta)
+    trained_meta = None
+    if is_trained and isinstance(meta.get("scratch_training"), Mapping):
+        trained_meta = {**copy.deepcopy(dict(meta["scratch_training"])), "edited": True}
     snap_extra: dict[str, Any] = {
         "snapshot_of": model_id,
         "edited_tensors": modified,
         "live_edit_snapshot": True,
         "labels": {
-            "training": "untrained: randomly initialized from scratch; snapshot includes workspace weight edits, still no training performed",
             "snapshot": "immutable new checkpoint saved from live edited weights; the original saved checkpoint is unchanged",
+            **(
+                {}
+                if trained_meta is not None
+                else {"training": "untrained: randomly initialized from scratch; snapshot includes workspace weight edits, still no training performed"}
+            ),
         },
     }
     for keep_key in ("vocab_binding", "weights_policy", "remapped_from"):
@@ -3476,7 +3556,7 @@ def create_edited_snapshot(store: BuiltModelStore, model: Any, model_id: str, *,
     saved = store.save_checkpoint(
         name=out_name, spec=spec, resolved=resolved, config=config, tokenizer=tokenizer,
         tensors=tensors, distributions=dist, preset=str(meta.get("preset") or "custom"),
-        extra_provenance=snap_extra,
+        extra_provenance=snap_extra, trained=trained_meta,
     )
     return {
         "saved": saved,

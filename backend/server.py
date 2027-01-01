@@ -140,6 +140,7 @@ from lab import loss as LOSSMOD  # noqa: E402
 from lab import backward as BACKMOD  # noqa: E402
 from lab import optimizer as OPTMOD  # noqa: E402
 from lab import fit as FITMOD  # noqa: E402
+from lab import scratch as SCRATCHMOD  # noqa: E402
 from lab import checkpoint as CHECKPOINTMOD  # noqa: E402
 from lab import evaluation as EVALMOD  # noqa: E402
 from lab import adapt as ADAPTMOD  # noqa: E402
@@ -575,12 +576,21 @@ def _workspace_builder_store(workspace_dir: str | Path) -> "BUILDERMOD.BuiltMode
 
 def _attach_builder_metadata(info: dict[str, Any], store: "BUILDERMOD.BuiltModelStore", model_id: str) -> dict[str, Any]:
     prov = store.provenance(model_id)
+    is_trained = bool(prov and prov.get("source") == "scratch_training" and prov.get("trained"))
     out = dict(info)
     out["id"] = model_id
     out["source"] = "workspace_builder"
     out["built"] = True
-    out["untrained"] = True
-    out["trained"] = False
+    out["untrained"] = not is_trained
+    out["trained"] = is_trained
+    if is_trained:
+        st = prov.get("scratch_training") if isinstance(prov.get("scratch_training"), Mapping) else {}
+        out["training_status"] = "locally_trained"
+        out["local_training"] = {
+            "source": "scratch_training",
+            "updates": int(prov.get("training_steps") or 0),
+            **copy.deepcopy(dict(st)),
+        }
     out["provenance"] = prov
     out["builder"] = prov or {
         "untrained": True, "trained": False, "training_steps": 0,
@@ -769,8 +779,17 @@ def _runtime_model_public(rt: Runtime) -> dict[str, Any]:
             "identity": "model_revision scopes requests, traces, breakpoints, tours and background jobs for this workspace",
             "training": (
                 (
-                    f"locally trained with {fit_updates} committed optimizer update(s) on a small local corpus; "
-                    "this is not a pretrained general model"
+                    (
+                        f"trained from scratch on {local_training.get('text_title') or 'your text'}"
+                        + (f" ({local_training.get('size_label') or local_training.get('size')})" if (local_training.get("size_label") or local_training.get("size")) else "")
+                        + f" for {fit_updates:,} rounds"
+                        + (f" in {float(local_training['seconds']):g} seconds" if isinstance(local_training.get("seconds"), (int, float)) else "")
+                        + (", then edited" if local_training.get("edited") else "")
+                        + "; this is not a pretrained general model"
+                        if (local_training or {}).get("source") == "scratch_training" else
+                        f"locally trained with {fit_updates} committed optimizer update(s) on a small local corpus; "
+                        "this is not a pretrained general model"
+                    )
                     if locally_trained else
                     "untrained: this model was randomly initialized from scratch by the builder; no training has been performed"
                 )
@@ -1440,6 +1459,12 @@ def _cleanup_workspace(ws: WorkspaceState) -> None:
     except Exception:
         pass
     _backward_release_ws(ws, "workspace_closed", wait_fit=True)
+    scratch_mgr = getattr(ws, "scratch_manager", None)
+    if scratch_mgr is not None:
+        try:
+            scratch_mgr.release_workspace("workspace_closed", wait=True)
+        except Exception:
+            pass
     try:
         ws.runtime.shutdown()
     except Exception:
@@ -1855,10 +1880,12 @@ def _model_unloaded_body(rt: Runtime) -> dict[str, Any]:
 
 
 _MODEL_UNLOADED_ALLOWED_EXACT = {"/api/info", "/api/state", "/api/workspace", "/api/workspace/open", "/api/workspace/delete"}
-_MODEL_UNLOADED_ALLOWED_PREFIXES = ("/api/model", "/api/models", "/api/builder", "/api/workspace/files", "/api/files", "/api/corpus", "/api/vocab", "/api/batch", "/api/loss", "/api/backward", "/api/optimizer", "/api/fit", "/api/checkpoints", "/api/eval", "/api/adapt", "/api/preference", "/api/distill", "/api/speculate", "/api/structured", "/api/retrieval", "/api/multimodal", "/api/runtime", "/api/lessons")
+_MODEL_UNLOADED_ALLOWED_PREFIXES = ("/api/model", "/api/models", "/api/builder", "/api/workspace/files", "/api/files", "/api/corpus", "/api/vocab", "/api/batch", "/api/loss", "/api/backward", "/api/optimizer", "/api/fit", "/api/scratch", "/api/checkpoints", "/api/eval", "/api/adapt", "/api/preference", "/api/distill", "/api/speculate", "/api/structured", "/api/retrieval", "/api/multimodal", "/api/runtime", "/api/lessons")
 _MODEL_STALE_EXEMPT_EXACT = {
     "/api/state", "/api/info", "/api/models", "/api/model/status", "/api/model/swap/cancel",
     "/api/workspace", "/api/workspace/open",
+    "/api/scratch", "/api/scratch/start", "/api/scratch/pause", "/api/scratch/resume",
+    "/api/scratch/stop", "/api/scratch/more", "/api/scratch/write", "/api/scratch/use",
 }
 
 
@@ -2412,6 +2439,29 @@ async def optimizer_error_handler(request: Request, exc: OPTMOD.OptimizerError):
         body["error"]["details"].setdefault("current_model_revision", int(rt.model_revision))
         body["error"]["recovery"]["model_revision"] = int(rt.model_revision)
     return JSONResponse(status_code=exc.status, content=body)
+
+
+@app.exception_handler(SCRATCHMOD.ScratchError)
+async def scratch_error_handler(request: Request, exc: SCRATCHMOD.ScratchError):
+    details = copy.deepcopy(dict(exc.details))
+    return JSONResponse(status_code=exc.status, content={
+        "ok": False,
+        "schema": SCRATCHMOD.SCRATCH_SCHEMA,
+        "version": SCRATCHMOD.SCRATCH_VERSION,
+        "detail": exc.message,
+        "error": {
+            "code": exc.code,
+            "message": exc.message,
+            "status": int(exc.status),
+            "details": details,
+            "recovery": {
+                "action": "fix_request" if int(exc.status) < 500 else "refresh_and_retry",
+                "reason": str(details.get("reason") or exc.code),
+                "retryable": bool(int(exc.status) >= 500),
+                "message": exc.message,
+            },
+        },
+    })
 
 
 @app.exception_handler(FITMOD.FitError)
@@ -3560,7 +3610,7 @@ def builder_models():
         "models": store.list_models(),
         "labels": {
             "isolation": "built checkpoints are stored only in this owner-private workspace directory; other owners and default registry roots cannot see them",
-            "training": "every model in this list is randomly initialized from scratch and untrained; no training has been performed",
+            "training": "models built here start untrained; models trained from scratch record their training details",
             "reload": "use /api/model/swap with the built model id to reload it at a new model revision",
         },
     }
@@ -3662,6 +3712,7 @@ def builder_snapshot(model_id: str, body: dict = Body(default={})):
             )
         with rt.S.lock:
             snap = BUILDERMOD.create_edited_snapshot(store, rt.model, model_id, name=name)
+        snap_prov = (snap.get("saved") or {}).get("provenance") or {}
         out = {
             "ok": True,
             "schema": BUILDERMOD.BUILDER_SCHEMA,
@@ -3678,7 +3729,11 @@ def builder_snapshot(model_id: str, body: dict = Body(default={})):
             "labels": {
                 "snapshot": "saved a new immutable owner-private checkpoint from the active built model's current weights (including workspace edits); the live model revision and original checkpoint are unchanged",
                 "reload": "use /api/model/swap or the Reload button with the new model id to load the edited snapshot",
-                "training": "still untrained: randomly initialized from scratch plus workspace edits; no training performed",
+                "training": (
+                    snap_prov["labels"]["training"]
+                    if snap_prov.get("trained") and (snap_prov.get("labels") or {}).get("training")
+                    else "still untrained: randomly initialized from scratch plus workspace edits; no training performed"
+                ),
             },
         }
         return out
@@ -5860,6 +5915,121 @@ def optimizer_close(body: dict = Body(default={})):
         out = _optimizer_manager(ws).close(body)
     out["live_weights_unchanged"] = True
     return _optimizer_bind(ws, out)
+
+
+# ------------------------------------------ fast training from scratch routes
+def _scratch_delete_if_unused(ws: WorkspaceState, model_id: str) -> bool:
+    store = _workspace_builder_store(ws.workspace_dir)
+    with _MODEL_DELETE_LOCK:
+        with _WORKSPACES_LOCK:
+            mine = [w for w in _WORKSPACES.values() if str(w.workspace_dir) == str(ws.workspace_dir)]
+        if any((w.model_swap or {}).get("target_model_id") == model_id or
+               (w.runtime.model_id == model_id and w.runtime.model_state != "unloaded") for w in mine):
+            return False
+        return store.remove_checkpoint(model_id)
+
+
+def _scratch_manager(ws: WorkspaceState) -> SCRATCHMOD.ScratchManager:
+    mgr = getattr(ws, "scratch_manager", None)
+    if mgr is None:
+        mgr = SCRATCHMOD.ScratchManager(
+            ws.workspace_dir,
+            delete_if_unused=lambda mid: _scratch_delete_if_unused(ws, mid),
+        )
+        ws.scratch_manager = mgr
+    return mgr
+
+
+def _scratch_meta(ws: WorkspaceState) -> dict[str, Any]:
+    rt = ws.runtime
+    return {
+        "model_revision": int(rt.model_revision),
+        "active": _runtime_model_public(rt),
+    }
+
+
+@app.get("/api/scratch")
+def scratch_get():
+    ws = current_workspace()
+    out = _scratch_manager(ws).overview()
+    out.update(_scratch_meta(ws))
+    return out
+
+
+@app.post("/api/scratch/start")
+def scratch_start(body: dict = Body(default={})):
+    ws = current_workspace()
+    run = _scratch_manager(ws).start(body if isinstance(body, dict) else {})
+    return {"ok": True, "run": run, **_scratch_meta(ws)}
+
+
+@app.post("/api/scratch/pause")
+def scratch_pause():
+    ws = current_workspace()
+    changed, run = _scratch_manager(ws).pause()
+    return {"ok": True, "changed": bool(changed), "run": run, **_scratch_meta(ws)}
+
+
+@app.post("/api/scratch/resume")
+def scratch_resume():
+    ws = current_workspace()
+    changed, run = _scratch_manager(ws).resume()
+    return {"ok": True, "changed": bool(changed), "run": run, **_scratch_meta(ws)}
+
+
+@app.post("/api/scratch/stop")
+def scratch_stop():
+    ws = current_workspace()
+    changed, run = _scratch_manager(ws).stop()
+    return {"ok": True, "changed": bool(changed), "run": run, **_scratch_meta(ws)}
+
+
+@app.post("/api/scratch/more")
+def scratch_more():
+    ws = current_workspace()
+    run = _scratch_manager(ws).more()
+    return {"ok": True, "run": run, **_scratch_meta(ws)}
+
+
+@app.post("/api/scratch/write")
+def scratch_write(body: dict = Body(default={})):
+    ws = current_workspace()
+    return _scratch_manager(ws).write(body if isinstance(body, dict) else {})
+
+
+@app.post("/api/scratch/use")
+def scratch_use(body: dict = Body(default={})):
+    if not isinstance(body, dict):
+        raise SCRATCHMOD.ScratchError("invalid_request", "Request body must be a JSON object.", status=400)
+    ws = current_workspace()
+    run = _scratch_manager(ws).require_run()
+    pub = run.public()
+    model_id = pub.get("model_id")
+    if pub["status"] not in ("finished", "failed") or not model_id:
+        raise SCRATCHMOD.ScratchError("invalid_state", "Wait for training to finish or stop it first.", status=409)
+    expected = _parse_expected_model_revision(body)
+    swap_id = body.get("swap_id")
+    if swap_id is not None and (not isinstance(swap_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", swap_id)):
+        raise SCRATCHMOD.ScratchError("invalid_request", "swap_id must be a short safe opaque id", status=400)
+    activation = _swap_workspace_model(ws, str(model_id), expected=expected, swap_id=swap_id)
+    run.mark_used(str(model_id))
+    run.cleanup_stale_models(keep_id=str(model_id))
+    out: dict[str, Any] = {
+        "ok": True,
+        "swapped": True,
+        "model_id": str(model_id),
+        "model_revision": activation.get("model_revision"),
+        "previous_model_revision": activation.get("previous_model_revision"),
+        "selection_persisted": activation.get("selection_persisted"),
+        "active": activation.get("active"),
+        "run": run.public(),
+    }
+    if ws.runtime.S is not None:
+        try:
+            out["state"] = ws.runtime.S.state()
+        except Exception:
+            pass
+    return out
 
 
 # -------------------------------------------- ticket 46 controllable fit jobs
