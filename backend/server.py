@@ -181,6 +181,8 @@ MAX_WORKSPACES = WSMOD.env_int("LAB_MAX_WORKSPACES", 8, minimum=1)
 # An open page asks for something every 15 seconds, and a hidden one about once a minute. A workspace silent for this
 # long belongs to a page that is gone or asleep, so its place may go to somebody else.
 WORKSPACE_SILENCE = WSMOD.env_float("LAB_WORKSPACE_SILENCE", 300.0, minimum=0.0)
+# A page that said goodbye on pagehide has its place freed after this shorter grace; never longer than WORKSPACE_SILENCE.
+WORKSPACE_LEAVE_GRACE = WSMOD.env_float("LAB_WORKSPACE_LEAVE_GRACE", 30.0, minimum=0.0)
 # Silent workspaces with unsaved changes stay in memory beside the open places, up to this many.
 MAX_KEPT_WORKSPACES = WSMOD.env_int("LAB_MAX_KEPT_WORKSPACES", 8, minimum=0)
 KEEP_FREE_BYTES = WSMOD.env_int("LAB_KEEP_FREE_BYTES", 2 * 1024 * 1024 * 1024, minimum=0)
@@ -878,6 +880,7 @@ class WorkspaceState:
         self.legacy = bool(legacy)
         self.created_at = time.time()
         self.last_used = self.created_at
+        self.left_at: float | None = None  # the page said goodbye then; a later request clears it
         self.closed = False
         self.requests = 0  # being answered now
         self.unsaved = False  # may hold something that exists nowhere else
@@ -894,6 +897,7 @@ class WorkspaceState:
                 return False
             self.requests += 1
             self.unsaved = self.unsaved or writes
+            self.left_at = None
         return True
 
     def leave(self) -> None:
@@ -901,8 +905,27 @@ class WorkspaceState:
             self.requests -= 1
             self.last_used = time.time()
 
+    def say_goodbye(self, now: float | None = None) -> bool:
+        """Remember that this page is going. Never counts as use, unsaved work, or cancels itself."""
+        with self.use_lock:
+            if self.closed:
+                return False
+            self.left_at = time.time() if now is None else float(now)
+            return True
+
     def silent(self, now: float, seconds: float) -> bool:
         return self.requests == 0 and now - self.last_used >= seconds
+
+    def _place_silent_locked(self, now: float, seconds: float, grace: float) -> bool:
+        if self.requests != 0:
+            return False
+        if self.left_at is None:
+            return now - self.last_used >= seconds
+        return now - max(self.last_used, self.left_at) >= min(seconds, grace)
+
+    def place_silent(self, now: float, seconds: float, grace: float) -> bool:
+        with self.use_lock:
+            return self._place_silent_locked(now, seconds, grace)
 
     def close_if_silent(self, now: float, seconds: float, *, saved_only: bool) -> bool:
         """Close unless a request is being answered or, with ``saved_only``, something unsaved may be in here."""
@@ -912,8 +935,18 @@ class WorkspaceState:
             self.closed = True
             return True
 
+    def close_if_place_silent(self, now: float, seconds: float, grace: float, *, saved_only: bool) -> bool:
+        """Close a place as silent, using the shorter grace after the page said goodbye."""
+        with self.use_lock:
+            if self.closed or not self._place_silent_locked(now, seconds, grace) or (saved_only and self.unsaved):
+                return False
+            self.closed = True
+            return True
+
     def touch(self, now: float | None = None) -> None:
-        self.last_used = time.time() if now is None else float(now)
+        with self.use_lock:
+            self.last_used = time.time() if now is None else float(now)
+            self.left_at = None
         try:
             if self.workspace_dir.is_dir() and not self.workspace_dir.is_symlink():
                 os.utime(self.workspace_dir, None)
@@ -1445,9 +1478,9 @@ def _make_room(now: float, *, release: bool = True) -> None:
         if held() or TRIMMER.closing():
             need(LEAST_FREE_BYTES)
         return
-    if sum(not ws.silent(now, WORKSPACE_SILENCE) for ws in held()) >= MAX_WORKSPACES:
+    if sum(not ws.place_silent(now, WORKSPACE_SILENCE, WORKSPACE_LEAVE_GRACE) for ws in held()) >= MAX_WORKSPACES:
         raise full()
-    can_go = sorted((ws for ws in held() if not ws.unsaved and ws.silent(now, WORKSPACE_SILENCE)), key=lambda ws: ws.last_used)
+    can_go = sorted((ws for ws in held() if not ws.unsaved and ws.place_silent(now, WORKSPACE_SILENCE, WORKSPACE_LEAVE_GRACE)), key=lambda ws: ws.last_used)
     if not release:
         if can_go:
             return
@@ -1455,7 +1488,7 @@ def _make_room(now: float, *, release: bool = True) -> None:
         for ws in can_go:
             if len(held()) < MAX_WORKSPACES:
                 break
-            if ws.close_if_silent(now, WORKSPACE_SILENCE, saved_only=True):
+            if ws.close_if_place_silent(now, WORKSPACE_SILENCE, WORKSPACE_LEAVE_GRACE, saved_only=True):
                 _WORKSPACES.pop(ws.id, None)
                 TRIMMER.released(functools.partial(_cleanup_workspace, ws))
     count = len(held())
@@ -1647,6 +1680,7 @@ def _is_open_already(headers: dict[str, str]) -> bool:
 # These requests only read, or write to the visitor's saved files. Every other one may leave something behind that
 # exists nowhere else: a changed weight, a prompt, a lesson, a running job. A new route counts as such until listed here.
 _KEEPS_NOTHING = {
+    "/api/workspace/leave",
     "/api/tokenize", "/api/bpe", "/api/text/inspect", "/api/compose/preview", "/api/builder/preview", "/api/peek",
     "/api/induction", "/api/positions/table", "/api/neighbors", "/api/embeddings/values", "/api/embeddings/neighbors",
     *(f"/api/{part}/inspect" for part in (
@@ -1881,6 +1915,7 @@ class LabIsolationMiddleware:
             except ValueError:
                 pass
         is_open = path == "/api/workspace/open" and method == "POST"
+        is_leave = path == "/api/workspace/leave" and method == "POST"
         async def _send_security_wrapped(app_call):
             async def send_wrapped(message):
                 if message.get("type") == "http.response.start":
@@ -1895,9 +1930,10 @@ class LabIsolationMiddleware:
                     message["headers"] = hdrs
                 await send(message)
             await app_call(send_wrapped)
-        if is_open:
+        if is_open or is_leave:
             # The open endpoint resolves/creates the owner capability itself and
-            # sets both HttpOnly cookies on its own response.
+            # sets both HttpOnly cookies on its own response. Leave checks the
+            # header token and owner cookie itself, before a workspace could open.
             await _send_security_wrapped(lambda sw: self.app(scope, receive, sw))
             return
         TRIMMER.used()
@@ -7006,6 +7042,27 @@ def model_unload(body: dict = Body(default={})):
 @app.get("/api/workspace")
 def workspace_get():
     return _workspace_payload(current_workspace())
+
+
+@app.post("/api/workspace/leave")
+def workspace_leave(request: Request):
+    """A page said goodbye on pagehide. Never opens a workspace; a later request cancels the goodbye."""
+    raw = request.headers.get(WORKSPACE_HEADER)
+    token = raw.strip() if raw else ""
+    if not WSMOD.WORKSPACE_ID_RE.match(token):
+        return {"ok": True, "leaving": False}
+    ws = _WORKSPACES.get(token)
+    if ws is None or ws.closed:
+        return {"ok": True, "leaving": False}
+    owner_token = request.cookies.get(OWNER_COOKIE)
+    owner_valid = bool(owner_token and WSMOD.OWNER_CAPABILITY_RE.match(owner_token) and _owner_exists(owner_token))
+    if not owner_valid or ws.owner_hash != WSMOD.owner_storage_id(owner_token):
+        raise WSMOD.WorkspaceError(
+            "forbidden", "workspace does not belong to this owner capability",
+            status=403, reason="owner_mismatch",
+        )
+    leaving = ws.say_goodbye()
+    return {"ok": True, "leaving": leaving}
 
 
 @app.post("/api/workspace/open")

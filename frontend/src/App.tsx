@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, lazy, Suspense } from "react";
-import { api, onTrouble, troubleOf } from "./api";
+import { api, onTrouble, troubleOf, watchPageLifecycle } from "./api";
 import { useLab, TabId } from "./store";
 import { ContextPanel } from "./panels/ContextPanel";
 import { ModelPicker } from "./model/ModelPicker";
@@ -290,8 +290,9 @@ export default function App() {
     const hurry = useLab.subscribe((s, was) => {
       if (s.trouble && !was.trouble) later();
     });
+    const stopPage = watchPageLifecycle(() => { void askNow.current(); });
     later();
-    return () => { left = true; window.clearTimeout(h); hurry(); forget(); };
+    return () => { left = true; window.clearTimeout(h); hurry(); forget(); stopPage(); };
   }, []);
 
   // State can report a new model before its description is refetched; don't wait for the next poll.

@@ -166,6 +166,34 @@ export function currentWorkspaceToken(): string | null {
   return tabWorkspace || readTabWorkspace();
 }
 
+/** Tell the server this tab is leaving, without opening anything and without waiting for an answer. */
+export function sayGoodbye(): void {
+  const token = currentWorkspaceToken();
+  if (!token) return;
+  try {
+    void fetch("/api/workspace/leave", {
+      method: "POST",
+      headers: { "X-Lab-Workspace": token },
+      credentials: "same-origin",
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+}
+
+/** Say goodbye when the page is put away; when a frozen page returns, ask at once. */
+export function watchPageLifecycle(onReturn: () => void): () => void {
+  const hide = () => sayGoodbye();
+  const show = (event: PageTransitionEvent) => {
+    if (event.persisted) onReturn();
+  };
+  window.addEventListener("pagehide", hide);
+  window.addEventListener("pageshow", show);
+  return () => {
+    window.removeEventListener("pagehide", hide);
+    window.removeEventListener("pageshow", show);
+  };
+}
+
 function withWorkspaceHeaders(token: string, headers?: HeadersInit): Headers {
   const h = new Headers(headers || {});
   h.set("X-Lab-Workspace", token);

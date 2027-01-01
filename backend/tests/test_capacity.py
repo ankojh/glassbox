@@ -189,6 +189,100 @@ def test_a_page_that_still_calls_keeps_its_place(places):
     assert a.ws and not b.ws and c.ws
 
 
+def test_a_goodbye_gives_up_its_place_after_the_grace_and_not_before(places):
+    a, b = Visitor(), Visitor()
+    places.setattr(server, "WORKSPACE_SILENCE", 300.0)
+    places.setattr(server, "WORKSPACE_LEAVE_GRACE", 30.0)
+    before = a.ws.last_used
+    assert a.post("/workspace/leave").status_code == 200
+    assert a.ws.left_at is not None and a.ws.last_used == before and not a.ws.unsaved
+
+    def age(seconds):
+        with a.ws.use_lock:
+            a.ws.last_used -= seconds
+            a.ws.left_at -= seconds
+
+    age(29)
+    assert Visitor().opened.status_code == 429
+    assert a.ws is not None
+    age(2)
+    c = Visitor()
+    assert c.opened.status_code == 200
+    assert a.ws is None and b.ws is not None and c.ws is not None
+    # If the old silence is shorter than the grace, the old silence still wins.
+    places.setattr(server, "WORKSPACE_SILENCE", 5.0)
+    assert b.post("/workspace/leave").status_code == 200
+    with b.ws.use_lock:
+        b.ws.last_used -= 6
+        b.ws.left_at -= 6
+    d = Visitor()
+    assert d.opened.status_code == 200 and b.ws is None and c.ws is not None and d.ws is not None
+
+
+def test_a_request_after_the_goodbye_keeps_the_place(places):
+    a, b = Visitor(), Visitor()
+    places.setattr(server, "WORKSPACE_SILENCE", 300.0)
+    places.setattr(server, "WORKSPACE_LEAVE_GRACE", 30.0)
+    assert a.post("/workspace/leave").status_code == 200
+    assert a.ws.left_at is not None
+    assert a.get("/info").status_code == 200
+    assert a.ws.left_at is None
+    a.leave_for(31)
+    assert Visitor().opened.status_code == 429
+    assert a.ws is not None
+    a.leave_for(300)
+    c = Visitor()
+    assert c.opened.status_code == 200 and a.ws is None and b.ws is not None and c.ws is not None
+
+
+def test_unsaved_work_survives_a_goodbye_when_its_place_is_given_away(places):
+    a, b = Visitor(), Visitor()
+    places.setattr(server, "WORKSPACE_SILENCE", 300.0)
+    places.setattr(server, "WORKSPACE_LEAVE_GRACE", 30.0)
+    name = "model.layers.0.mlp.down_proj.weight"
+    assert a.post("/pick", {"id": 1000}).status_code == 200
+    assert a.post("/weights/edit", {"op": "set", "names": [name], "cells": [[1, 2, 0.5]]}).status_code == 200
+    state = a.get("/state").json()
+    weight = a.ws.runtime.model.W[name].clone()
+    assert a.ws.unsaved
+    assert a.post("/workspace/leave").status_code == 200
+    with a.ws.use_lock:
+        a.ws.last_used -= 31
+        a.ws.left_at -= 31
+    c = Visitor()
+    assert c.opened.status_code == 200
+    assert a.ws is not None and b.ws is not None and c.ws is not None
+    assert a.ws.unsaved and not a.ws.closed
+    assert torch.equal(a.ws.runtime.model.W[name], weight)
+    assert a.get("/state").json() == state
+
+
+def test_a_goodbye_for_unknown_or_closed_workspace_opens_nothing_and_another_owners_is_refused(places):
+    a, b = Visitor(), Visitor()
+    before_workspaces = set(server._WORKSPACES)
+    before_owners = sorted(p.name for p in server.OWNERS_ROOT.iterdir())
+    unknown = "ws-" + "A" * 16
+    r = TestClient(server.app).post("/api/workspace/leave", headers={"x-lab-workspace": unknown})
+    assert r.status_code == 200
+    assert set(server._WORKSPACES) == before_workspaces
+    assert sorted(p.name for p in server.OWNERS_ROOT.iterdir()) == before_owners
+    # The workspace cookie is not used: only the header token says goodbye.
+    assert a.http.post("/api/workspace/leave").status_code == 200
+    assert a.ws.left_at is None
+    # Somebody else's workspace is refused.
+    r = b.http.post("/api/workspace/leave", headers={"x-lab-workspace": a.token})
+    assert r.status_code == 403
+    assert a.ws.left_at is None
+    # A closed workspace stays closed, and nothing new is created for its goodbye.
+    assert a.post("/workspace/delete").status_code == 200
+    assert a.ws is None
+    before_owners = sorted(p.name for p in server.OWNERS_ROOT.iterdir())
+    r = a.http.post("/api/workspace/leave", headers={"x-lab-workspace": a.token})
+    assert r.status_code == 200
+    assert a.ws is None and a.token not in server._WORKSPACES
+    assert sorted(p.name for p in server.OWNERS_ROOT.iterdir()) == before_owners
+
+
 def test_short_of_memory_refuses_even_with_places_left(places):
     a = Visitor()
     places.setattr(server.MEMMOD, "free_bytes", lambda: 1)
