@@ -3,7 +3,7 @@ import { api, staleDetail } from "../../api";
 import { visible } from "../journey/parts";
 import { isPart } from "../glass/moments";
 import { isBreak } from "../glass/partShared";
-import { chipText, useText } from "../glass/wayShared";
+import { chipText } from "../glass/wayShared";
 import type { Guess, InsideData } from "../journey/data";
 import { layerName } from "../layerOrder";
 import type { Walk, Views } from "./data";
@@ -145,7 +145,6 @@ export function EveryLayer({ W }: Props) {
   const [dragging, setDragging] = useState(false);
   const drag = useRef(false);
   const [showAll, setShowAll] = useState(false);
-  const textInfo = useText();
   useEffect(() => { setShowAll(false); }, [flow]);
   useEffect(() => { if (raw > maxSlot) setCur(maxSlot); }, [raw, maxSlot]);
 
@@ -245,12 +244,16 @@ export function EveryLayer({ W }: Props) {
   const topName = topToken ? wordName(topToken.text) : "";
   const tokenList = useMemo(() => {
     if (T <= 120 || showAll) return flow.tokens.map((_, i) => i);
-    const keep = new Set<number>(textInfo.mine);
-    for (let i = 0; i < T; i++) if (W.looks.at(at, i) >= 0.05) keep.add(i);
+    const ranked = Array.from({ length: T }, (_, i) => ({
+      i,
+      w: Number.isFinite(W.looks.at(at, i)) ? W.looks.at(at, i) : 0,
+    })).sort((a, b) => b.w - a.w || a.i - b.i);
+    const keep = new Set(ranked.slice(0, 40).map((x) => x.i));
     if (T > 0) keep.add(topI);
     return [...keep].sort((a, b) => a - b);
-  }, [flow.tokens, T, showAll, textInfo.mine, W.looks, at, topI]);
-  const canFold = T > 120 && (showAll || tokenList.length < T);
+  }, [flow.tokens, T, showAll, W.looks, at, topI]);
+  const folded = T > 120 && !showAll;
+  const canFold = T > 120;
   const anyPart = tokenList.some((i) => isPart(flow.tokens[i]?.text ?? ""));
   const busy = flow.looks?.busy?.[at];
   const width = flow.looks?.width;
@@ -343,6 +346,7 @@ export function EveryLayer({ W }: Props) {
             </>
           ) : "There are no tokens to show."}
         </p>
+        {folded && <p className="we-cap we-fold-note">Showing the 40 tokens with the strongest looks in this layer, in text order.</p>}
         <div className="we-tokens">
           {tokenList.map((i) => {
             const t = flow.tokens[i];
