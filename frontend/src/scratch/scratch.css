@@ -1,5 +1,6 @@
 /* Matches the approved Train your own model mockup, using Glassbox theme variables. */
 .ty-card { gap: 22px; }
+.tab-head h1[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
 .ty-card p, .ty-card h2 { margin: 0; }
 .ty-card h2, .ty-set legend { font-size: 15.5px; font-weight: 600; padding: 0; }
 .ty-card .page-next:empty { display: none; }

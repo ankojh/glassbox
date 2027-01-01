@@ -492,3 +492,65 @@ def test_use_more_use_keeps_original_previous_model_and_compose():
         assert got_missing["previous_model"] is None
     finally:
         _cleanup_client(c, tok)
+
+
+def test_start_again_while_using_trained_model_keeps_original_previous():
+    c, tok = _open_client()
+    try:
+        before_info = c.get("/api/model/status", headers=_headers(tok)).json()
+        orig_id = before_info["active"]["model_id"]
+        orig_name = before_info["active"]["name"]
+
+        chat_compose = {
+            "mode": "chat",
+            "messages": [{"role": "user", "content": "Keep this prompt"}],
+        }
+        assert c.post("/api/compose", json=chat_compose, headers=_headers(tok)).status_code == 200
+        saved_compose = c.get("/api/state", headers=_headers(tok)).json()["compose"]
+
+        assert c.post("/api/scratch/start", json={"text": "grimm", "size": "small"}, headers=_headers(tok)).status_code == 200
+        assert _wait_until(
+            lambda: c.get("/api/scratch", headers=_headers(tok)).json()["run"]["rounds"] >= 10,
+            timeout=15.0,
+        )
+        run1 = c.post("/api/scratch/stop", headers=_headers(tok)).json()["run"]
+        m1 = run1["model_id"]
+        assert m1
+        u1 = c.post("/api/scratch/use", json={}, headers=_headers(tok))
+        assert u1.status_code == 200, u1.text
+        assert u1.json()["run"]["previous_model"] == {"id": orig_id, "name": orig_name}
+        assert u1.json()["run"]["previous_compose"] == saved_compose
+
+        # Replace compose and start a brand-new run while m1 is still loaded.
+        assert c.post("/api/compose", json={"mode": "raw", "raw": "Once upon a time"}, headers=_headers(tok)).status_code == 200
+        s2 = c.post("/api/scratch/start", json={"text": "alice", "size": "small"}, headers=_headers(tok))
+        assert s2.status_code == 200, s2.text
+        assert s2.json()["run"]["previous_model"] == {"id": orig_id, "name": orig_name}
+        assert s2.json()["run"]["previous_compose"] == saved_compose
+        assert _wait_until(
+            lambda: c.get("/api/scratch", headers=_headers(tok)).json()["run"]["rounds"] >= 10,
+            timeout=15.0,
+        )
+        run2 = c.post("/api/scratch/stop", headers=_headers(tok)).json()["run"]
+        m2 = run2["model_id"]
+        assert m2 and m2 != m1
+        u2 = c.post("/api/scratch/use", json={}, headers=_headers(tok))
+        assert u2.status_code == 200, u2.text
+        assert u2.json()["run"]["previous_model"] == {"id": orig_id, "name": orig_name}
+        assert u2.json()["run"]["previous_compose"] == saved_compose
+
+        # Display name helper uses the model's real name, never its built-* id.
+        ws = server._WORKSPACES[tok]
+        info_m2 = server._inspect_model_from_workspace_dir(ws.workspace_dir, m2)
+        disp = server._scratch_model_display_name(info_m2, None, m2)
+        assert disp != m2
+        assert "Alice" in disp
+
+        # When there is no run object (e.g. after restart) while m2 is loaded, default_model is offered.
+        server._scratch_manager(ws).release_workspace(wait=True)
+        after_restart = c.get("/api/scratch", headers=_headers(tok)).json()
+        assert after_restart["run"] is None
+        assert after_restart["default_model"] == {"id": orig_id, "name": orig_name}
+        assert after_restart["active"]["local_training"]["source"] == "scratch_training"
+    finally:
+        _cleanup_client(c, tok)

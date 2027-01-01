@@ -19,21 +19,21 @@
  *   list the innermost id in the `holds` of both.
  * - Its content is made when it is first opened and then stays, so what was typed, chosen or computed is kept.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Info } from "../components/Info";
 import type { TabId } from "../store";
 import { SectionNote } from "./SectionNavigation";
 import { pageTitle, sectionById, type SectionId } from "./sections";
 
-export function Page({ tab, info, heading, sentence, picture, next, about, analogy, children }: {
-  tab: TabId; info?: string; heading?: ReactNode; sentence: ReactNode; picture: ReactNode; next: ReactNode; children?: ReactNode;
+export function Page({ tab, info, heading, headingRef, sentence, picture, next, about, analogy, children }: {
+  tab: TabId; info?: string; heading?: ReactNode; headingRef?: RefObject<HTMLHeadingElement | null>; sentence: ReactNode; picture: ReactNode; next: ReactNode; children?: ReactNode;
   /** What the page is for in a little more detail, and what it is like. Both go in the last fold. */
   about?: ReactNode; analogy?: ReactNode;
 }) {
   return (
     <>
       <div className="tab-head">
-        <h1 className="title-with-info">{heading ?? pageTitle(tab)}{info && <Info term={info} />}</h1>
+        <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="title-with-info">{heading ?? pageTitle(tab)}{info && <Info term={info} />}</h1>
         <p className="page-sentence">{sentence}</p>
       </div>
       <section className="card page-first" aria-label={`${pageTitle(tab)}: the picture`}>

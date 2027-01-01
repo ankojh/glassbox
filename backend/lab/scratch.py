@@ -1096,6 +1096,20 @@ class ScratchRun:
             "tokens": len(gen_ids),
         }
 
+    def copy_previous_from(self, other: "ScratchRun") -> None:
+        with other._state_lock:
+            prev_model = dict(other.previous_model) if other.previous_model else None
+            prev_compose = copy.deepcopy(other.previous_compose) if other.previous_compose else None
+            recorded = bool(other._previous_recorded)
+        if not recorded:
+            return
+        with self._state_lock:
+            if self._previous_recorded:
+                return
+            self._previous_recorded = True
+            self.previous_model = prev_model
+            self.previous_compose = prev_compose
+
     def record_previous(
         self,
         model_info: Mapping[str, Any] | None,
@@ -1186,7 +1200,13 @@ class ScratchManager:
             "run": run.public() if run is not None else None,
         }
 
-    def start(self, body: Mapping[str, Any]) -> dict[str, Any]:
+    def start(
+        self,
+        body: Mapping[str, Any],
+        *,
+        inherit_previous: bool = False,
+        fallback_previous_model: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
         if not isinstance(body, Mapping):
             raise ScratchError("invalid_request", "Request body must be a JSON object.", status=400)
         raw_bytes, text_info = _validate_and_load_text(body)
@@ -1204,6 +1224,11 @@ class ScratchManager:
                 store=self._store,
                 delete_if_unused=self._delete_if_unused,
             )
+            if inherit_previous:
+                if existing is not None:
+                    new_run.copy_previous_from(existing)
+                if not new_run._previous_recorded and isinstance(fallback_previous_model, Mapping) and fallback_previous_model.get("id"):
+                    new_run.record_previous(fallback_previous_model, None)
             if existing is not None:
                 existing.release(wait=True)
             self.run = new_run

@@ -63,6 +63,8 @@ export function Scratch() {
   const [writeBusy, setWriteBusy] = useState(false);
   const [lookRounds, setLookRounds] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const [focusTick, setFocusTick] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const lastStatusRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
@@ -71,12 +73,45 @@ export function Scratch() {
   const run: ScratchRun | null = overview?.run ?? null;
   const activeModel = overview?.active ?? info?.model ?? null;
   const activeModelId = activeModel?.loaded ? String(activeModel.model_id || "") : "";
-  const activeModelName = activeModel?.loaded ? String(activeModel.name || activeModel.model_id || "") : "";
+  const activeModelName = activeModel?.loaded
+    ? String(activeModel.provenance?.name || activeModel.builder?.name || activeModel.name || activeModel.model_id || "")
+    : "";
+  const activeIsScratchTrained = !!(
+    activeModel?.loaded &&
+    (activeModel.local_training?.source === "scratch_training" ||
+      (activeModel.provenance?.source === "scratch_training" && activeModel.provenance?.trained) ||
+      (activeModel.builder?.source === "scratch_training" && activeModel.builder?.trained))
+  );
+  const defaultModel = overview?.default_model ?? null;
+  const chooseBackTarget =
+    !run && activeIsScratchTrained && defaultModel && defaultModel.id !== activeModelId ? defaultModel : null;
   const minChars = overview?.own_text_limits?.min_chars ?? FALLBACK_MIN;
   const maxChars = overview?.own_text_limits?.max_chars ?? FALLBACK_MAX;
 
   const announce = useCallback((msg: string) => {
     setAnnouncement(msg);
+  }, []);
+
+  const moveToTopHeading = useCallback(() => {
+    setFocusTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    if (focusTick === 0) return;
+    const main = document.querySelector(".main");
+    if (main) main.scrollTop = 0;
+    window.scrollTo(0, 0);
+    headingRef.current?.focus({ preventScroll: true });
+  }, [focusTick]);
+
+  const rememberRun = useCallback((r: ScratchRun | null | undefined) => {
+    if (!r) return;
+    const st = useScratch.getState();
+    useScratch.setState({
+      knownRunId: r.run_id,
+      knownRunHadModel: st.knownRunHadModel || !!r.model_id,
+      runGone: false,
+    });
   }, []);
 
   const applyOverview = useCallback((data: ScratchOverview) => {
@@ -85,15 +120,11 @@ export function Scratch() {
     if (!data.run && st.knownRunId) {
       useScratch.setState({ runGone: true, knownRunId: null, choosing: false });
     } else if (data.run) {
-      useScratch.setState({
-        knownRunId: data.run.run_id,
-        knownRunHadModel: st.knownRunHadModel || !!data.run.model_id,
-        runGone: false,
-      });
+      rememberRun(data.run);
     }
     setOverview(data);
     setLoadError(null);
-  }, []);
+  }, [rememberRun]);
 
   const fetchOverview = useCallback(async () => {
     try {
@@ -202,6 +233,7 @@ export function Scratch() {
           await useLab.getState().act("/compose", { mode: "raw", raw: prompt });
         } catch {}
         if (!mountedRef.current) return true;
+        rememberRun(res.run);
         setOverview((cur) => (cur ? { ...cur, run: res.run ?? cur.run, active: res.active ?? cur.active, model_revision: res.model_revision ?? cur.model_revision } : cur));
         announce("Glassbox now uses your model.");
         return true;
@@ -218,7 +250,7 @@ export function Scratch() {
         switchingRef.current = false;
       }
     },
-    [markAutoUsed, announce],
+    [markAutoUsed, announce, rememberRun],
   );
 
   // Switch automatically once when a run finishes. Going back to SmolLM2 does not switch again.
@@ -276,11 +308,12 @@ export function Scratch() {
         choosing: false,
         runGone: false,
         knownRunId: res.run.run_id,
-        knownRunHadModel: false,
+        knownRunHadModel: !!res.run.model_id,
         tryOutput: null,
         autoWroteForModel: null,
       });
       setOverview((cur) => (cur ? { ...cur, run: res.run, active: res.active, model_revision: res.model_revision } : cur));
+      moveToTopHeading();
       announce("Training started.");
     } catch (e) {
       setActionError(plainScratchError(e, "Could not start training right now. Please try again."));
@@ -296,6 +329,7 @@ export function Scratch() {
     try {
       const path = run.status === "training" ? "/scratch/pause" : "/scratch/resume";
       const res = await api.post<{ ok: boolean; run: ScratchRun }>(path);
+      rememberRun(res.run);
       setOverview((cur) => (cur ? { ...cur, run: res.run } : cur));
       announce(res.run.status === "paused" ? "Training paused." : "Training continued.");
     } catch (e) {
@@ -312,7 +346,9 @@ export function Scratch() {
     setLookRounds(null);
     try {
       const res = await api.post<{ ok: boolean; run: ScratchRun }>("/scratch/stop");
+      rememberRun(res.run);
       setOverview((cur) => (cur ? { ...cur, run: res.run } : cur));
+      moveToTopHeading();
       announce("Training stopped and saved. Your model is ready.");
     } catch (e) {
       setActionError(plainScratchError(e, "Could not stop training right now. Please try again."));
@@ -330,7 +366,9 @@ export function Scratch() {
     try {
       const res = await api.post<{ ok: boolean; run: ScratchRun }>("/scratch/more");
       useScratch.setState({ choosing: false, runGone: false, tryOutput: null, autoWroteForModel: null });
+      rememberRun(res.run);
       setOverview((cur) => (cur ? { ...cur, run: res.run } : cur));
+      moveToTopHeading();
       announce("Training one more minute.");
     } catch (e) {
       setActionError(plainScratchError(e, "Could not train another minute right now. Please try again."));
@@ -341,8 +379,8 @@ export function Scratch() {
 
   const backTarget = run?.previous_model ? { id: run.previous_model.id, name: run.previous_model.name } : null;
 
-  const goBackToPrevious = async () => {
-    if (!backTarget || busy) return;
+  const goBackToModel = async (target: { id: string; name: string }, restoreCompose: Record<string, any> | null | undefined) => {
+    if (busy) return;
     setBusy(true);
     setSwitchError(null);
     try {
@@ -352,27 +390,32 @@ export function Scratch() {
       lab.set({ info: freshInfo });
       const expected = Number(freshInfo?.model_revision ?? freshInfo?.model?.model_revision ?? 0);
       const res = await api.post<any>("/model/swap", {
-        model_id: backTarget.id,
+        model_id: target.id,
         expected_model_revision: expected,
         swap_id: `ty-${Date.now().toString(36)}`,
       });
-      await syncAfterModelChange(Number(res.model_revision), backTarget.id);
-      if (run?.previous_compose) {
+      await syncAfterModelChange(Number(res.model_revision), target.id);
+      if (restoreCompose) {
         try {
-          await useLab.getState().act("/compose", run.previous_compose);
+          await useLab.getState().act("/compose", restoreCompose);
         } catch {}
       }
-      const prevName = backTarget.name;
+      const prevName = target.name;
       useBuild.setState({ previous: null });
       setOverview((cur) => (cur ? { ...cur, active: res.active ?? cur.active, model_revision: res.model_revision ?? cur.model_revision } : cur));
       announce(`${prevName} is loaded again.`);
     } catch (e) {
       setSwitchError(
-        plainScratchError(e, `Could not load ${backTarget.name}. Your current model is still loaded.`),
+        plainScratchError(e, `Could not load ${target.name}. Your current model is still loaded.`),
       );
     } finally {
       setBusy(false);
     }
+  };
+
+  const goBackToPrevious = () => {
+    if (!backTarget) return Promise.resolve();
+    return goBackToModel(backTarget, run?.previous_compose);
   };
 
   const openFlowWithModel = async () => {
@@ -441,6 +484,7 @@ export function Scratch() {
     setSwitchError(null);
     setLookRounds(null);
     useScratch.setState({ choosing: true, runGone: false });
+    moveToTopHeading();
   };
 
   const liveRegion = (
@@ -474,9 +518,31 @@ export function Scratch() {
         <Page
           tab="scratch"
           heading="Train your own model"
+          headingRef={headingRef}
           sentence="Start from random numbers and watch a tiny model learn to write."
           picture={
             <div className="col ty-card" aria-label="Choose what to train">
+              {chooseBackTarget && (
+                <div className="ty-note" role="status" data-testid="scratch-choose-back">
+                  <span>
+                    Glassbox now uses your model {activeModelName}.{" "}
+                    <button
+                      type="button"
+                      className="link-btn"
+                      data-testid="scratch-choose-back-btn"
+                      disabled={busy}
+                      onClick={() => void goBackToModel(chooseBackTarget, null)}
+                    >
+                      Go back to {chooseBackTarget.name}
+                    </button>
+                  </span>
+                </div>
+              )}
+              {switchError && (
+                <div className="ty-alert" role="alert" data-testid="scratch-switch-error">
+                  <span>{switchError}</span>
+                </div>
+              )}
               {runGone && (
                 <div className="ty-note" role="status" data-testid="scratch-gone">
                   <span>
@@ -624,6 +690,8 @@ export function Scratch() {
   const progressPct = Math.min(100, Math.max(0, (run.seconds_done / Math.max(1, run.seconds_total)) * 100));
   const secNow = Math.floor(run.seconds_done);
 
+  const textInSentence = run.text.id === "own" ? "your own text" : run.text.title;
+
   // Training / Paused state.
   if (run.status === "training" || run.status === "paused") {
     const isTraining = run.status === "training";
@@ -633,7 +701,8 @@ export function Scratch() {
         <Page
           tab="scratch"
           heading={isTraining ? "Training your model" : "Training paused"}
-          sentence={`${run.size.label}, reading ${run.text.title}`}
+          headingRef={headingRef}
+          sentence={`${run.size.label}, reading ${textInSentence}`}
           picture={
             <div className="col ty-card" aria-label="Training">
               {loadError && (
@@ -733,6 +802,7 @@ export function Scratch() {
         <Page
           tab="scratch"
           heading="Training stopped"
+          headingRef={headingRef}
           sentence={plainScratchError(run.error, "Something went wrong while training. No broken model was kept.")}
           picture={
             <div className="col ty-card" aria-label="Training stopped">
@@ -783,8 +853,8 @@ export function Scratch() {
   const sentence = extraFailed
     ? "The extra minute stopped, and your earlier model still works."
     : readyMadeFull
-      ? `It learned words and short phrases in ${secsDone} seconds on ${run.text.title}. It still makes many mistakes, and its stories make little sense.`
-      : `Trained for ${secsDone} second${secsDone === 1 ? "" : "s"} on ${run.text.title}${run.stopped_early ? " and saved" : ""}. It still makes many mistakes.`;
+      ? `It learned words and short phrases in ${secsDone} seconds on ${textInSentence}. It still makes many mistakes, and its stories make little sense.`
+      : `Trained for ${secsDone} second${secsDone === 1 ? "" : "s"} on ${textInSentence}${run.stopped_early ? " and saved" : ""}. It still makes many mistakes.`;
 
   return (
     <>
@@ -792,6 +862,7 @@ export function Scratch() {
       <Page
         tab="scratch"
         heading={heading}
+        headingRef={headingRef}
         sentence={sentence}
         picture={
           <div className="col ty-card" aria-label="Your model">

@@ -5940,18 +5940,73 @@ def _scratch_manager(ws: WorkspaceState) -> SCRATCHMOD.ScratchManager:
     return mgr
 
 
+def _scratch_model_display_name(
+    info: Mapping[str, Any] | None,
+    model_obj: Any,
+    model_id: str,
+) -> str:
+    if isinstance(info, Mapping):
+        for container_key in ("provenance", "builder"):
+            sub = info.get(container_key)
+            if isinstance(sub, Mapping):
+                n = sub.get("name")
+                if isinstance(n, str) and n.strip():
+                    return n.strip()
+        for key in ("display_name", "name"):
+            n = info.get(key)
+            if isinstance(n, str) and n.strip() and n.strip() != model_id:
+                return n.strip()
+    n = getattr(model_obj, "name", None)
+    if isinstance(n, str) and n.strip():
+        return n.strip()
+    return model_id
+
+
+def _is_scratch_trained_runtime(rt: Runtime) -> bool:
+    if rt.model is None or rt.model_state != "loaded":
+        return False
+    info = rt.model_info if isinstance(rt.model_info, Mapping) else {}
+    lt = info.get("local_training")
+    if isinstance(lt, Mapping) and lt.get("source") == "scratch_training":
+        return True
+    for container_key in ("provenance", "builder"):
+        sub = info.get(container_key)
+        if isinstance(sub, Mapping) and sub.get("source") == "scratch_training" and sub.get("trained"):
+            return True
+    return False
+
+
+def _scratch_default_model_public(ws: WorkspaceState) -> dict[str, str] | None:
+    def_id = MODEL_REGISTRY.default_id()
+    if not def_id:
+        return None
+    try:
+        info = _inspect_model_from_workspace_dir(ws.workspace_dir, def_id)
+    except Exception:
+        info = None
+    if info is None or not info.get("compatible", True) or not info.get("loadable", True):
+        return None
+    return {"id": str(def_id), "name": _scratch_model_display_name(info, None, str(def_id))}
+
+
 def _scratch_filter_previous(ws: WorkspaceState, run_pub: dict[str, Any] | None) -> dict[str, Any] | None:
     if not isinstance(run_pub, dict):
         return run_pub
     prev = run_pub.get("previous_model")
     if isinstance(prev, Mapping) and prev.get("id"):
+        pid = str(prev["id"])
         try:
-            info = _inspect_model_from_workspace_dir(ws.workspace_dir, str(prev["id"]))
+            info = _inspect_model_from_workspace_dir(ws.workspace_dir, pid)
         except Exception:
             info = None
+        run_pub = dict(run_pub)
         if info is None or not info.get("compatible", True) or not info.get("loadable", True):
-            run_pub = dict(run_pub)
             run_pub["previous_model"] = None
+        else:
+            run_pub["previous_model"] = {
+                "id": pid,
+                "name": _scratch_model_display_name(info, None, pid),
+            }
     return run_pub
 
 
@@ -5960,6 +6015,7 @@ def _scratch_meta(ws: WorkspaceState) -> dict[str, Any]:
     return {
         "model_revision": int(rt.model_revision),
         "active": _runtime_model_public(rt),
+        "default_model": _scratch_default_model_public(ws),
     }
 
 
@@ -5975,7 +6031,24 @@ def scratch_get():
 @app.post("/api/scratch/start")
 def scratch_start(body: dict = Body(default={})):
     ws = current_workspace()
-    run = _scratch_filter_previous(ws, _scratch_manager(ws).start(body if isinstance(body, dict) else {}))
+    with ws.model_lock:
+        rt_before = ws.runtime
+        active_is_scratch = _is_scratch_trained_runtime(rt_before)
+        active_id = str(rt_before.model_id) if (rt_before.model is not None and rt_before.model_state == "loaded" and rt_before.model_id) else None
+    default_model = _scratch_default_model_public(ws) if active_is_scratch else None
+    fallback_prev = (
+        default_model
+        if (active_is_scratch and default_model is not None and default_model["id"] != active_id)
+        else None
+    )
+    run = _scratch_filter_previous(
+        ws,
+        _scratch_manager(ws).start(
+            body if isinstance(body, dict) else {},
+            inherit_previous=active_is_scratch,
+            fallback_previous_model=fallback_prev,
+        ),
+    )
     return {"ok": True, "run": run, **_scratch_meta(ws)}
 
 
@@ -6030,7 +6103,10 @@ def scratch_use(body: dict = Body(default={})):
     with ws.model_lock:
         rt_before = ws.runtime
         prev_model = (
-            {"id": str(rt_before.model_id), "name": str(getattr(rt_before.model, "name", None) or rt_before.model_id)}
+            {
+                "id": str(rt_before.model_id),
+                "name": _scratch_model_display_name(rt_before.model_info, rt_before.model, str(rt_before.model_id)),
+            }
             if rt_before.model is not None and rt_before.model_state == "loaded" and rt_before.model_id
             else None
         )

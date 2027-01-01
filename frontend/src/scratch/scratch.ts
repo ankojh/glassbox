@@ -61,6 +61,7 @@ export type ScratchOverview = {
   run: ScratchRun | null;
   model_revision: number;
   active: any;
+  default_model?: { id: string; name: string } | null;
 };
 
 export type WriteResult = {
