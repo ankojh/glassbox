@@ -12,7 +12,7 @@ const BANDS_KEY = "glassbox.flow.chapterBands";
 const CHAPTER_POSE: Record<ChapterId, number> = {
   job: 0,
   numbers: 2,
-  problem: 4,
+  problem: 3,
   look: 5,
   think: 7,
   layers: 8,
