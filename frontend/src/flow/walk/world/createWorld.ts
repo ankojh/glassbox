@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { buildPose, gapFor, POSE_KEYS, type Pose, type PoseValues } from "./poses";
-import { WORLD_CELLS, worldGeometryKey, type WorldData } from "./worldData";
+import { selectOwnList, WORLD_CELLS, worldGeometryKey, type WorldData } from "./worldData";
 
 const AIR = 0.18;
-const FLOORS_PER_SECOND = 7;
+const PIN_STEP = 0.19;
+const BASE_FLOORS_PER_SECOND = 7;
 
 export type WorldOptions = {
   still?: boolean;
@@ -85,11 +86,11 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   scene.add(floorGroup);
 
   // Shared reusable geometries (disposed on unmount)
-  // Delicate flat-rounded fin for vector lists (never chunky boxes)
-  const cellGeo = new RoundedBoxGeometry(1, 1, 1, 2, 0.16);
+  // Thin round vertical pin for vector lists (0.05 across in both X and Z, never stacked boxes)
+  const cellGeo = new THREE.CylinderGeometry(0.025, 0.025, 1, 10);
   // Sleek rounded prism for candidate chance bars (never bloated capsules)
   const barGeo = new RoundedBoxGeometry(1, 1, 1, 3, 0.14);
-  const railGeo = new THREE.CylinderGeometry(0.011, 0.011, 1, 6);
+  const railGeo = new THREE.CylinderGeometry(0.008, 0.008, 1, 6);
   railGeo.rotateX(Math.PI / 2);
   const dropGeo = new THREE.SphereGeometry(1, 16, 12);
   const neuronGeo = new THREE.SphereGeometry(1, 10, 8);
@@ -152,6 +153,8 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   }
 
   function clearDynamic() {
+    for (const m of [othersUp, othersDown, ownBars, neuronMesh]) m?.dispose();
+    othersUp = othersDown = ownBars = neuronMesh = null;
     dynamicGroup.clear();
     floorGroup.clear();
     for (const g of ownedGeos) g.dispose();
@@ -277,11 +280,11 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     dynamicGroup.add(othersUp, othersDown, ownBars);
 
     // Subtle hairline axis rails under each token's list
-    const railLen = WORLD_CELLS * 0.165;
+    const railLen = WORLD_CELLS * PIN_STEP;
     listRails = toks.map((_, i) => {
       const mesh = new THREE.Mesh(railGeo, baseMats.rail);
       mesh.scale.set(1, 1, railLen);
-      mesh.position.set(xOf(i), 0, -0.45 - railLen / 2);
+      mesh.position.set(xOf(i), 0, -0.46 - railLen / 2);
       dynamicGroup.add(mesh);
       return mesh;
     });
@@ -421,6 +424,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     look: new THREE.Vector3(...goal.look),
   };
 
+  let floorSpeed = BASE_FLOORS_PER_SECOND;
   let clock = 0;
   let seenRow: number | null = null;
   let orbitYaw = 0;
@@ -471,10 +475,10 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       mesh.setMatrixAt(k, tmpMat);
       return;
     }
-    const h = Math.max(0.02, Math.abs(v) * 0.86) * open;
-    // Airy, fine vertical slats — soft and calm from the side, never heavy boxes.
-    tmpMat.makeScale(open * 0.3, Math.max(1e-4, h), open * 0.042);
-    tmpMat.setPosition(px, (v >= 0 ? h : -h) / 2, -0.45 - c * 0.16 * open);
+    const h = Math.max(0.016, Math.abs(v) * 0.92) * open;
+    // Thin round pins (~0.05 across in X and Z) with generous open air between them.
+    tmpMat.makeScale(open, Math.max(1e-4, h), open);
+    tmpMat.setPosition(px, (v >= 0 ? h : -h) / 2, -0.46 - c * PIN_STEP * open);
     mesh.setMatrixAt(k, tmpMat);
   }
 
@@ -484,7 +488,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     for (const key of POSE_KEYS) {
       let d = (goal[key] - now[key]) * k;
       if (key === "row" && !snap) {
-        d = Math.max(-FLOORS_PER_SECOND * dt, Math.min(FLOORS_PER_SECOND * dt, d));
+        d = Math.max(-floorSpeed * dt, Math.min(floorSpeed * dt, d));
       }
       now[key] += d;
     }
@@ -499,7 +503,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     rowGroup.position.y = floorHeight(now.row);
     const base = now.follow * rowGroup.position.y;
     const aspect = Math.max(0.45, W / H);
-    const back = aspect < 2.0 ? Math.min(3.15, 2.0 / aspect) : 1;
+    const back = aspect < 1.85 ? Math.min(2.75, 1.85 / aspect) : 1;
 
     aim.copy(now.look);
     aim.y += base;
@@ -524,8 +528,10 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     const gEntry = data.guesses[Math.max(0, Math.min(data.guesses.length - 1, s + 1))];
     if (guessTag && gEntry) {
       const pText = `${Math.round(gEntry.p * 100)}%`;
+      const isAlonePose = now.guess > 0.5 && now.floors < 0.2;
       guessTag.textContent = `${s < 0 ? "Guess now" : "Guess here"}: ${gEntry.text} · ${pText}`;
-      pin(guessTag, tokenObjs[lastIdx]?.x ?? 0, 0.95, 0.25, now.guess, true, now.floors > 0.55 ? -14 : 0);
+      // On pose 4 (alone), lift the guess pill clearly above the pin list so nothing overlaps.
+      pin(guessTag, tokenObjs[lastIdx]?.x ?? 0, isAlonePose ? 1.18 : 0.95, isAlonePose ? 0.1 : 0.25, now.guess, true, isAlonePose ? -28 : now.floors > 0.55 ? -14 : 0);
     }
     if (floorTag) {
       floorTag.textContent = s < 0 ? "Before any layer" : `Layer ${data.layerLabels[s] ?? s}`;
@@ -543,6 +549,27 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     const labelY = 0.01 + pitchLift * 0.17;
     const labelZ = 0.30 * (1 - pitchLift * 0.72);
 
+    // Position picked token & candidate tags BEFORE general token labels so picked word wins on 390px.
+    if (nextMesh) {
+      const topX = chanceObjs[0]?.x ?? nextAt;
+      const topH = (chanceObjs[0]?.p ?? 0) * 2.65 + 0.65;
+      const go = ease(clamp(now.joined));
+      nextMesh.position.set(topX + (nextAt - topX) * go, topH * (1 - go) * now.pick, 0);
+      baseMats.next.opacity = now.pick;
+      nextMesh.visible = now.pick > 0.02;
+      if (nextTag) pin(nextTag, nextMesh.position.x, nextMesh.position.y + 0.01, 0.29, now.pick > 0.55 ? 1 : 0);
+    }
+
+    // Draw slot tag ("next?") before general token labels so pose 1 never drops it on 390px.
+    if (slotMesh) {
+      const lx = tokenObjs[lastIdx]?.x ?? 0;
+      const lw = widths[lastIdx] ?? 0.5;
+      slotMesh.position.set(lx * 0.9 + lw / 2 + AIR + widthFor("next?") / 2, 0, 0);
+      baseMats.slot.opacity = now.slot * 0.34;
+      slotMesh.visible = now.slot > 0.02;
+      pin(slotTag, slotMesh.position.x, 0.01, 0.29, now.slot);
+    }
+
     // Draw tokens (last token first, then highest-attended tokens so key words win label collisions)
     for (let i = 0; i < tokenObjs.length; i++) {
       const t = tokenObjs[i];
@@ -554,11 +581,20 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     }
     const labelOrder = tokenObjs.map((t, i) => ({ t, i, score: t.asks ? 999 : now.arcs > 0.2 ? (data.tokens[i]?.share ?? 0) : 0 }))
       .sort((a, b) => b.score - a.score || b.i - a.i);
-    for (const { t, i } of labelOrder) {
-      const show = t.asks ? 1 : now.others;
-      const px = t.x * (0.9 + 0.1 * now.split);
-      pin(t.tag, px, labelY, labelZ, show > 0.5 && (near || t.asks) ? show : 0);
-      void i;
+    // On narrow phones, avoid a broken row with missing middle words:
+    // keep all labels only if they all fit; otherwise show the last token (+ top attended on pose 6).
+    const narrowRow = W < 480 && tokenObjs.length > 5;
+    if (narrowRow) {
+      const bestNonAsk = now.arcs > 0.2 ? labelOrder.find((x) => !x.t.asks) : undefined;
+      for (const { t } of labelOrder) {
+        const show = t.asks ? 1 : t === bestNonAsk?.t ? now.others : 0;
+        pin(t.tag, t.mesh.position.x, labelY, labelZ, show > 0.5 ? show : 0);
+      }
+    } else {
+      for (const { t } of labelOrder) {
+        const show = t.asks ? 1 : now.others;
+        pin(t.tag, t.mesh.position.x, labelY, labelZ, show > 0.5 && (near || t.asks) ? show : 0);
+      }
     }
 
     // Lists of numbers (other tokens)
@@ -584,29 +620,15 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       }
     }
 
-    // Last token's own list (interpolated along layer steps when real data exists)
+    // Last token's own list (strictly real data for the current layer; never substitute a neighbor or embedding)
+    const ownList = selectOwnList(now.row, now.add, tokenLists[lastIdx], [wayScaled[0], wayScaled[1], wayScaled[2], wayScaled[3]]);
     if (ownBars) {
-      const showOwn = now.own > 0.02;
-      const embList = tokenLists[lastIdx];
-      let fromList = embList;
-      let toList = embList;
-      let part = 0;
-      if (now.row >= 0.5) {
-        const a = Math.min(2.999, Math.max(0, now.add));
-        const idx0 = Math.floor(a);
-        const w0 = wayScaled[idx0];
-        const w1 = wayScaled[Math.min(3, idx0 + 1)];
-        fromList = w0 ?? w1 ?? embList;
-        toList = w1 ?? w0 ?? embList;
-        part = w0 && w1 ? ease(a % 1) : 0;
-      }
-      const hasOwn = Boolean(fromList && toList);
-      ownBars.visible = showOwn && hasOwn;
-      if (showOwn && hasOwn && fromList && toList) {
+      const showOwn = now.own > 0.02 && ownList !== null;
+      ownBars.visible = showOwn;
+      if (showOwn && ownList) {
         const lx = tokenObjs[lastIdx]?.x ?? 0;
         for (let c = 0; c < WORLD_CELLS; c++) {
-          const val = fromList[c] + (toList[c] - fromList[c]) * part;
-          setBar(ownBars, c, lx, val, c, clamp(now.own * 1.45 - (c / WORLD_CELLS) * 0.45));
+          setBar(ownBars, c, lx, ownList[c], c, clamp(now.own * 1.45 - (c / WORLD_CELLS) * 0.45));
         }
         ownBars.instanceMatrix.needsUpdate = true;
       }
@@ -616,16 +638,16 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     for (let i = 0; i < listRails.length; i++) {
       const isLast = i === lastIdx;
       const vis = isLast ? now.own : now.lists;
-      listRails[i].visible = vis > 0.15 && Boolean(isLast ? wayScaled[0] || tokenLists[i] : tokenLists[i]);
-      baseMats.rail.opacity = Math.max(now.own, now.lists, now.chances) * 0.28;
+      listRails[i].visible = vis > 0.15 && Boolean(isLast ? ownList !== null : tokenLists[i]);
+      baseMats.rail.opacity = Math.max(now.own, now.lists, now.chances) * 0.36;
     }
 
-    // Glass floors
+    // Glass floors — stronger presence so upper layers read clearly on both light and dark backgrounds
     for (let fi = 0; fi < floorMeshes.length; fi++) {
       const f = floorMeshes[fi];
       const closeness = Math.max(0, 1 - Math.abs(fi - now.row));
-      const away = now.floors > 0.55 ? 1 : Math.max(0, 1 - Math.abs(fi - now.row) / 1.6);
-      f.mat.opacity = now.floors * (0.11 * away + 0.34 * closeness);
+      const away = now.floors > 0.55 ? 1 : Math.max(0, 1 - Math.abs(fi - now.row) / 1.8);
+      f.mat.opacity = now.floors * (0.20 * away + 0.42 * closeness);
       f.mesh.visible = f.mat.opacity > 0.01;
     }
 
@@ -690,25 +712,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     }
     if (chanceRail) chanceRail.visible = now.chances > 0.08;
 
-    // Picked token floating above its column and gliding into the text
-    if (nextMesh) {
-      const topX = chanceObjs[0]?.x ?? nextAt;
-      const topH = (chanceObjs[0]?.p ?? 0) * 2.65 + 0.65;
-      const go = ease(clamp(now.joined));
-      nextMesh.position.set(topX + (nextAt - topX) * go, topH * (1 - go) * now.pick, 0);
-      baseMats.next.opacity = now.pick;
-      nextMesh.visible = now.pick > 0.02;
-      if (nextTag) pin(nextTag, nextMesh.position.x, nextMesh.position.y + 0.01, 0.29, now.pick > 0.55 ? 1 : 0);
-    }
-
-    if (slotMesh) {
-      const lx = tokenObjs[lastIdx]?.x ?? 0;
-      const lw = widths[lastIdx] ?? 0.5;
-      slotMesh.position.set(lx * 0.9 + lw / 2 + AIR + widthFor("next?") / 2, 0, 0);
-      baseMats.slot.opacity = now.slot * 0.34;
-      slotMesh.visible = now.slot > 0.02;
-      pin(slotTag, slotMesh.position.x, 0.01, 0.29, now.slot);
-    }
+    // Slot and picked token already placed above so their names stay visible on 390px.
 
     renderer.render(scene, camera);
   }
@@ -871,6 +875,8 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       layer: poseLayer,
       hasAttention: data.hasAttention,
     });
+    // Adapt climb speed so any flight (even 60 layers) finishes well under ~3.5s.
+    floorSpeed = Math.max(BASE_FLOORS_PER_SECOND, Math.abs(goal.row - now.row) / 1.15);
     // Swing back gently when moving to a new pose
     targetYaw = 0;
     targetPitch = 0;

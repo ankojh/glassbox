@@ -63,38 +63,38 @@ export function buildPose(
   const top = Math.max(0, n - 1);
   const focus = Math.max(0, Math.min(top, opts.layer ?? opts.focusSlot));
   const towerH = Math.min(22, Math.max(1.5, (n - 1) * gapFor(n)));
-  const towerCamZ = Math.max(16, Math.min(44, 15 + towerH * 1.15));
-  const towerCamY = Math.max(6, towerH * 0.85);
-  const towerLookY = 1.5 + towerH * 0.44;
-  const climbCamZ = Math.max(15, Math.min(30, 12 + towerH * 0.58));
-  const climbLookY = -Math.min(6, Math.max(1.2, towerH * 0.25));
+  const towerCamZ = Math.max(11, Math.min(31, 9.8 + towerH * 0.78));
+  const towerCamY = Math.max(5.5, towerH * 0.82);
+  const towerLookY = 1.4 + towerH * 0.45;
+  const climbCamZ = Math.max(11, Math.min(22, 8.6 + towerH * 0.45));
+  const climbLookY = -Math.min(4.8, Math.max(1.0, towerH * 0.22));
   const showLayers = opts.hasAttention === false ? 0 : 1;
 
   const list: Pose[] = [
     // 0: One job — empty slot at the end
-    { ...REST, split: 0, slot: 1, cam: [0.4, 1.85, 9.6], look: [0.4, 0.12, 0] },
+    { ...REST, split: 0, slot: 1, cam: [0.35, 1.75, 9.2], look: [0.35, 0.1, 0] },
     // 1: Cut into tokens
-    { ...REST, cam: [0, 2.55, 9.0], look: [0, 0.05, 0] },
-    // 2: Lists of numbers behind each token
-    { ...REST, lists: 1, own: 1, cam: [-3.2, 5.2, 7.6], look: [0.1, -0.15, -1.6] },
-    // 3: Last token has to guess alone
-    { ...REST, own: 1, others: 0.18, guess: 1, cam: [6.4, 2.55, 6.4], look: [3.2, 0.28, -1.0] },
-    // 4: Climb through all layers
-    { ...REST, row: focus * showLayers, floors: showLayers, guess: 1, follow: 0, cam: [15.5, towerCamY, towerCamZ], look: [0, towerLookY, 0] },
+    { ...REST, cam: [0, 2.35, 8.6], look: [0, 0.05, 0] },
+    // 2: Lists of numbers behind each token (slim round pins)
+    { ...REST, lists: 1, own: 1, cam: [-3.8, 5.0, 8.0], look: [0.1, -0.1, -2.0] },
+    // 3: Last token alone — camera turned so the pin row runs across the frame
+    { ...REST, own: 1, others: 0.16, guess: 1, cam: [9.4, 2.25, 2.0], look: [3.3, 0.15, -2.1] },
+    // 4: Climb through all layers — closer, stronger tower
+    { ...REST, row: focus * showLayers, floors: showLayers, guess: 1, follow: 0, cam: [11.0, towerCamY, towerCamZ], look: [0, towerLookY, 0] },
     // 5: Look back (attention arcs)
-    { ...REST, row: focus * showLayers, floors: 0.32 * showLayers, arcs: showLayers, cam: [0.5, 2.75, 9.6], look: [0.25, 0.9, 0] },
-    // 6: Add what was found to the last token's list
-    { ...REST, row: focus * showLayers, floors: 0.28 * showLayers, own: 1, others: 0.26, add: 1, cam: [7.6, 3.1, 6.2], look: [3.5, 0.2, -1.5] },
-    // 7: Think alone (MLP neurons)
-    { ...REST, row: focus * showLayers, floors: 0.28 * showLayers, own: 1, others: 0.16, add: 2, neurons: showLayers, cam: [6.4, 2.9, 7.9], look: [3.8, 1.45, -0.6] },
-    // 8: Same two moves, every layer
-    { ...REST, row: top * showLayers, floors: showLayers, guess: 1, follow: 1, cam: [10.8, 3.8, climbCamZ], look: [0.4, climbLookY, 0] },
-    // 9: Final list compared with every token (keep last token's list softly behind, clear view of bars)
-    { ...REST, row: top * showLayers, floors: 0.32 * showLayers, own: 1, others: 0.12, add: 3, chances: 1, cam: [6.2, 2.75, 9.2], look: [5.5, 1.0, -0.5] },
+    { ...REST, row: focus * showLayers, floors: 0.34 * showLayers, arcs: showLayers, cam: [0.45, 2.6, 9.2], look: [0.25, 0.85, 0] },
+    // 6: Add what was found — broadside diagonal so individual pins are countable
+    { ...REST, row: focus * showLayers, floors: 0.28 * showLayers, own: 1, others: 0.22, add: 1, cam: [9.6, 2.3, 1.8], look: [3.3, 0.12, -2.15] },
+    // 7: Think alone (MLP neurons) — broadside view showing both pins and cloud
+    { ...REST, row: focus * showLayers, floors: 0.26 * showLayers, own: 1, others: 0.14, add: 2, neurons: showLayers, cam: [9.8, 2.75, 4.1], look: [3.5, 1.25, -1.75] },
+    // 8: Same two moves, every layer — closer, stronger upper floors
+    { ...REST, row: top * showLayers, floors: showLayers, guess: 1, follow: 1, cam: [8.4, 2.9, climbCamZ], look: [0.2, climbLookY, 0] },
+    // 9: Final list compared — oblique angle revealing individual pins beside the bars
+    { ...REST, row: top * showLayers, floors: 0.3 * showLayers, own: 1, others: 0.12, add: 3, chances: 1, cam: [8.6, 2.55, 7.6], look: [5.0, 0.85, -1.3] },
     // 10: One token is picked
-    { ...REST, row: top * showLayers, floors: 0.28 * showLayers, others: 0.12, chances: 1, pick: 1, cam: [6.5, 2.05, 8.3], look: [5.7, 1.18, 0] },
+    { ...REST, row: top * showLayers, floors: 0.28 * showLayers, others: 0.12, chances: 1, pick: 1, cam: [6.4, 2.0, 8.2], look: [5.6, 1.15, 0] },
     // 11: Joins text and starts again
-    { ...REST, row: -1, floors: 0.42 * showLayers, joined: 1, pick: 1, cam: [2.4, 2.45, 9.6], look: [0.55, 0.5, 0] },
+    { ...REST, row: -1, floors: 0.42 * showLayers, joined: 1, pick: 1, cam: [2.2, 2.35, 9.2], look: [0.55, 0.45, 0] },
   ];
 
   const clamped = Math.max(0, Math.min(list.length - 1, Math.round(index)));
@@ -116,7 +116,8 @@ export function poseLabel(
   info: { layers: number; focusSlot: number; focusLabel: string; topLabel: string; shown: number; total: number; topText?: string; lastText?: string },
 ): string {
   const count = info.shown < info.total ? `Showing ${info.shown} of ${info.total} tokens. ` : "";
-  const last = info.lastText ? `“${info.lastText}”` : "the last token";
+  const rawLast = info.lastText ?? "";
+  const last = !rawLast || rawLast === "↵" || /^\r?\n$/.test(rawLast) ? "the last token" : `“${rawLast}”`;
   const top = info.topText ? `“${info.topText}”` : "the top candidate";
   const labels = [
     `3D view: ${count}Your tokens lined up with an empty place for the next token.`,

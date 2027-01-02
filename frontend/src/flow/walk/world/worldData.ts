@@ -76,10 +76,44 @@ export type WorldData = {
   vocab: number;
 };
 
+/**
+ * Pure helper to pick the last token's list for the current layer position.
+ * Never substitutes a neighbor list or embedding when the target list is missing.
+ */
+export function selectOwnList(
+  row: number,
+  add: number,
+  embList: number[] | null,
+  way: readonly [number[] | null, number[] | null, number[] | null, number[] | null],
+): number[] | null {
+  if (row <= -0.5) return embList;
+  const a = Math.min(3, Math.max(0, add));
+  const idx0 = Math.floor(a);
+  const idx1 = Math.min(3, idx0 + 1);
+  const frac = a - idx0;
+  if (frac <= 0.01) return way[idx0] ?? null;
+  if (frac >= 0.99) return way[idx1] ?? null;
+  const w0 = way[idx0];
+  const w1 = way[idx1];
+  if (!w0 || !w1) return null;
+  const t = frac * frac * (3 - 2 * frac);
+  const out = new Array<number>(Math.min(w0.length, w1.length));
+  for (let i = 0; i < out.length; i++) out[i] = w0[i] + (w1[i] - w0[i]) * t;
+  return out;
+}
+
+/** Plain phrase for the last token; easy to swap with `lastTokenPhrase` from `data.ts` after merge. */
+export function lastTokenPhrase(raw: string | undefined): string {
+  if (!raw || /^\r?\n$/.test(raw) || raw === "↵") return "the last token";
+  return `“${cleanLabel(raw)}”`;
+}
+
 export type WorldCache = {
   runKey: string;
   layerKey: string;
   mlpKey: string;
+  /** Initial token indices chosen for this run so the row never shifts mid-run when attention loads. */
+  rowIndices: number[] | null;
   shares: Map<number, number> | null;
   way: WorldWay;
   neurons: WorldNeurons | null;
@@ -91,6 +125,7 @@ export function createWorldCache(): WorldCache {
     runKey: "",
     layerKey: "",
     mlpKey: "",
+    rowIndices: null,
     shares: null,
     way: { before: null, mid: null, after: null, end: null },
     neurons: null,
@@ -169,6 +204,7 @@ export function buildWorldData(W: Walk, cache?: WorldCache): WorldData {
     cache.runKey = runKey;
     cache.layerKey = "";
     cache.mlpKey = "";
+    cache.rowIndices = null;
     cache.shares = null;
     cache.way = { before: null, mid: null, after: null, end: null };
     cache.neurons = null;
@@ -243,11 +279,36 @@ export function buildWorldData(W: Walk, cache?: WorldCache): WorldData {
   }
 
   // Rows shown by the walk (handles 1 token or 250 tokens cleanly).
-  const rawRows = W.rows.length > 0
+  // Keep the first row selection of the run so tiles never jump when attention loads.
+  const initialRows = W.rows.length > 0
     ? W.rows
     : flow.tokens.slice(-1).map((t) => ({ i: t.i, name: t.text, label: t.text || "·", asks: t.i === flow.pos }));
 
-  const tokens: WorldToken[] = rawRows.map((r) => ({
+  let chosenRows: { i: number; label: string; asks: boolean }[];
+  if (cache) {
+    if (!cache.rowIndices) {
+      cache.rowIndices = initialRows.map((r) => r.i);
+    }
+    const byIdx = new Map(initialRows.map((r) => [r.i, r]));
+    chosenRows = cache.rowIndices
+      .filter((i) => i >= 0 && i < flow.tokens.length)
+      .map((i) => {
+        const hit = byIdx.get(i);
+        const tok = flow.tokens[i];
+        return {
+          i,
+          label: hit?.label ?? tok.text ?? "·",
+          asks: hit?.asks ?? i === flow.pos,
+        };
+      });
+    if (chosenRows.length === 0) {
+      chosenRows = initialRows.map((r) => ({ i: r.i, label: r.label, asks: r.asks }));
+    }
+  } else {
+    chosenRows = initialRows.map((r) => ({ i: r.i, label: r.label, asks: r.asks }));
+  }
+
+  const tokens: WorldToken[] = chosenRows.map((r) => ({
     i: r.i,
     text: cleanLabel(r.label),
     asks: r.asks || r.i === flow.pos,

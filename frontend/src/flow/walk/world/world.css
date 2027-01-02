@@ -84,7 +84,7 @@
   color: var(--fi-mute, #5c667a);
 }
 @media (max-width: 560px) {
-  .ww-tags span { font-size: 12px; }
+  .ww-tags span { font-size: 11px; letter-spacing: -0.015em; }
   .ww-tags .ww-floor,
   .ww-tags .ww-guess { font-size: 12px; padding: 2px 8px; }
 }

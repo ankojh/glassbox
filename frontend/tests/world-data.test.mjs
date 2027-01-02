@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { load, close } from "./load.mjs";
 
-const { buildWorldData, createWorldCache, WORLD_CELLS, WORLD_MAX_NEURONS } = await load("/src/flow/walk/world/worldData.ts");
+const { buildWorldData, createWorldCache, selectOwnList, lastTokenPhrase, WORLD_CELLS, WORLD_MAX_NEURONS } = await load("/src/flow/walk/world/worldData.ts");
 const { buildPose, gapFor } = await load("/src/flow/walk/world/poses.ts");
 after(close);
 
@@ -110,6 +110,18 @@ test("same-run cache preserves details across chapters, and two runs never mix",
   assert.equal(otherSlot.neurons, null);
   assert.ok(Math.abs(otherSlot.way.end[0] - 0.75) < 1e-6);
 
+  // Changing rows within the same run (e.g. attention adding extra rows) keeps the initial row stable.
+  const sameRunExpanded = buildWorldData(makeWalk({
+    rows: [0, 1, 2, 3].map((i) => ({ i, name: `t${i}`, label: `t${i}`, asks: i === 3 })),
+    tokens: [0, 1, 2, 3].map((i) => ({ i, id: 10 + i, text: `t${i}`, special: false, hidden: false })),
+  }), cache);
+  assert.deepEqual(sameRunExpanded.tokens.map((t) => t.i), [0, 1, 2, 3]);
+  const shrunk = buildWorldData(makeWalk({
+    rows: [{ i: 3, name: "t3", label: "t3", asks: true }],
+    tokens: [0, 1, 2, 3].map((i) => ({ i, id: 10 + i, text: `t${i}`, special: false, hidden: false })),
+  }), cache);
+  assert.deepEqual(shrunk.tokens.map((t) => t.i), [0, 1, 2, 3]);
+
   // New run clears everything — zero cross-run leakage.
   const nextRun = buildWorldData(makeWalk({ version: { workspace_id: "w1", model_revision: 1, revision: 2 }, ins: null, mlp: null, out: null }), cache);
   assert.equal(nextRun.tokens[2].share, null);
@@ -170,4 +182,28 @@ test("all 12 poses return finite numbers and honor layer override", () => {
   }
   const custom = buildPose(5, { layers: 30, focusSlot: 13, layer: 4 });
   assert.equal(custom.row, 4);
+});
+
+test("selectOwnList uses layer 0 list and never substitutes a missing list", () => {
+  const emb = [1, 1];
+  const pre = [2, 2];
+  const mid = [3, 3];
+  const post = [4, 4];
+  const end = [5, 5];
+  // Before any layer: embedding.
+  assert.deepEqual(selectOwnList(-1, 0, emb, [pre, mid, post, end]), emb);
+  // Layer 0 (row = 0): MUST use layer list, NOT embedding!
+  assert.deepEqual(selectOwnList(0, 0, emb, [pre, mid, post, end]), pre);
+  assert.deepEqual(selectOwnList(0, 1, emb, [pre, mid, post, end]), mid);
+  assert.deepEqual(selectOwnList(0, 2, emb, [pre, mid, post, end]), post);
+  assert.deepEqual(selectOwnList(0, 3, emb, [pre, mid, post, end]), end);
+  // Missing target list (e.g. end not loaded yet): MUST return null, never fallback to post or embedding.
+  assert.equal(selectOwnList(0, 3, emb, [pre, mid, post, null]), null);
+  assert.equal(selectOwnList(0, 2.5, emb, [pre, mid, post, null]), null);
+  // Missing pre list at layer 0: returns null.
+  assert.equal(selectOwnList(0, 0, emb, [null, mid, post, end]), null);
+  // Screen-reader / label phrase says "the last token" instead of line break symbol.
+  assert.equal(lastTokenPhrase("\n"), "the last token");
+  assert.equal(lastTokenPhrase("↵"), "the last token");
+  assert.equal(lastTokenPhrase("ocean"), "“ocean”");
 });
