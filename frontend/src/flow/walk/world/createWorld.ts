@@ -622,11 +622,15 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     } else if (isPortrait) {
       if (mode === "map" && now.floors > 0.6) {
         back = Math.min(2.2, 1.88 / Math.max(0.58, aspect));
-      } else if (now.chances > 0.4 && mode !== "map" && chanceObjs.length > 0) {
-        const leftX = (tokenObjs[0]?.x ?? 0) - (widths[0] ?? 0.5) / 2 - 0.38;
-        const rightX = (chanceObjs[chanceObjs.length - 1]?.x ?? nextAt) + 0.48;
+      } else if (now.chances > 0.4 && mode !== "map" && chanceObjs.length > 0 && tokenObjs.length === 1) {
+        // Fit the single token and its chance bars cleanly without pulling back on multi-token rows.
+        const leftX = (tokenObjs[lastIdx]?.x ?? 0) - (widths[lastIdx] ?? 0.5) / 2 - 0.35;
+        const rightX = (chanceObjs[chanceObjs.length - 1]?.x ?? nextAt) + 0.45;
         aim.x = (leftX + rightX) / 2;
-        back = Math.max(back, Math.min(2.85, (rightX - leftX) / 2.75));
+        const span = rightX - leftX;
+        back = isLowWide
+          ? Math.max(0.85, Math.min(1.6, span / 4.2))
+          : Math.min(2.1, Math.max(1.25 / Math.max(0.58, aspect), span / 3.1));
       } else if (now.guess > 0.5 && now.floors < 0.2 && now.arcs < 0.1) {
         aim.y -= 0.12;
         back = Math.min(2.15, 1.72 / Math.max(0.58, aspect));
@@ -634,10 +638,15 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
         const lx = tokenObjs[lastIdx]?.x ?? 0;
         aim.x = lx - 1.15;
         back = Math.min(1.9, Math.max(1.15, 1.38 / Math.max(0.58, aspect)));
-      } else if (now.neurons > 0.3) {
+      } else if (now.neurons > 0.3 && H <= 220) {
         aim.x = (tokenObjs[lastIdx]?.x ?? 0) - 0.35;
         aim.y += 0.04;
         back = Math.min(2.85, 2.25 / Math.max(0.58, aspect));
+      } else if (now.neurons > 0.3) {
+        // Tall portrait picture (short walk stop 8): keep the neuron cloud and token large as in s09.
+        aim.x = (tokenObjs[lastIdx]?.x ?? 0) - 0.35;
+        aim.y += 0.36;
+        back = Math.min(1.65, 1.38 / Math.max(0.58, aspect));
       } else if (now.arcs > 0.2 && tokenObjs.length > 1) {
         // Always keep the most looked-at token AND the last token in view with the full arc between them.
         let bestI = 0;
@@ -786,7 +795,10 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       let allVisibleFit = true;
       for (const { t } of labelOrder) {
         const show = t.asks ? 1 : now.others;
-        if (show <= 0.5 || !(near || t.asks)) continue;
+        if (show <= 0.5 || !(near || t.asks)) {
+          t.tag.style.opacity = "0";
+          continue;
+        }
         pin(t.tag, t.mesh.position.x, t.mesh.position.y + labelY, labelZ, show);
         if (!t.asks && t.tag.style.opacity === "0") {
           proj.set(t.mesh.position.x, t.mesh.position.y + labelY + rowGroup.position.y, labelZ).project(camera);
