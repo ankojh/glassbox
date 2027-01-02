@@ -11,7 +11,7 @@ import { BidiStrip, Slider, Switch, Waiting, WordPicker } from "./kit";
 import { Extra, Key, Line } from "./StepFrame";
 import type { Walk, Views } from "./data";
 import { fmtSigned, groupVector, sharedAbsScale } from "./math";
-import { chaptersOf } from "./plan";
+import { chaptersOf, clearFromShort, saveMode, shortStopsFor } from "./plan";
 import { SignedSeries3D } from "./scene";
 import "./numbers.css";
 
@@ -122,7 +122,15 @@ function Job({ W }: { W: Walk }) {
             <b>Token</b>: a word, part of a word or punctuation.
           </>
         )}{" "}
-        {W.steps?.length > 0 && ` ${W.steps.length} steps across ${chaptersOf(W.steps).length} chapters show how this guess is made.`}
+        {W.steps?.length > 0 && (
+          <>
+            {" "}
+            {W.steps.length} steps across {chaptersOf(W.steps).length} chapters show how this guess is made.{" "}
+            <a href="#flow/short" className="w-quiet" onClick={() => { clearFromShort(); saveMode("short"); }}>
+              Try the short walk ({shortStopsFor(W.has).length} stops) ›
+            </a>
+          </>
+        )}
       </p>
     </div>
   );

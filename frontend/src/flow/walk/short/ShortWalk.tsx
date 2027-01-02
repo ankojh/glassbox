@@ -3,7 +3,9 @@ import { endState } from "../../glass/out";
 import { useJourney } from "../../journey/data";
 import { useSketch, useWalk, type Controls, type Views } from "../data";
 import {
+  clearFromShort,
   clearestLook,
+  saveFromShort,
   saveMode,
   saveShortStop,
   savedShortStop,
@@ -108,11 +110,13 @@ export function ShortWalk({ requested, reader, views, retry, ...controls }: Prop
 
   const openFullStep = (stepId: StepId) => {
     const hash = walkHash(stepId);
+    saveFromShort(stop.id);
     history.pushState({ fromShort: stop.id }, "", hash);
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   };
 
   const switchToEvery = () => {
+    clearFromShort();
     saveMode("walk");
     location.hash = walkHash(stop.telling);
   };
@@ -219,17 +223,7 @@ export function ShortWalk({ requested, reader, views, retry, ...controls }: Prop
 
           {stop.id === "again" && (
             <div className="ws-inline-tools">
-              {!isEnd && !isFull && (
-                <button
-                  type="button"
-                  className="ws-pill-btn primary"
-                  data-action="short-add-token"
-                  disabled={!W.acts.canAdd || adding}
-                  onClick={handleAddToken}
-                >
-                  {adding ? "Adding…" : "Add the token"}
-                </button>
-              )}
+              <a className="w-quiet" href={shortHash(stops[0].id)}>Start again</a>
               {isEnd && <span className="ws-status" role="status">Reply finished (end marker).</span>}
               {isFull && <span className="ws-status" role="status">Text is full ({W.j.full} places).</span>}
             </div>
@@ -239,13 +233,18 @@ export function ShortWalk({ requested, reader, views, retry, ...controls }: Prop
         <details className="ws-deeper">
           <summary>Look closer ({stop.liveSteps.length})</summary>
           <ul>
-            {stop.liveSteps.map((s) => (
-              <li key={s.id}>
-                <button type="button" onClick={() => openFullStep(s.id)}>
-                  {views[s.id]?.term(W) ?? s.id}
-                </button>
-              </li>
-            ))}
+            {stop.liveSteps.map((s) => {
+              const v = views[s.id];
+              const tech = v?.term(W) ?? s.id;
+              const plain = v?.plain?.(W);
+              return (
+                <li key={s.id}>
+                  <button type="button" onClick={() => openFullStep(s.id)}>
+                    {plain && plain !== tech ? <>{plain} <span className="w-step-tech">· {tech}</span></> : tech}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </details>
       </div>
@@ -271,12 +270,21 @@ export function ShortWalk({ requested, reader, views, retry, ...controls }: Prop
             </a>
           ))}
         </div>
-        <a
-          className="ws-btn ws-next"
-          href={shortHash(next ? next.id : stops[0].id)}
-        >
-          {next ? "Next" : "Start again"}
-        </a>
+        {next ? (
+          <a className="ws-btn ws-next" href={shortHash(next.id)}>Next</a>
+        ) : !isEnd && !isFull ? (
+          <button
+            type="button"
+            className="ws-btn ws-next"
+            data-action="short-add-token"
+            disabled={!W.acts.canAdd || adding}
+            onClick={handleAddToken}
+          >
+            {adding ? "Adding…" : "Add the token"}
+          </button>
+        ) : (
+          <a className="ws-btn ws-next" href={shortHash(stops[0].id)}>Start again</a>
+        )}
       </nav>
     </section>
   );

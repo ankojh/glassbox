@@ -202,6 +202,7 @@ export function shortPlaceIn(stops: readonly ShortStopLive[], id: ShortStopId | 
 
 const MODE_KEY = "glassbox.flow.mode";
 const SHORT_KEY = "glassbox.flow.short";
+const FROM_SHORT_KEY = "glassbox.flow.fromShort";
 export type FlowMode = "short" | "walk";
 
 export function savedMode(): FlowMode | null {
@@ -221,6 +222,19 @@ export function savedShortStop(): ShortStopId | null {
 }
 export function saveShortStop(id: ShortStopId) {
   try { localStorage.setItem(SHORT_KEY, id); } catch { /* The address still works. */ }
+}
+/** Remember which short-walk stop opened a full step, across Next/Back and reloads. */
+export function savedFromShort(): ShortStopId | null {
+  try {
+    const v = sessionStorage.getItem(FROM_SHORT_KEY);
+    return v && isShortStopId(v) ? v : null;
+  } catch { return null; }
+}
+export function saveFromShort(id: ShortStopId) {
+  try { sessionStorage.setItem(FROM_SHORT_KEY, id); } catch { /* history.state still works for the first entry. */ }
+}
+export function clearFromShort() {
+  try { sessionStorage.removeItem(FROM_SHORT_KEY); } catch { /* Nothing to clear. */ }
 }
 
 /**

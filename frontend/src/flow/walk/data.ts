@@ -92,7 +92,7 @@ export function ordinal(n: number): string {
 export function lastTokenPhrase(text: string, special = false): string {
   if (isBreak(text) || isPart(text) || special) return "the last token";
   if (/^ +$/.test(text)) return text.length === 1 ? "the last token (a space)" : `the last token (${text.length} spaces)`;
-  return `the last token, ${quotedWord(text)}`;
+  return `the last token (${quotedWord(text)})`;
 }
 
 /** One short line explaining 0-based layer numbering for the currently loaded model. */
