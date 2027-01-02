@@ -1,10 +1,12 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
 import { Info } from "../../components/Info";
+import { useLab } from "../../store";
 import { useDetail } from "../glass/attnShared";
 import { percent } from "../glass/moments";
 import { quotedWord } from "../glass/partShared";
 import type { InsideData } from "../journey/data";
+import { saysSomething } from "./plan";
 import type { Walk, Views, AttnWalk } from "./data";
 import { BidiStrip, Slider, Strip, Switch, Waiting, WordPicker } from "./kit";
 import { Extra, Key as Legend, Line } from "./StepFrame";
@@ -138,8 +140,8 @@ function Level({ W }: Props) {
       <ul>{drawn.map(i => <SizePair key={i} W={W} i={i} before={before[i]} after={after[i]} scale={scale} mode={mode}
         note={i === W.pos ? "asking" : "compared"} />)}</ul>
     </section>
-    <Line>{spread(before) && spread(after) ? <>Size counts all of a list’s numbers together. The largest list was <b>{spread(before)}</b> the size of the smallest. After levelling, it is <b>{spread(after)}</b>.</>
-      : <>Levelling takes this list from size <b>{size(before[W.pos])}</b> to <b>{size(after[W.pos])}</b>.</>}</Line>
+    <Line>{spread(before) && spread(after) ? <>A loud token would win every comparison. The largest list was <b>{spread(before)}</b> the size of the smallest. After levelling, it is <b>{spread(after)}</b>.</>
+      : <>A loud token would win every comparison. Levelling takes this list from size <b>{size(before[W.pos])}</b> to <b>{size(after[W.pos])}</b>.</>}</Line>
     {other !== null && <WordPicker W={W} label="Compare with" selected={other} skip={W.pos} />}
     <Switch label="Level the notes" value={mode} onChange={set} options={[
       { value: "both", label: "Compare both" },
@@ -286,6 +288,10 @@ function Table({ W }: Props) {
         <div className="wq-total"><span>All added up</span><b>{fmt(made.total)}</b></div>
       </div>
       <Line>The notes are {W.dim} numbers. Multiply each by its own learned <b>weight</b>, then add: <b>{fmt(made.total)}</b>.</Line>
+      <p className="w-note">
+        Training set these numbers. The model guessed the next token in lots of text, and after each guess every number moved a tiny bit towards a better one.{" "}
+        <button type="button" className="w-quiet" onClick={() => useLab.getState().setTab("scratch")}>Train your own model ›</button>
+      </p>
       <p className="w-note">The label and the offer have tables of their own.</p>
       <label className="w-word-picker">Make another number
         <select value={n} disabled={W.j.locked} onChange={e => setChoiceState({ key: scope, n: +e.target.value })}>
@@ -326,12 +332,15 @@ function Position({ W }: Props) {
     <Line>{W.sel === W.pos ? <>Each place turns this hand {degrees(each)} further, so its turn says where a token stands. This is <b>RoPE</b>.</>
       : <>Each place turns this hand {degrees(each)} further. After {fmt(diff)} {diff === 1 ? "place" : "places"} {turned > 360 ? "it has gone round more than once, and the two hands end up"
         : turned > 180 ? `that makes ${degrees(turned)}, so the shorter way round the two hands are` : "the two hands are"} <b>{degrees(angle)} apart</b>. This is <b>RoPE</b>.</>}</Line>
-    <p className="w-note">What is a hand? The numbers in a question or label are taken two at a time, and each pair is drawn as one clock hand.</p>
-    {!shift && keys[W.pos].position === W.pos && keys[W.sel].position === W.sel && <p className="w-note">Places are counted from 0, so token 1 stands at place 0.</p>}
-    <WordPicker W={W} label="Compare turns with" />
-    <Slider label="Which hand, fast to slow" value={pair} max={speeds.length - 1} onChange={(v) => setHandState({ key: scope, v })} format={i => `${i + 1} of ${speeds.length}`} />
-    <Slider label="Move the whole text along" value={shift} max={20} onChange={(v) => setShiftState({ key: scope, v })} format={n => "+" + n} />
-    {W.sel !== W.pos && <Legend items={[{ color: "var(--fi-ink)", label: "Turn of the question", shape: "line" }, { color: blue, label: "Turn of the label, dotted beside the question", shape: "line" }]} />}
+    {W.rows.length > 1 && <Slider label="Distance between the two tokens" value={Math.max(0, W.pos - W.sel)} min={0} max={Math.max(1, W.pos)} onChange={(d) => W.setSel(Math.max(0, W.pos - d))} format={(d) => `${d} ${d === 1 ? "place" : "places"}`} />}
+    <Extra title="Look closer">
+      <p className="w-note">What is a hand? The numbers in a question or label are taken two at a time, and each pair is drawn as one clock hand.</p>
+      {!shift && keys[W.pos].position === W.pos && keys[W.sel].position === W.sel && <p className="w-note">Places are counted from 0, so token 1 stands at place 0.</p>}
+      <WordPicker W={W} label="Compare turns with" />
+      <Slider label="Which hand, fast to slow" value={pair} max={speeds.length - 1} onChange={(v) => setHandState({ key: scope, v })} format={i => `${i + 1} of ${speeds.length}`} />
+      <Slider label="Move the whole text along" value={shift} max={20} onChange={(v) => setShiftState({ key: scope, v })} format={n => "+" + n} />
+      {W.sel !== W.pos && <Legend items={[{ color: "var(--fi-ink)", label: "Turn of the question", shape: "line" }, { color: blue, label: "Turn of the label, dotted beside the question", shape: "line" }]} />}
+    </Extra>
     <Extra title="See it in 3D"><TurnPicture W={W} pair={pair} shift={shift} /></Extra>
   </>;
 }
@@ -537,7 +546,10 @@ function Mask({ W }: Props) {
   if (!W.ins) return waiting;
   const { mask, query } = W.ins, rows = W.rows;
   const choice = choiceState?.key === scope ? choiceState.i : null;
-  const chosen = rows.find(r => r.i === choice) ?? rows.find(r => r.i === W.pos) ?? rows[0];
+  const defaultMaskRow = rows.find(r => r.i < W.pos && !W.j.flow.tokens[r.i]?.special && saysSomething(r.label))
+    ?? rows.find(r => r.i < W.pos)
+    ?? rows[0];
+  const chosen = rows.find(r => r.i === choice) ?? defaultMaskRow;
   if (!chosen) return waiting;
   const at = (n: number) => query.keys[n]?.position ?? n;
   const summary = maskRowSummary(mask, chosen.i, W.T, at, W.pos, query.keys);
@@ -804,6 +816,9 @@ function Heads({ W }: Props) {
         </>
       )}
     </div>
+    {!matrix.singleHead && d.heads.some(hd => hd.top && (hd.top.i === 0 || W.j.flow.tokens[hd.top.i]?.special)) && (
+      <p className="w-note">Heads with nothing to find often rest on the first token.</p>
+    )}
     <Extra title="Where does every head look?">
       {!matrix.hasDecoded && <p className="w-note" role="status">The shares of each token are missing here and marked “—”. The top token of each head is still exact.</p>}
       <div className="wl-grid-scroll">
@@ -1009,10 +1024,10 @@ const steps: Views = {
     },
     next: W => `What about tokens most like ${W.last}?`,
     picture: ({ W }) => <>
+      <p className="w-note">Only an idea — the model does not do this.</p>
       <Bars W={W} title="If all got the same" values={Array(W.T).fill(1 / W.T)} format={() => equal(W.T)} highlight={W.best?.i} />
       <Line>100% split over {W.T} tokens is about <b>{equal(W.T)} each</b>. {W.best && <>{first(W.bestName)} would count no more than any other.</>}</Line>
       <Legend items={[{ color: blue, label: `Where head ${W.opened.head} really looks most` }]} />
-      <p className="w-note">This rule is only an idea. The model does not use it.</p>
     </>,
     exact: W => <><Where W={W} /><p>Share = 1 ÷ number of tokens. Here 1 ÷ {W.T} ≈ {fine(1 / W.T)} per token, including {W.me} itself.</p></>,
   },
@@ -1030,10 +1045,11 @@ const steps: Views = {
     </>,
     next: () => "How can it say what it needs?",
     picture: ({ W }) => W.more && W.twin !== null ? <>
+      <p className="w-note">Only an idea — the model does not do this.</p>
       <Bars W={W} title={`How alike to ${W.me}`} values={W.more.alike} format={pct} highlight={W.best?.i} twin={W.twin} scale={1} />
       <Line>The most alike is {place(W, W.twin)}. {W.best && (W.best.i === W.twin ? <>This time the head picks it too, but that won’t always work.</> : <>But the head looks most at <b>{W.best.i === W.pos ? "the token itself" : W.bestName}</b>. Being alike is not the same as being useful.</>)}</Line>
       <Legend items={[{ color: "var(--fi-ink)", label: "Most alike" }, W.best?.i !== W.twin && { color: blue, label: `Where head ${W.opened.head} really looks most` }]} />
-      <p className="w-note">Alike is not a share, and the model does not use this rule.</p>
+      <p className="w-note">Alike is not a share.</p>
     </> : waiting,
     exact: W => W.more && W.twin !== null && <>
       <Where W={W} />

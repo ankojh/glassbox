@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Info } from "../../components/Info";
 import { api, decode, staleDetail } from "../../api";
+import { useLab } from "../../store";
 import { percent } from "../glass/moments";
 import { cleanWord, isBreak, namedWord, quotedWord } from "../glass/partShared";
 import { bytesOfPiece, joined, originsOf, tally, wholeText, windowAround } from "../glass/way";
@@ -10,6 +11,7 @@ import { BidiStrip, Slider, Switch, Waiting, WordPicker } from "./kit";
 import { Extra, Key, Line } from "./StepFrame";
 import type { Walk, Views } from "./data";
 import { fmtSigned, groupVector, sharedAbsScale } from "./math";
+import { chaptersOf } from "./plan";
 import { SignedSeries3D } from "./scene";
 import "./numbers.css";
 
@@ -119,7 +121,8 @@ function Job({ W }: { W: Walk }) {
           <>
             <b>Token</b>: a word, part of a word or punctuation.
           </>
-        )}
+        )}{" "}
+        {W.steps?.length > 0 && ` ${W.steps.length} steps across ${chaptersOf(W.steps).length} chapters show how this guess is made.`}
       </p>
     </div>
   );
@@ -180,6 +183,7 @@ function Speakers({ W }: { W: Walk }) {
         The app writes who is speaking into the text itself. This pattern is the <b>chat template</b>.
         {last && !last.closed && " The last turn is still open, so the model writes there."}
       </Line>
+      <p className="w-note">Markers like <code>&lt;|im_start|&gt;</code> are added by the app and never shown in a chat.</p>
       {cut && (
         <button className="w-quiet wn-whole" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? "Show less" : "Show the whole text"}
@@ -451,15 +455,12 @@ function Neighbours({ W }: { W: Walk }) {
       <span className="w-note">{sub}</span>
       {rows.length === 0 && <p className="w-note">None in this dictionary range.</p>}
       {rows.map((p) => {
-        const delta = p.id - d.id;
         const v = Math.max(-1, Math.min(1, p.alike));
         return (
           <div key={p.id} className="wn-other">
             <div>
               <span title={chipText(p.text)}>{chipText(p.text)}</span>
-              <small>
-                ID {num(p.id)} (Δ{delta >= 0 ? `+${delta}` : `−${Math.abs(delta)}`})
-              </small>
+              <small>ID {num(p.id)}</small>
             </div>
             <div>
               <i>
@@ -543,6 +544,15 @@ function Row({ W }: { W: Walk }) {
       <Line>
         The number picks one row in a big table. That list is the <b>embedding</b> of {W.name(W.j.tokIdx)}.
       </Line>
+      <p className="w-note">
+        Each bar is a few of its {num(row.dim)} numbers, averaged. Up is above zero, down is below.
+      </p>
+      <p className="w-note">
+        Training set these numbers. The model guessed the next token in lots of text, and after each guess every number moved a tiny bit towards a better one.{" "}
+        <button type="button" className="w-quiet" onClick={() => useLab.getState().setTab("scratch")}>
+          Train your own model ›
+        </button>
+      </p>
       <Pick W={W} />
       {Boolean(decode(W.j.flow.embeddings.strips)) && (
         <Extra title="See it in 3D, beside your other tokens">

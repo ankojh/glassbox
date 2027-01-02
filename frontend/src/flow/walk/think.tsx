@@ -585,6 +585,7 @@ function Answers({ W }: Props) {
           ? <><b>{count(m.busy)} of {count(m.width)}</b> neurons respond clearly. Neuron <b>{top0.n}</b> leads ({short(top0.act)}){top0.words.length ? `, favouring ${quotedWord(top0.words[0])}` : ""}.</>
           : <>Every neuron response is 0 for {W.me}.</>}
       </Line>
+      {top0 && <p className="w-note">That’s normal — a single neuron rarely means something you can name.</p>}
       <Extra title="Pick another neuron">
         <NeuronPicker W={W} m={m} active={active} />
       </Extra>

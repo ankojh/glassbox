@@ -5,7 +5,7 @@ import { cleanWord, namedWord } from "../glass/partShared";
 import { layerName } from "../layerOrder";
 import { layerZeroText, type Walk, type Views } from "./data";
 import { fmtSigned } from "./math";
-import { saysSomething } from "./plan";
+import { saysSomething, walkHash } from "./plan";
 import { AlonePicture3D, LayerPlan3D, NeededPicture3D, type LayerOp } from "./problem3d";
 import { Extra, Key, Line } from "./StepFrame";
 import { TowerControls, TowerPicture, lookAt } from "./tower3d";
@@ -61,7 +61,14 @@ function Climb({ W }: { W: Walk }) {
       <ClimbChart W={W} to={to} at={at} onPick={setSlot} />
       <Line>{stop(W)}</Line>
       <div className="wp-climb-wrap">
-        <TowerControls {...props} />
+        <TowerControls {...props} compact />
+      </div>
+      {W.layers > 1 && (
+        <p className="w-note">
+          <a href={walkHash("every-layer")}>See all {W.layers} layers together ›</a>
+        </p>
+      )}
+      <Extra title="Climb controls and details">
         {at !== to && !W.j.locked && (
           <div className="wp-visit-actions">
             <button
@@ -80,11 +87,12 @@ function Climb({ W }: { W: Walk }) {
             </button>
           </div>
         )}
-      </div>
-      <Key items={[
-        { color: "var(--fi-spark)", label: `Longer bar: ${W.me} takes more from one ${W.has.several ? "earlier token" : "token, itself"}` },
-        W.has.below && { color: "var(--fi-line)", label: "The layers below it" },
-      ]} />
+        <TowerControls {...props} />
+        <Key items={[
+          { color: "var(--fi-spark)", label: `Longer bar: ${W.last} takes more from one ${W.has.several ? "earlier token" : "token, itself"}` },
+          W.has.below && { color: "var(--fi-line)", label: "The layers below it" },
+        ]} />
+      </Extra>
       <Extra title="See the climb in 3D">
         <TowerPicture {...props} />
       </Extra>
@@ -174,8 +182,8 @@ function Alone({ W }: { W: Walk }) {
       </div>
       <Line>
         {W.has.several
-          ? <>So far, {W.me} can’t read the tokens before it. The layers will change that, and its guess.</>
-          : <>There are no earlier tokens to help {W.me}. The layers can still work on its own notes.</>}
+          ? <>So far, {W.last} can’t read the tokens before it.{start.id === flow.tokens[W.pos]?.id || start.p >= 0.99 ? " With nothing to go on yet, it can only repeat itself." : " The layers will change that, and its guess."}</>
+          : <>There are no earlier tokens to help {W.last}. The layers can still work on its own notes.</>}
       </Line>
       <Extra title="See its notes in 3D">
         <AlonePicture3D W={W} />
@@ -430,9 +438,6 @@ function Plan({ W }: { W: Walk }) {
           ))}
           <p className="wp-end">Notes go on{W.layers > 1 ? " to the next layer" : ""}</p>
         </div>
-        <div className="wp-explain" aria-live="polite">
-          <b>Why {current.name.toLowerCase().replace(/ \d$/, "")}?</b> {current.why}
-        </div>
       </div>
       <Line>
         First <b>attention</b> looks back at other tokens. Then the <b>MLP</b> thinks about what this token now holds.
@@ -551,7 +556,7 @@ function stop(W: Walk) {
         : i === W.pos
           ? "We’ll open it to see how a search works."
           : telling
-            ? "That’s the strongest look at one of your key words. That’s why we stop here."
+            ? "That’s a very clear look at one of your words. That’s why we stop here."
             : "We’ll open it to see how it found that token."}
     </>
   );

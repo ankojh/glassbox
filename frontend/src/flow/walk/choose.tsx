@@ -159,8 +159,11 @@ function LastList({ W }: Props) {
         </div>
       </div>
       <Line>
-        Only <b>{W.me}</b>’s finished list of {W.dim.toLocaleString()} numbers goes on{norm?.enabled === false ? " unchanged." : ", levelled one last time."}
+        Only <b>{W.last}</b>’s finished list of {W.dim.toLocaleString()} numbers goes on{norm?.enabled === false ? " unchanged." : ", levelled one last time."}
       </Line>
+      <p className="w-note">
+        Each bar is a few of its {W.dim.toLocaleString()} numbers, averaged. Up is above zero, down is below.
+      </p>
       {W.out && (
         <Extra title="See it in 3D">
           <NotesPicture W={W} end />
@@ -219,42 +222,56 @@ function Compare({ W }: Props) {
   if (!word) return <p className="w-note">No candidate scores are available for this run.</p>;
   const vectors = s ? readScoreVectors(s) : null;
   const pairs = s ? topPairs(s) : [];
-  const max = Math.max(...rows.map((r) => Math.abs(r.logit)), 1e-9);
-  const signed = rows.some((r) => r.logit < 0);
+  const leader = rows[0]?.logit ?? 0;
+  const maxGap = Math.max(...rows.map((r) => Math.abs(leader - r.logit)), 0.1);
   const top = topRow(W);
+  const runner = rows.find((r) => top && r.id !== top.id) ?? null;
+  const gapToRunner = top && runner ? top.logit - runner.logit : null;
+  const timesLess = gapToRunner !== null && gapToRunner > 0 ? Math.exp(gapToRunner) : null;
   return (
     <div className="wc-compare">
       <div className="wc-ranks" role="group" aria-label="Highest-scoring next tokens">
         <div className="wc-label w-note">
           <span>Choose a token</span>
-          <span>Score (logit)</span>
+          <span>Gap to leader</span>
         </div>
-        {rows.map((r) => (
-          <button
-            className={word.id === r.id ? "w-row selected" : "w-row"}
-            key={r.id}
-            disabled={j.locked}
-            aria-pressed={word.id === r.id}
-            onClick={() => j.setWord(r.id)}
-          >
-            <b>{nameOf(r.text)}</b>
-            <span className="w-meter">
-              <span className={signed ? "signed" : ""}>
-                <i
-                  style={{
-                    width: Math.abs(r.logit / max) * (signed ? 50 : 100) + "%",
-                    marginLeft: signed ? 50 + Math.min(0, r.logit / max) * 50 + "%" : 0,
-                  }}
-                />
+        {rows.map((r) => {
+          const gap = leader - r.logit;
+          const barW = Math.max(0, Math.min(100, (Math.abs(gap) / maxGap) * 100));
+          return (
+            <button
+              className={word.id === r.id ? "w-row selected" : "w-row"}
+              key={r.id}
+              disabled={j.locked}
+              aria-pressed={word.id === r.id}
+              onClick={() => j.setWord(r.id)}
+            >
+              <b>{nameOf(r.text)}</b>
+              <span className="w-meter">
+                <span>
+                  <i style={{ width: (gap === 0 ? 100 : Math.max(2, 100 - barW)) + "%" }} />
+                </span>
+                <b>{gap === 0 ? "leader" : `−${scoreFmt(Math.abs(gap))}`}</b>
               </span>
-              <b>{scoreFmt(r.logit)}</b>
-            </span>
-          </button>
-        ))}
+            </button>
+          );
+        })}
       </div>
       <Line>
         Each token gets a raw score (<b>logit</b>) by multiplying pairs and adding.{" "}
-        {top ? <><b>{spoken(top.text)}</b> leads with <b>{scoreFmt(top.logit)}</b>.</> : "Pick a token to inspect its match."}
+        {top ? (
+          <>
+            <b>{spoken(top.text)}</b> leads
+            {runner && gapToRunner !== null && timesLess !== null && gapToRunner > 0.05 ? (
+              <>
+                {" "}— {scoreFmt(gapToRunner)} {gapToRunner === 1 ? "point" : "points"} behind means about{" "}
+                <b>{timesLess < 10 ? timesLess.toFixed(1) : Math.round(timesLess).toLocaleString()} times</b> less likely.
+              </>
+            ) : (
+              <> with <b>{scoreFmt(top.logit)}</b>.</>
+            )}
+          </>
+        ) : "Pick a token to inspect its match."}
       </Line>
       <Extra title="Inspect the pair-by-pair match">
         {s && vectors ? (
@@ -734,10 +751,11 @@ function Draw({ W }: Props) {
         {p.greedy
           ? <>Greedy mode skips the random draw and takes <b>{nameOf(chosen.text)}</b>.</>
           : one
-            ? <>Only <b>{nameOf(chosen.text)}</b> is left on the line, so it wins wherever the point lands.</>
+            ? <>Your settings left only <b>{nameOf(chosen.text)}</b>, so chance has nothing to decide. Try looser settings below to see a real draw.</>
             : <>Every remaining token gets a stretch as wide as its chance. The random point lands on <b>{nameOf(chosen.text)}</b>.</>}
       </Line>
       <DrawButtons j={j} acts={acts} again />
+      <TrialDraw W={W} defaultOpen={one || p.greedy} />
       <Extra title="Draw details and close-up">
         <div className="wc-status-row wc-center" aria-label="Draw status">
           <span className={p.usingServer ? "wc-pill on" : "wc-pill warn"}>
@@ -806,6 +824,92 @@ function DrawSum({ W }: Props) {
   );
 }
 
+/* ------------------------------------------------------------------ try-out draw */
+
+/** Pure helper: pick one token from the trial preview at point u in [0, 1). Returns "another token" beyond top 200. */
+export function drawFromTrial(
+  flow: Walk["j"]["flow"],
+  temperature: number,
+  u: number,
+  vocab: number,
+): { label: string; p: number; isOther: boolean; rows: { id: number; text: string; p: number }[] } {
+  const preview = computeSamplerPreview(flow, { ...OWN_CHANCES, temperature }, [], undefined, vocab);
+  const rows = preview.rows;
+  let acc = 0;
+  for (const r of rows) {
+    acc += r.p;
+    if (u < acc) {
+      return { label: nameOf(r.text), p: r.p, isOther: false, rows };
+    }
+  }
+  return { label: "another token", p: Math.max(0, 1 - acc), isOther: true, rows };
+}
+
+function TrialDraw({ W, defaultOpen = false }: { W: Walk; defaultOpen?: boolean }) {
+  const [temp, setTemp] = useState(1.0);
+  const [lastPick, setLastPick] = useState<{ label: string; u: number } | null>(null);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const preview = useMemo(
+    () => computeSamplerPreview(W.j.flow, { ...OWN_CHANCES, temperature: temp }, [], undefined, W.vocab),
+    [W.j.flow, temp, W.vocab],
+  );
+  const drawOnce = () => {
+    const u = Math.random();
+    const res = drawFromTrial(W.j.flow, temp, u, W.vocab);
+    setLastPick({ label: res.label, u });
+    setCounts((prev) => ({ ...prev, [res.label]: (prev[res.label] ?? 0) + 1 }));
+  };
+  const changeTemp = (next: number) => {
+    setTemp(next);
+    setLastPick(null);
+    setCounts({});
+  };
+  const tally = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const content = (
+    <div className="wc-trial">
+      <div className="wc-label">
+        <b>Try-out draw</b>
+        <span className="wc-pill">Does not change your settings</span>
+      </div>
+      <Slider
+        label="Try-out temperature (Top-k and Top-p off)"
+        min={0.2}
+        max={2.0}
+        step={0.1}
+        value={temp}
+        format={(n) => n.toFixed(1)}
+        onChange={changeTemp}
+      />
+      <p className="w-note">
+        Try-out only — does not change your settings or text. Top {Math.min(3, preview.rows.length)}:{" "}
+        {preview.rows.slice(0, 3).map((r) => `${nameOf(r.text)} ${percent(r.p)}`).join(", ")}
+      </p>
+      <div className="w-lead-tools">
+        <button type="button" className="w-button" onClick={drawOnce}>
+          Draw again
+        </button>
+        {tally.length > 0 && (
+          <button type="button" className="w-quiet" onClick={() => { setCounts({}); setLastPick(null); }}>
+            Clear count
+          </button>
+        )}
+      </div>
+      {lastPick && (
+        <p className="w-note" aria-live="polite">
+          Point {num(lastPick.u, 3)} landed on <b>{lastPick.label}</b>.
+        </p>
+      )}
+      {tally.length > 0 && (
+        <p className="w-note" aria-live="polite">
+          Count: {tally.map(([label, n]) => `${label} ${n}`).join(", ")}
+        </p>
+      )}
+    </div>
+  );
+  if (defaultOpen) return content;
+  return <Extra title="Try a draw with looser settings">{content}</Extra>;
+}
+
 /* ------------------------------------------------------------------ append */
 
 function Append({ W }: Props) {
@@ -820,7 +924,7 @@ function Append({ W }: Props) {
       <div className="wc-append-head">
         <div className="wc-label w-note">
           <span>{asked === null ? "Text so far" : "Reply"}</span>
-          <span>{many(W.T, "token")} committed</span>
+          <span>{many(W.T, "token")} so far</span>
         </div>
         <p className="wc-text" dir="auto">
           {tail(said, 110)}
@@ -839,7 +943,7 @@ function Append({ W }: Props) {
                     {c.text}
                   </span>
                 ) : (
-                  <strong title="Preview only — not committed yet">{nameOf(c.text)}</strong>
+                  <strong title="Nothing is added until you press the button">{nameOf(c.text)}</strong>
                 )}
               </>
             )
@@ -862,7 +966,7 @@ function Append({ W }: Props) {
           : full
             ? <>All {fullAt!.toLocaleString()} places are full, so nothing more can be added.</>
             : c
-              ? <>Add <b>{pickLabel(W)}</b> at position #{(W.T + 1).toLocaleString()} and run again. (Preview only — not added yet.)</>
+              ? <>Add <b>{pickLabel(W)}</b> at position #{(W.T + 1).toLocaleString()} and run again. Nothing is added until you press the button.</>
               : "Waiting for the next token…"}
       </Line>
       {done(W) && !acts.playing ? (
@@ -1619,6 +1723,8 @@ function story(W: Walk): Record<Exclude<StepId, "recap">, string> {
 }
 
 function Recap({ W }: Props) {
+  const top = topRow(W);
+  const pick = ready(W);
   const lines = story(W);
   const reason = resolveStopReason(W.j, W.contextLimit ?? 0, W.T);
   const recapStatus =
@@ -1636,8 +1742,24 @@ function Recap({ W }: Props) {
   const goTab = (tab: Parameters<ReturnType<typeof useLab.getState>["setTab"]>[0]) => {
     useLab.getState().setTab(tab);
   };
+  const summary: string[] = [
+    `Your text became ${many(W.T, "token")}, each turned into ${many(W.dim, "number")}.`,
+    `Those numbers passed through ${many(W.layers, "layer")}: each one looked back at earlier tokens and then thought on its own.`,
+    W.has?.attention && W.best
+      ? `In layer ${W.layer}, head ${W.opened.head} looked most at ${W.best.i === W.pos ? "the last token itself" : W.bestName} (${percent(W.best.w)}).`
+      : `Each layer added its update to the running notes.`,
+    top
+      ? `At the end, the model scored all ${many(W.vocab, "token")} and gave ${quotedWord(top.text)} ${percent(top.p)}.`
+      : `At the end, the model scored all ${many(W.vocab, "token")}.`,
+    pick
+      ? `With your settings, it picked ${quotedWord(pick.text)} — add it and the whole loop runs again.`
+      : `Once a token is picked, it joins the text and the whole loop runs again.`,
+  ];
   return (
     <div className="wc-recap-wrap">
+      <ol className="wc-recap-story">
+        {summary.map((line, i) => <li key={i}>{line}</li>)}
+      </ol>
       <nav className="wc-recap-path" aria-label="Whole journey from text to next token">
         {chaptersOf(W.steps).map(({ id, name, n, steps }, idx) => (
           <div key={id} className="wc-path-item">
