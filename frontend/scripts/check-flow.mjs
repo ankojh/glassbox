@@ -2042,7 +2042,7 @@ const WALK_FLAT_STEPS = new Set([
 // These lead with a flat picture. Their 3D view waits in a fold and must cost nothing until it is opened.
 const WALK_FOLDED_3D = new Set(["row", "space", "places", "notes", "alone", "needed", "plan", "up-to-here",
   "level", "query", "key", "value", "tables", "position", "score", "reach", "scores", "shares", "take", "heads", "join", "add",
-  "widen", "bend", "answers", "fold", "every-layer",
+  "widen", "bend", "answers", "fold",
   "one-list", "compare", "chances", "settings", "draw", "append", "memory", "stop"]);
 const OPEN_3D = `(doc) => { const d = [...doc.querySelectorAll('.w-extra')].find((x) => /3D/.test(x.querySelector('summary')?.textContent || '')); if (d) d.open = true; return Boolean(d); }`;
 const expectedCanvasCount = (id) => (WALK_FLAT_STEPS.has(id) ? 0 : id === "fold" ? 2 : 1);
@@ -2080,6 +2080,7 @@ const WALK_SNAP_SCRIPT = `(() => {
     mainDiff,
     sheetDiff,
     canvases: document.querySelectorAll('canvas').length,
+    worldCanvases: document.querySelectorAll('[data-world="3d"] canvas').length,
     scenes: [...document.querySelectorAll('.w-scene')].map((x) => ({
       mode: x.dataset['3d'] || '',
       hasCanvas: Boolean(x.querySelector('canvas')),
@@ -2258,17 +2259,20 @@ async function runWalkCase(ctx, failures, label, { setup = [], model = null, vie
       const wantCanvases = expectedCanvasCount(stepNow);
       if (WALK_FOLDED_3D.has(stepNow)) {
         const closed = await checkWalkStep(b, failures, `${label} (3D closed)`, viewports, themes, true);
-        if (closed.canvases !== 0) failures.push(`${label}/${stepNow}: ${closed.canvases} canvas(es) before the 3D fold was opened`);
+        if (closed.worldCanvases > 1) failures.push(`${label}/${stepNow}: ${closed.worldCanvases} world canvases (max 1)`);
+        if (closed.canvases - closed.worldCanvases !== 0) failures.push(`${label}/${stepNow}: ${closed.canvases - closed.worldCanvases} folded 3D canvas(es) before opening`);
         if (!(await b.ev(`(${OPEN_3D})(document)`))) failures.push(`${label}/${stepNow}: no fold with a 3D view`);
       }
       if (wantCanvases > 0) {
         // Allow async scene mount/data fetch to settle before reading canvas count.
-        await b.until(`document.querySelectorAll('.w-scene[data-3d="on"] canvas').length >= ${wantCanvases} || document.querySelectorAll('.w-scene[data-3d="list"]').length > 0`, 12000).catch(() => {});
+        await b.until(`document.querySelectorAll('.w-scene[data-3d="on"] canvas, [data-world="3d"] canvas').length >= ${wantCanvases} || document.querySelectorAll('.w-scene[data-3d="list"]').length > 0`, 12000).catch(() => {});
         await wait(120);
       }
       const snap = await checkWalkStep(b, failures, label, viewports, themes, true);
       visited.push(snap.id);
-      if (snap.canvases > maxCanvasesSeen) maxCanvasesSeen = snap.canvases;
+      if (snap.worldCanvases > 1) failures.push(`${label}/${snap.id}: ${snap.worldCanvases} world canvases (max 1)`);
+      const nonWorldCanvases = snap.canvases - snap.worldCanvases;
+      if (nonWorldCanvases > maxCanvasesSeen) maxCanvasesSeen = nonWorldCanvases;
       if (snap.canvases > 0) threeNonZero++;
       if (["level", "position", "score", "reach", "scores", "shares", "take", "heads", "join", "add"].includes(snap.id)) {
         lookSnaps[snap.id] = snap;
@@ -2281,14 +2285,15 @@ async function runWalkCase(ctx, failures, label, { setup = [], model = null, vie
         })()`);
       }
       if (WALK_FLAT_STEPS.has(snap.id)) {
-        if (snap.canvases !== 0) {
-          failures.push(`${label}/${snap.id}: unexpected ${snap.canvases} canvas(es) on flat step`);
+        if (nonWorldCanvases !== 0) {
+          failures.push(`${label}/${snap.id}: unexpected ${nonWorldCanvases} non-world canvas(es) on flat step`);
         }
       } else {
         const expCount = expectedCanvasCount(snap.id);
         const listFallback = snap.scenes.some((s) => s.mode === "list" && s.hasTable);
-        if (snap.canvases !== expCount && !listFallback) {
-          failures.push(`${label}/${snap.id}: expected ${expCount} 3D canvas(es), got ${snap.canvases} (scenes=${JSON.stringify(snap.scenes)})`);
+        const liveCheck = snap.id === "every-layer" ? snap.worldCanvases : nonWorldCanvases;
+        if (liveCheck !== expCount && !listFallback) {
+          failures.push(`${label}/${snap.id}: expected ${expCount} 3D canvas(es), got ${liveCheck} (scenes=${JSON.stringify(snap.scenes)}, worlds=${snap.worldCanvases})`);
         }
         if (listFallback) {
           failures.push(`${label}/${snap.id}: fell back to list instead of rendering 3D (${JSON.stringify(snap.scenes)})`);

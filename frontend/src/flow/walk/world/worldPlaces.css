@@ -1,0 +1,71 @@
+.wp-band {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+  margin-bottom: 10px;
+}
+.wp-band.is-off { margin-bottom: 4px; }
+.ww-band {
+  height: 200px;
+  border-radius: 18px;
+}
+.wp-band-toggle {
+  font-size: 12px;
+  color: var(--fi-mute);
+}
+.wp-band-empty { display: none; }
+
+.ww-ride {
+  height: clamp(220px, 32vh, 320px);
+  border-radius: 18px;
+  margin-bottom: 10px;
+}
+.ww-compact {
+  height: clamp(190px, 26vh, 250px);
+  border-radius: 18px;
+  margin-bottom: 10px;
+}
+
+.wp-map-world {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.ww-map {
+  height: clamp(220px, 34vh, 320px);
+  border-radius: 20px;
+}
+.wp-map-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wp-map-btn {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--fi-edge);
+  background: var(--fi-tile);
+  color: var(--fi-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wp-map-btn:hover { background: var(--fi-fill-on); }
+.wp-map-btn:focus-visible { outline: 3px solid var(--fi-blue); outline-offset: 2px; }
+.wp-map-btn-mobile { display: none; }
+
+.wp-layer-world { margin-bottom: 12px; }
+.ww-layer {
+  height: clamp(180px, 25vh, 240px);
+  border-radius: 18px;
+}
+
+@media (max-width: 720px) {
+  .wp-map-btn-mobile { display: inline-flex; align-items: center; }
+  .ww-band { height: 140px; }
+  .ww-ride { height: 200px; }
+  .ww-map { height: 190px; }
+  .ww-layer { height: 160px; }
+}

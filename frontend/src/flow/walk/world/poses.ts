@@ -62,10 +62,10 @@ export function buildPose(
   const n = Math.max(1, opts.layers);
   const top = Math.max(0, n - 1);
   const focus = Math.max(0, Math.min(top, opts.layer ?? opts.focusSlot));
-  const towerH = Math.min(22, Math.max(1.5, (n - 1) * gapFor(n)));
-  const towerCamZ = Math.max(14, Math.min(48, 12.5 + towerH * 1.48));
-  const towerCamY = Math.max(6, towerH * 0.54 + 1.4);
-  const towerLookY = 1.4 + towerH * 0.48;
+  const towerH = Math.min(16, Math.max(1.5, (n - 1) * gapFor(n)));
+  const towerCamZ = Math.max(14, Math.min(34, 11.5 + towerH * 1.18));
+  const towerCamY = Math.max(6.5, towerH * 0.72 + 4.8);
+  const towerLookY = 1.4 + towerH * 0.46;
   const climbCamZ = Math.max(11, Math.min(22, 8.6 + towerH * 0.45));
   const climbLookY = -Math.min(4.8, Math.max(1.0, towerH * 0.22));
   const showLayers = opts.hasAttention === false ? 0 : 1;
@@ -79,8 +79,8 @@ export function buildPose(
     { ...REST, lists: 1, own: 1, cam: [-3.8, 5.0, 8.0], look: [0.1, -0.1, -2.0] },
     // 3: Last token alone — camera turned so the pin row runs across the frame
     { ...REST, own: 1, others: 0.16, guess: 1, cam: [9.4, 2.25, 2.0], look: [3.3, 0.15, -2.1] },
-    // 4: Climb through all layers — full tower visible from floor 0 to top
-    { ...REST, row: focus * showLayers, floors: showLayers, guess: 1, follow: 0, cam: [13.0, towerCamY, towerCamZ], look: [0, towerLookY, 0] },
+    // 4: Climb through all layers — wide architectural 3/4 view showing floor surfaces
+    { ...REST, row: focus * showLayers, floors: showLayers, guess: 1, follow: 0, cam: [17.5, towerCamY, towerCamZ], look: [0, towerLookY, 0] },
     // 5: Look back (attention arcs)
     { ...REST, row: focus * showLayers, floors: 0.34 * showLayers, arcs: showLayers, cam: [0.45, 2.6, 9.2], look: [0.25, 0.85, 0] },
     // 6: Add what was found — broadside diagonal so individual pins are countable
@@ -105,10 +105,10 @@ export function buildPose(
   return pose;
 }
 
-/** Vertical gap between floors, gently compressed when a model has many layers. */
+/** Vertical gap between floors, kept balanced so a 30-layer tower stays wide and readable. */
 export function gapFor(layers: number): number {
-  if (layers <= 1) return 1.1;
-  return Math.max(0.32, Math.min(0.78, 22 / Math.max(1, layers - 1)));
+  if (layers <= 1) return 1.0;
+  return Math.max(0.28, Math.min(0.62, 16 / Math.max(1, layers - 1)));
 }
 
 export function poseLabel(

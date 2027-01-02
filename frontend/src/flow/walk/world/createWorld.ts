@@ -7,9 +7,13 @@ const AIR = 0.18;
 const PIN_STEP = 0.19;
 const BASE_FLOORS_PER_SECOND = 7;
 
+export type WorldMode = "default" | "ride" | "map" | "layer" | "append";
+
 export type WorldOptions = {
   still?: boolean;
   dark?: boolean;
+  mode?: WorldMode;
+  appendClimb?: boolean;
   initialPose?: number;
   initialLayer?: number;
   onRow?: (slot: number) => void;
@@ -22,6 +26,7 @@ export type WorldHandle = {
   updateData: (next: WorldData) => void;
   setTheme: (dark: boolean) => void;
   setStill: (still: boolean) => void;
+  setAppendClimb: (climb: boolean) => void;
   /** Returns recent frame durations (ms) for diagnostics / perf checks. */
   stats: () => { frames: number; lastMs: number; maxMs: number; active: boolean };
   dispose: () => void;
@@ -44,7 +49,7 @@ const DARK_INK: Record<InkKey, string> = {
   spark: "#f0a44c",
   up: "#5ca0f2",
   down: "#566a8f",
-  floor: "#6b8bcf",
+  floor: "#93b4f0",
   calm: "#6f80a3",
   rail: "#4e5f80",
 };
@@ -96,8 +101,11 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   const neuronGeo = new THREE.SphereGeometry(1, 10, 8);
   const thoughtGeo = new THREE.SphereGeometry(0.11, 16, 12);
 
+  const mode: WorldMode = opts.mode ?? "default";
   let isDark = Boolean(opts.dark);
   let still = Boolean(opts.still);
+  let appendGoal = opts.appendClimb ? 1 : 0;
+  let appendT = appendGoal;
   let data = initialData;
   let dataSig = "";
 
@@ -225,12 +233,85 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     valTag: HTMLSpanElement;
   }[] = [];
   let chanceRail: THREE.Mesh | null = null;
+  // Single reusable arc showing the strongest look of the active floor in `ride` mode (`every-layer`).
+  let rideSlot = -999;
+  let rideArc: {
+    path: THREE.CubicBezierCurve3;
+    tube: THREE.Mesh;
+    tubeMat: THREE.MeshStandardMaterial;
+    drop: THREE.Mesh;
+    dropMat: THREE.MeshStandardMaterial;
+    tag: HTMLSpanElement;
+    share: number;
+  } | null = null;
+
+  function clearRideArc() {
+    if (!rideArc) return;
+    dynamicGroup.remove(rideArc.tube, rideArc.drop);
+    rideArc.tube.geometry.dispose();
+    rideArc.tubeMat.dispose();
+    rideArc.dropMat.dispose();
+    rideArc.tag.remove();
+    rideArc = null;
+    rideSlot = -999;
+  }
+
+  function updateRideArc(slot: number) {
+    if (mode !== "ride" || slot === rideSlot) return;
+    clearRideArc();
+    rideSlot = slot;
+    const entry = slot >= 0 ? data.layerLooks?.[slot] ?? null : null;
+    if (!entry || entry.from < 0 || entry.from >= tokenObjs.length || entry.from === lastIdx) return;
+    const fromX = tokenObjs[entry.from].x;
+    const toX = tokenObjs[lastIdx]?.x ?? 0;
+    const a = new THREE.Vector3(fromX, 0.2, 0);
+    const b = new THREE.Vector3(toX, 0.2, 0);
+    const span = Math.abs(lastIdx - entry.from);
+    const lift = 0.72 + Math.min(2.0, span * 0.24);
+    const path = new THREE.CubicBezierCurve3(
+      a,
+      new THREE.Vector3(a.x + 0.24, lift, 0.14),
+      new THREE.Vector3(b.x - 0.24, lift, 0.14),
+      b,
+    );
+    const radius = 0.016 + 0.095 * entry.share;
+    const ink = isDark ? DARK_INK.spark : LIGHT_INK.spark;
+    const tubeMat = new THREE.MeshStandardMaterial({ color: ink, roughness: 0.34, transparent: true, opacity: 0.42 + 0.48 * entry.share });
+    const dropMat = new THREE.MeshStandardMaterial({ color: ink, roughness: 0.28, transparent: true, opacity: 0.92 });
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 40, radius, 8), tubeMat);
+    const drop = new THREE.Mesh(dropGeo, dropMat);
+    const tag = makeTag(`${Math.round(entry.share * 100)}%`, "ww-share");
+    dynamicGroup.add(tube, drop);
+    rideArc = { path, tube, tubeMat, drop, dropMat, tag, share: entry.share };
+  }
 
   function floorHeight(s: number): number {
     return s < 0 ? (s + 1) * 1.4 : 1.4 + s * gap;
   }
 
+  function poseFor(index: number, layer?: number): Pose {
+    const basePose = buildPose(index, {
+      layers: data.layers,
+      focusSlot: data.focusSlot,
+      layer,
+      hasAttention: data.hasAttention,
+    });
+    if (mode === "layer" && index === 4) {
+      const top = Math.max(0, data.layers - 1);
+      const focus = Math.max(0, Math.min(top, layer ?? data.focusSlot));
+      return { ...basePose, row: focus, floors: data.hasAttention ? 1 : 0, follow: 1, cam: [8.8, 2.25, 10.6], look: [0, 0.15, 0] };
+    }
+    if (mode === "map" && index === 4 && data.hasAttention && data.layers > 0) {
+      const topY = floorHeight(Math.max(0, data.layers - 1)) + 3.0;
+      const midY = topY * 0.48;
+      const dist = Math.max(15.5, Math.min(40, 12.8 + topY * 1.18));
+      return { ...basePose, row: -1, floors: 1, chances: 1, guess: 0, follow: 0, cam: [15.5, midY + 4.4, dist], look: [0, midY, 0] };
+    }
+    return basePose;
+  }
+
   function rebuildScene() {
+    clearRideArc();
     clearDynamic();
     const toks = data.tokens;
     const n = Math.max(1, toks.length);
@@ -302,8 +383,8 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       end ? scaleList(end) : null,
     ];
 
-    // Translucent glass floors
-    const fShape = trackGeo(new RoundedBoxGeometry(totalW + 1.5, 0.028, 3.2, 2, 0.014));
+    // Translucent glass floors (generous width/depth so the tower reads as a calm architectural stack)
+    const fShape = trackGeo(new RoundedBoxGeometry(totalW + 2.6, 0.032, 4.0, 2, 0.016));
     floorMeshes = Array.from({ length: data.layers }, (_, s) => {
       const m = trackMat("floor", { depthWrite: false, roughness: 0.72 });
       const mesh = new THREE.Mesh(fShape, m);
@@ -384,15 +465,16 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     }
 
     // Candidate chance columns (sleek vertical pillars + quiet baseline rail)
+    const mapSpan = data.top.length > 0 ? (data.top.length - 1) * 1.05 : 0;
     chanceObjs = data.top.map((c, i) => {
       const mat = trackMat(i === 0 ? "spark" : "calm", { roughness: i === 0 ? 0.34 : 0.48 });
       const mesh = new THREE.Mesh(barGeo, mat);
-      dynamicGroup.add(mesh);
+      (mode === "map" ? floorGroup : dynamicGroup).add(mesh);
       return {
         mesh,
         mat,
         p: c.p,
-        x: lastX + 1.75 + i * 0.92,
+        x: mode === "map" ? -mapSpan / 2 + i * 1.05 : lastX + 1.75 + i * 0.92,
         tag: makeTag(c.text, i === 0 ? "ww-cand ww-cand-top" : "ww-cand"),
         valTag: makeTag(`${Math.round(c.p * 100)}%`, i === 0 ? "ww-share" : "ww-dim"),
       };
@@ -401,7 +483,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       const span = chanceObjs[chanceObjs.length - 1].x - chanceObjs[0].x + 0.9;
       chanceRail = new THREE.Mesh(trackGeo(new RoundedBoxGeometry(span, 0.02, 0.24, 1, 0.01)), baseMats.rail);
       chanceRail.position.set((chanceObjs[0].x + chanceObjs[chanceObjs.length - 1].x) / 2, -0.17, 0);
-      dynamicGroup.add(chanceRail);
+      (mode === "map" ? floorGroup : dynamicGroup).add(chanceRail);
     } else {
       chanceRail = null;
     }
@@ -412,12 +494,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   // ------------------------------------------------------------ animation & camera state
   let poseIdx = opts.initialPose ?? 0;
   let poseLayer = opts.initialLayer;
-  let goal: Pose = buildPose(poseIdx, {
-    layers: data.layers,
-    focusSlot: data.focusSlot,
-    layer: poseLayer,
-    hasAttention: data.hasAttention,
-  });
+  let goal: Pose = poseFor(poseIdx, poseLayer);
   const now: PoseValues & { cam: THREE.Vector3; look: THREE.Vector3 } = {
     ...goal,
     cam: new THREE.Vector3(...goal.cam),
@@ -497,21 +574,50 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     const ok = snap ? 1 : 1 - Math.exp(-dt * 6);
     orbitYaw += (targetYaw - orbitYaw) * ok;
     orbitPitch += (targetPitch - orbitPitch) * ok;
+    const ak = snap ? 1 : 1 - Math.exp(-dt * 2.8);
+    appendT += (appendGoal - appendT) * ak;
   }
 
   function draw() {
-    rowGroup.position.y = floorHeight(now.row);
+    rowGroup.position.y = mode === "append" ? 0 : floorHeight(now.row);
     const base = now.follow * rowGroup.position.y;
     const aspect = Math.max(0.45, W / H);
     const isPortrait = aspect < 1.05 || W < 560;
+    const isLowWide = H <= 265 && aspect > 2.2;
     const isRowFocus = now.others > 0.5 && now.floors < 0.4 && now.chances < 0.4;
     const isJoinFocus = now.joined > 0.35;
     let back = aspect < 1.85 ? Math.min(2.75, 1.85 / aspect) : 1;
+    if (isLowWide && (isRowFocus || isJoinFocus)) {
+      back = Math.min(back, 0.72);
+    }
 
     aim.copy(now.look);
     aim.y += base;
+    if (mode === "append" && appendT > 0.005) {
+      const climbEase = ease(appendT);
+      aim.y += 1.05 * climbEase;
+      back *= 1 + 0.24 * climbEase;
+    }
     if (isPortrait) {
-      if (isRowFocus || isJoinFocus) {
+      if (mode === "map" && now.floors > 0.6) {
+        back = Math.min(2.25, 1.58 / Math.max(0.58, aspect));
+      } else if (now.arcs > 0.2 && tokenObjs.length > 1) {
+        // Always keep the most looked-at token AND the last token in view with the full arc between them.
+        let bestI = 0;
+        let bestShare = -1;
+        for (let i = 0; i < data.tokens.length; i++) {
+          if (i === lastIdx) continue;
+          const sh = data.tokens[i]?.share ?? -1;
+          if (sh > bestShare) { bestShare = sh; bestI = i; }
+        }
+        const aTok = tokenObjs[bestI];
+        const bTok = tokenObjs[lastIdx];
+        const minX = (aTok?.x ?? 0) - (widths[bestI] ?? 0.5) / 2 - 0.35;
+        const maxX = (bTok?.x ?? 0) + (widths[lastIdx] ?? 0.5) / 2 + 0.35;
+        aim.x = (minX + maxX) / 2;
+        const span = Math.max(4.6, maxX - minX);
+        back = Math.min(2.1, Math.max(1.0, span / 4.2));
+      } else if (isRowFocus || isJoinFocus) {
         // Frame the last ~4-6 tokens close enough that every tile in view keeps its word >= 11 px.
         back = Math.min(1.38, Math.max(0.95, 0.88 / Math.max(0.58, aspect)));
         const lx = tokenObjs[lastIdx]?.x ?? 0;
@@ -528,7 +634,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
           aim.x = (rightEdge + (middles[0] ?? 0) - (widths[0] ?? 0.5) / 2) / 2;
         }
       } else if (now.floors > 0.6) {
-        back = Math.min(2.05, 1.4 / Math.max(0.58, aspect));
+        back = Math.min(1.9, 1.32 / Math.max(0.58, aspect));
       } else {
         back = Math.min(1.85, 1.25 / Math.max(0.58, aspect));
       }
@@ -551,13 +657,16 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       seenRow = s;
       opts.onRow?.(s);
     }
+    if (mode === "ride") updateRideArc(s);
     const gEntry = data.guesses[Math.max(0, Math.min(data.guesses.length - 1, s + 1))];
     if (guessTag && gEntry) {
       const pText = `${Math.round(gEntry.p * 100)}%`;
       const isAlonePose = now.guess > 0.5 && now.floors < 0.2;
       guessTag.textContent = `${s < 0 ? "Guess now" : "Guess here"}: ${gEntry.text} · ${pText}`;
-      // On pose 4 (alone), lift the guess pill clearly above the pin list so nothing overlaps.
-      pin(guessTag, tokenObjs[lastIdx]?.x ?? 0, isAlonePose ? 1.18 : 0.95, isAlonePose ? 0.1 : 0.25, now.guess, true, isAlonePose ? -28 : now.floors > 0.55 ? -14 : 0);
+      // On pose 4 (alone), lift the guess pill above the pin list; in ride mode place it below the last token, clear of the arc.
+      const gY = isAlonePose ? 1.18 : mode === "ride" ? -0.42 : 0.95;
+      const gDy = isAlonePose ? -28 : mode === "ride" ? 12 : now.floors > 0.55 ? -14 : 0;
+      pin(guessTag, tokenObjs[lastIdx]?.x ?? 0, gY, isAlonePose ? 0.1 : 0.25, now.guess, true, gDy);
     }
     if (floorTag) {
       floorTag.textContent = s < 0 ? "Before any layer" : `Layer ${data.layerLabels[s] ?? s}`;
@@ -570,12 +679,13 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
 
     const dist = camera.position.distanceTo(aim);
     const near = dist < (W < 560 ? 28 : 20);
-    // Blend label position slightly upward when looking from higher angle (e.g., list view).
-    const pitchLift = clamp((eye.y - aim.y) / 6);
-    const labelY = 0.01 + pitchLift * 0.17;
+    // Lift labels slightly toward the top face only in the top-down list view (never float them above tiles on the tower).
+    const pitchLift = now.lists > 0.2 ? clamp((eye.y - aim.y) / 6) * clamp(now.lists) : 0;
+    const labelY = 0.01 + pitchLift * 0.11;
     const labelZ = 0.30 * (1 - pitchLift * 0.72);
 
     // Position picked token & candidate tags BEFORE general token labels so picked word wins on 390px.
+    const appendClimbY = mode === "append" ? Math.min(2.8, floorHeight(Math.max(0, data.layers - 1)) * 0.45) * ease(appendT) : 0;
     if (nextMesh) {
       const topX = chanceObjs[0]?.x ?? nextAt;
       const topH = (chanceObjs[0]?.p ?? 0) * 2.65 + 0.65;
@@ -596,21 +706,44 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       pin(slotTag, slotMesh.position.x, 0.01, 0.29, now.slot);
     }
 
-    // Draw tokens (last token first, then highest-attended tokens so key words win label collisions)
+    // Draw tokens (in `append` mode while climbing, ONLY the newly added last token climbs through floors)
     for (let i = 0; i < tokenObjs.length; i++) {
       const t = tokenObjs[i];
       const show = t.asks ? 1 : now.others;
       const px = t.x * (0.9 + 0.1 * now.split);
-      t.mesh.position.set(px, 0, 0);
+      t.mesh.position.set(px, t.asks ? appendClimbY : 0, 0);
       t.mat.opacity = show;
       t.mesh.visible = show > 0.02;
     }
     const labelOrder = tokenObjs.map((t, i) => ({ t, i, score: t.asks ? 999 : now.arcs > 0.2 ? (data.tokens[i]?.share ?? 0) : 0 }))
       .sort((a, b) => b.score - a.score || b.i - a.i);
-    // On portrait phones, keep every visible tile's label (earlier tiles simply scroll off the left).
-    for (const { t } of labelOrder) {
-      const show = t.asks ? 1 : now.others;
-      pin(t.tag, t.mesh.position.x, labelY, labelZ, show > 0.5 && (near || t.asks) ? show : 0);
+    // All-or-last rule on towers and low wide frames: never render a patchy row with blanks between words.
+    const strictAllOrLast = (now.floors > 0.45 && now.arcs < 0.2) || (isLowWide && now.lists < 0.2);
+    if (strictAllOrLast && tokenObjs.length > 1) {
+      const snapPlaced = placed.slice();
+      let allVisibleFit = true;
+      for (const { t } of labelOrder) {
+        const show = t.asks ? 1 : now.others;
+        if (show <= 0.5 || !(near || t.asks)) continue;
+        pin(t.tag, t.mesh.position.x, t.mesh.position.y + labelY, labelZ, show);
+        if (!t.asks && t.tag.style.opacity === "0") {
+          proj.set(t.mesh.position.x, t.mesh.position.y + labelY + rowGroup.position.y, labelZ).project(camera);
+          const sx = (proj.x / 2 + 0.5) * W;
+          if (sx > 18 && sx < W - 18) allVisibleFit = false;
+        }
+      }
+      if (!allVisibleFit) {
+        placed = snapPlaced;
+        for (const { t } of labelOrder) {
+          if (t.asks) pin(t.tag, t.mesh.position.x, t.mesh.position.y + labelY, labelZ, 1);
+          else t.tag.style.opacity = "0";
+        }
+      }
+    } else {
+      for (const { t } of labelOrder) {
+        const show = t.asks ? 1 : now.others;
+        pin(t.tag, t.mesh.position.x, t.mesh.position.y + labelY, labelZ, show > 0.5 && (near || t.asks) ? show : 0);
+      }
     }
 
     // Lists of numbers (other tokens)
@@ -658,13 +791,35 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       baseMats.rail.opacity = Math.max(now.own, now.lists, now.chances) * 0.36;
     }
 
-    // Glass floors — stronger presence so upper layers read clearly on both light and dark backgrounds
+    // Glass floors — strong, glowing presence in both light and dark themes
+    const appendFloors = mode === "append" ? ease(appendT) * 0.45 : 0;
+    const floorStrength = Math.max(now.floors, appendFloors);
     for (let fi = 0; fi < floorMeshes.length; fi++) {
       const f = floorMeshes[fi];
-      const closeness = Math.max(0, 1 - Math.abs(fi - now.row));
-      const away = now.floors > 0.55 ? 1 : Math.max(0, 1 - Math.abs(fi - now.row) / 1.8);
-      f.mat.opacity = now.floors * (0.20 * away + 0.42 * closeness);
+      const distFloor = Math.abs(fi - now.row);
+      const closeness = Math.max(0, 1 - distFloor);
+      const localSlice = mode === "layer" ? clamp((3.2 - distFloor) / 1.4) : 1;
+      const away = (now.floors > 0.55 || appendFloors > 0.05) ? localSlice : Math.max(0, 1 - distFloor / 1.8);
+      const baseOp = isDark ? 0.30 : 0.25;
+      const hitOp = isDark ? 0.52 : 0.48;
+      f.mat.opacity = floorStrength * (baseOp * away + hitOp * closeness * localSlice);
       f.mesh.visible = f.mat.opacity > 0.01;
+    }
+
+    // Active floor strongest-look arc in `ride` mode (`every-layer`)
+    if (rideArc) {
+      const showRide = mode === "ride" && now.floors > 0.4;
+      rideArc.tube.visible = rideArc.drop.visible = showRide;
+      if (showRide) {
+        const dropT = still ? 0.5 : (clock * 0.42) % 1;
+        rideArc.path.getPoint(ease(dropT), rideArc.drop.position);
+        const sPulse = (Math.sin(Math.PI * dropT) * 0.45 + 0.55) * (0.05 + 0.1 * Math.sqrt(rideArc.share));
+        rideArc.drop.scale.setScalar(sPulse);
+        rideArc.path.getPoint(0.45, proj);
+        pin(rideArc.tag, proj.x, proj.y + 0.24 + rideArc.share * 0.12, proj.z, 1, true, 0);
+      } else {
+        rideArc.tag.style.opacity = "0";
+      }
     }
 
     // Attention arcs
@@ -713,20 +868,26 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       }
     }
 
-    // Candidate chance columns
+    // Candidate chance columns (mounted cleanly above the top floor in `map` mode)
+    const chanceInRow = mode !== "map";
+    const mapTopY = mode === "map" ? floorHeight(Math.max(0, data.layers - 1)) + 0.95 : 0;
     for (let i = 0; i < chanceObjs.length; i++) {
       const c = chanceObjs[i];
-      const h = Math.max(0.03, c.p * 2.65 * ease(clamp(now.chances * 1.35 - i * 0.08)));
+      const scaleH = mode === "map" ? 1.85 : 2.65;
+      const h = Math.max(0.03, c.p * scaleH * ease(clamp(now.chances * 1.35 - i * 0.08)));
       const fade = i === 0 ? 1 : 1 - 0.72 * now.pick;
       const show = now.chances * fade;
       c.mesh.scale.set(0.46, h, 0.24);
-      c.mesh.position.set(c.x, h / 2 - 0.16, 0);
+      c.mesh.position.set(c.x, mapTopY + h / 2 - 0.16, 0);
       c.mat.opacity = show;
       c.mesh.visible = show > 0.02;
-      pin(c.tag, c.x, -0.42, 0.2, show > 0.3 ? show : 0);
-      pin(c.valTag, c.x, h + 0.14, 0, show > 0.3 ? show : 0);
+      pin(c.tag, c.x, mapTopY - 0.36, 0.2, show > 0.3 ? show : 0, chanceInRow);
+      pin(c.valTag, c.x, mapTopY + h + 0.14, 0, show > 0.3 ? show : 0, chanceInRow);
     }
-    if (chanceRail) chanceRail.visible = now.chances > 0.08;
+    if (chanceRail) {
+      chanceRail.position.y = mapTopY - 0.17;
+      chanceRail.visible = now.chances > 0.08;
+    }
 
     // Slot and picked token already placed above so their names stay visible on 390px.
 
@@ -742,6 +903,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
 
   const isSettled = () =>
     POSE_KEYS.every((k) => Math.abs(goal[k] - now[k]) < 2e-3) &&
+    Math.abs(appendGoal - appendT) < 2e-3 &&
     now.cam.distanceTo(eye.set(...goal.cam)) < 5e-3 &&
     now.look.distanceTo(aim.set(...goal.look)) < 5e-3 &&
     Math.abs(targetYaw - orbitYaw) < 2e-3 &&
@@ -752,7 +914,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     !still &&
     onScreen &&
     !document.hidden &&
-    (!isSettled() || (goal.arcs > 0 && looks.length > 0) || (goal.neurons > 0 && neuronMesh !== null));
+    (!isSettled() || (goal.arcs > 0 && looks.length > 0) || (mode === "ride" && rideArc !== null) || (goal.neurons > 0 && neuronMesh !== null));
 
   function frame(t: number) {
     raf = 0;
@@ -885,12 +1047,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   function setGoal(index: number, layer?: number, snap = false) {
     poseIdx = index;
     poseLayer = layer;
-    goal = buildPose(poseIdx, {
-      layers: data.layers,
-      focusSlot: data.focusSlot,
-      layer: poseLayer,
-      hasAttention: data.hasAttention,
-    });
+    goal = poseFor(poseIdx, poseLayer);
     // Adapt climb speed so any flight (even 60 layers) finishes well under ~3.5s.
     floorSpeed = Math.max(BASE_FLOORS_PER_SECOND, Math.abs(goal.row - now.row) / 1.15);
     // Swing back gently when moving to a new pose
@@ -911,14 +1068,14 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       const nextSig = worldGeometryKey(next);
       data = next;
       if (nextSig !== dataSig) rebuildScene();
-      goal = buildPose(poseIdx, {
-        layers: data.layers,
-        focusSlot: data.focusSlot,
-        layer: poseLayer,
-        hasAttention: data.hasAttention,
-      });
+      goal = poseFor(poseIdx, poseLayer);
       if (still) { stepSim(Infinity); draw(); }
       else { draw(); wake(); }
+    },
+    setAppendClimb(climb) {
+      appendGoal = climb ? 1 : 0;
+      if (still) { appendT = appendGoal; draw(); }
+      else wake();
     },
     setTheme(dark) {
       if (isDark === dark) return;
@@ -952,6 +1109,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       renderer.domElement.removeEventListener("pointercancel", onUp);
       renderer.domElement.removeEventListener("webglcontextlost", onLost);
       document.removeEventListener("visibilitychange", onVis);
+      clearRideArc();
       clearDynamic();
       cellGeo.dispose();
       barGeo.dispose();
@@ -961,6 +1119,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       thoughtGeo.dispose();
       for (const [m] of mats) m.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       renderer.domElement.remove();
       tagsEl.remove();
     },
