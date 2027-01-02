@@ -110,7 +110,6 @@ export function World({ data, pose, layer, snap = false, className, onRow, onHan
   }, [still]);
 
   const ariaLabel = useMemo(() => {
-    const last = data.tokens.find((t) => t.asks)?.text;
     const focusLabel = data.layerLabels[layer ?? data.focusSlot] ?? String(data.focusSlot);
     const topLabel = data.layerLabels[Math.max(0, data.layers - 1)] ?? String(Math.max(0, data.layers - 1));
     return poseLabel(pose, {
@@ -121,7 +120,7 @@ export function World({ data, pose, layer, snap = false, className, onRow, onHan
       shown: data.shownCount,
       total: data.totalCount,
       topText: data.picked?.text ?? data.top[0]?.text,
-      lastText: last,
+      lastText: data.lastPhrase,
     });
   }, [data, pose, layer]);
 

@@ -63,38 +63,38 @@ export function buildPose(
   const top = Math.max(0, n - 1);
   const focus = Math.max(0, Math.min(top, opts.layer ?? opts.focusSlot));
   const towerH = Math.min(22, Math.max(1.5, (n - 1) * gapFor(n)));
-  const towerCamZ = Math.max(11, Math.min(31, 9.8 + towerH * 0.78));
-  const towerCamY = Math.max(5.5, towerH * 0.82);
-  const towerLookY = 1.4 + towerH * 0.45;
+  const towerCamZ = Math.max(14, Math.min(48, 12.5 + towerH * 1.48));
+  const towerCamY = Math.max(6, towerH * 0.54 + 1.4);
+  const towerLookY = 1.4 + towerH * 0.48;
   const climbCamZ = Math.max(11, Math.min(22, 8.6 + towerH * 0.45));
   const climbLookY = -Math.min(4.8, Math.max(1.0, towerH * 0.22));
   const showLayers = opts.hasAttention === false ? 0 : 1;
 
   const list: Pose[] = [
     // 0: One job — empty slot at the end
-    { ...REST, split: 0, slot: 1, cam: [0.35, 1.75, 9.2], look: [0.35, 0.1, 0] },
+    { ...REST, split: 0, slot: 1, cam: [0.35, 1.75, 9.4], look: [0.45, 0.1, 0] },
     // 1: Cut into tokens
     { ...REST, cam: [0, 2.35, 8.6], look: [0, 0.05, 0] },
     // 2: Lists of numbers behind each token (slim round pins)
     { ...REST, lists: 1, own: 1, cam: [-3.8, 5.0, 8.0], look: [0.1, -0.1, -2.0] },
     // 3: Last token alone — camera turned so the pin row runs across the frame
     { ...REST, own: 1, others: 0.16, guess: 1, cam: [9.4, 2.25, 2.0], look: [3.3, 0.15, -2.1] },
-    // 4: Climb through all layers — closer, stronger tower
-    { ...REST, row: focus * showLayers, floors: showLayers, guess: 1, follow: 0, cam: [11.0, towerCamY, towerCamZ], look: [0, towerLookY, 0] },
+    // 4: Climb through all layers — full tower visible from floor 0 to top
+    { ...REST, row: focus * showLayers, floors: showLayers, guess: 1, follow: 0, cam: [13.0, towerCamY, towerCamZ], look: [0, towerLookY, 0] },
     // 5: Look back (attention arcs)
     { ...REST, row: focus * showLayers, floors: 0.34 * showLayers, arcs: showLayers, cam: [0.45, 2.6, 9.2], look: [0.25, 0.85, 0] },
     // 6: Add what was found — broadside diagonal so individual pins are countable
     { ...REST, row: focus * showLayers, floors: 0.28 * showLayers, own: 1, others: 0.22, add: 1, cam: [9.6, 2.3, 1.8], look: [3.3, 0.12, -2.15] },
     // 7: Think alone (MLP neurons) — broadside view showing both pins and cloud
     { ...REST, row: focus * showLayers, floors: 0.26 * showLayers, own: 1, others: 0.14, add: 2, neurons: showLayers, cam: [9.8, 2.75, 4.1], look: [3.5, 1.25, -1.75] },
-    // 8: Same two moves, every layer — closer, stronger upper floors
+    // 8: Same two moves, every layer — closer, stronger upper floors (bottom may extend below frame)
     { ...REST, row: top * showLayers, floors: showLayers, guess: 1, follow: 1, cam: [8.4, 2.9, climbCamZ], look: [0.2, climbLookY, 0] },
     // 9: Final list compared — oblique angle revealing individual pins beside all 5 candidate bars
     { ...REST, row: top * showLayers, floors: 0.3 * showLayers, own: 1, others: 0.12, add: 3, chances: 1, cam: [8.4, 2.55, 8.9], look: [5.4, 0.85, -1.1] },
     // 10: One token is picked
     { ...REST, row: top * showLayers, floors: 0.28 * showLayers, others: 0.12, chances: 1, pick: 1, cam: [6.4, 2.0, 8.2], look: [5.6, 1.15, 0] },
-    // 11: Joins text and starts again
-    { ...REST, row: -1, floors: 0.42 * showLayers, joined: 1, pick: 1, cam: [2.2, 2.35, 9.2], look: [0.55, 0.45, 0] },
+    // 11: Joins text and starts again — extra right room so the joined token never touches the edge
+    { ...REST, row: -1, floors: 0.42 * showLayers, joined: 1, pick: 1, cam: [2.2, 2.45, 10.8], look: [1.15, 0.45, 0] },
   ];
 
   const clamped = Math.max(0, Math.min(list.length - 1, Math.round(index)));
@@ -116,8 +116,7 @@ export function poseLabel(
   info: { layers: number; focusSlot: number; focusLabel: string; topLabel: string; shown: number; total: number; topText?: string; lastText?: string },
 ): string {
   const count = info.shown < info.total ? `Showing ${info.shown} of ${info.total} tokens. ` : "";
-  const rawLast = info.lastText ?? "";
-  const last = !rawLast || rawLast === "↵" || /^\r?\n$/.test(rawLast) ? "the last token" : `“${rawLast}”`;
+  const last = info.lastText || "the last token";
   const top = info.topText ? `“${info.topText}”` : "the top candidate";
   const labels = [
     `3D view: ${count}Your tokens lined up with an empty place for the next token.`,

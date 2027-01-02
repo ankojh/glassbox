@@ -1,7 +1,9 @@
 import { decode, type Enc } from "../../../api";
 import { layerName } from "../../layerOrder";
-import type { Walk } from "../data";
+import { lastTokenPhrase, type Walk } from "../data";
 import { groupVector } from "../math";
+
+export { lastTokenPhrase };
 
 /** Bars drawn per token list (downsampled from embedding strips via contiguous average). */
 export const WORLD_CELLS = 24;
@@ -72,6 +74,8 @@ export type WorldData = {
   experts: WorldExperts | null;
   top: WorldChance[];
   picked: { id: number; text: string; p: number | null } | null;
+  /** Screen-reader phrase for the last token, sourced from `data.ts`. */
+  lastPhrase: string;
   dim: number;
   vocab: number;
 };
@@ -100,12 +104,6 @@ export function selectOwnList(
   const out = new Array<number>(Math.min(w0.length, w1.length));
   for (let i = 0; i < out.length; i++) out[i] = w0[i] + (w1[i] - w0[i]) * t;
   return out;
-}
-
-/** Plain phrase for the last token; easy to swap with `lastTokenPhrase` from `data.ts` after merge. */
-export function lastTokenPhrase(raw: string | undefined): string {
-  if (!raw || /^\r?\n$/.test(raw) || raw === "↵") return "the last token";
-  return `“${cleanLabel(raw)}”`;
 }
 
 export type WorldCache = {
@@ -346,6 +344,9 @@ export function buildWorldData(W: Walk, cache?: WorldCache): WorldData {
   const shownCount = tokens.length;
   const totalCount = Math.max(shownCount, W.T);
 
+  const lastTokRaw = flow.tokens[flow.pos];
+  const lastPhrase = lastTokenPhrase(lastTokRaw?.text ?? "", Boolean(lastTokRaw?.special));
+
   return {
     runKey,
     layerKey,
@@ -363,6 +364,7 @@ export function buildWorldData(W: Walk, cache?: WorldCache): WorldData {
     experts,
     top,
     picked,
+    lastPhrase,
     dim: W.dim,
     vocab: W.vocab,
   };

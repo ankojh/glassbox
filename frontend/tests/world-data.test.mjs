@@ -202,8 +202,7 @@ test("selectOwnList uses layer 0 list and never substitutes a missing list", () 
   assert.equal(selectOwnList(0, 2.5, emb, [pre, mid, post, null]), null);
   // Missing pre list at layer 0: returns null.
   assert.equal(selectOwnList(0, 0, emb, [null, mid, post, end]), null);
-  // Screen-reader / label phrase says "the last token" instead of line break symbol.
+  // Screen-reader / label phrase uses data.ts's `lastTokenPhrase` ("the last token").
   assert.equal(lastTokenPhrase("\n"), "the last token");
-  assert.equal(lastTokenPhrase("↵"), "the last token");
-  assert.equal(lastTokenPhrase("ocean"), "“ocean”");
+  assert.equal(lastTokenPhrase("ocean"), "the last token, “ocean”");
 });

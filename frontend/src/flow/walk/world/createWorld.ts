@@ -503,10 +503,36 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     rowGroup.position.y = floorHeight(now.row);
     const base = now.follow * rowGroup.position.y;
     const aspect = Math.max(0.45, W / H);
-    const back = aspect < 1.85 ? Math.min(2.75, 1.85 / aspect) : 1;
+    const isPortrait = aspect < 1.05 || W < 560;
+    const isRowFocus = now.others > 0.5 && now.floors < 0.4 && now.chances < 0.4;
+    const isJoinFocus = now.joined > 0.35;
+    let back = aspect < 1.85 ? Math.min(2.75, 1.85 / aspect) : 1;
 
     aim.copy(now.look);
     aim.y += base;
+    if (isPortrait) {
+      if (isRowFocus || isJoinFocus) {
+        // Frame the last ~4-6 tokens close enough that every tile in view keeps its word >= 11 px.
+        back = Math.min(1.38, Math.max(0.95, 0.88 / Math.max(0.58, aspect)));
+        const lx = tokenObjs[lastIdx]?.x ?? 0;
+        const lw = widths[lastIdx] ?? 0.5;
+        const rightEdge = now.slot > 0.3
+          ? lx * (0.9 + 0.1 * now.split) + lw / 2 + AIR + widthFor("next?")
+          : isJoinFocus
+            ? nextAt + widthFor(data.picked?.text ?? "next") / 2
+            : lx + lw / 2;
+        const desiredAimX = rightEdge - 2.05;
+        if (totalW > 4.2) {
+          aim.x = Math.max(aim.x, desiredAimX);
+        } else {
+          aim.x = (rightEdge + (middles[0] ?? 0) - (widths[0] ?? 0.5) / 2) / 2;
+        }
+      } else if (now.floors > 0.6) {
+        back = Math.min(2.05, 1.4 / Math.max(0.58, aspect));
+      } else {
+        back = Math.min(1.85, 1.25 / Math.max(0.58, aspect));
+      }
+    }
     offset.copy(now.cam).sub(now.look).multiplyScalar(back);
     if (Math.abs(orbitYaw) > 1e-4 || Math.abs(orbitPitch) > 1e-4) {
       const spherical = new THREE.Spherical().setFromVector3(offset);
@@ -539,7 +565,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     }
     if (countTag) {
       const showCount = now.split > 0.5 && now.others > 0.7 && now.floors < 0.2 && now.arcs < 0.2 ? 0.85 : 0;
-      pin(countTag, 0, -0.62, 0.2, showCount, true, 8);
+      pin(countTag, isPortrait ? aim.x : 0, -0.62, 0.2, showCount, true, 10);
     }
 
     const dist = camera.position.distanceTo(aim);
@@ -581,20 +607,10 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     }
     const labelOrder = tokenObjs.map((t, i) => ({ t, i, score: t.asks ? 999 : now.arcs > 0.2 ? (data.tokens[i]?.share ?? 0) : 0 }))
       .sort((a, b) => b.score - a.score || b.i - a.i);
-    // On narrow phones, avoid a broken row with missing middle words:
-    // keep all labels only if they all fit; otherwise show the last token (+ top attended on pose 6).
-    const narrowRow = W < 480 && tokenObjs.length > 5;
-    if (narrowRow) {
-      const bestNonAsk = now.arcs > 0.2 ? labelOrder.find((x) => !x.t.asks) : undefined;
-      for (const { t } of labelOrder) {
-        const show = t.asks ? 1 : t === bestNonAsk?.t ? now.others : 0;
-        pin(t.tag, t.mesh.position.x, labelY, labelZ, show > 0.5 ? show : 0);
-      }
-    } else {
-      for (const { t } of labelOrder) {
-        const show = t.asks ? 1 : now.others;
-        pin(t.tag, t.mesh.position.x, labelY, labelZ, show > 0.5 && (near || t.asks) ? show : 0);
-      }
+    // On portrait phones, keep every visible tile's label (earlier tiles simply scroll off the left).
+    for (const { t } of labelOrder) {
+      const show = t.asks ? 1 : now.others;
+      pin(t.tag, t.mesh.position.x, labelY, labelZ, show > 0.5 && (near || t.asks) ? show : 0);
     }
 
     // Lists of numbers (other tokens)
