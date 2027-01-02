@@ -45,21 +45,14 @@ export type WorldProps = {
   /** In `append` mode, climbs only the newly added token while the row waits below. */
   appendClimb?: boolean;
   className?: string;
-  onRow?: (slot: number) => void;
-  /** Optional handle callback for diagnostics / tests. */
-  onHandle?: (handle: WorldHandle | null) => void;
   fallback?: React.ReactNode;
 };
 
-export function World({ data, pose, layer, snap = false, mode = "default", appendClimb = false, className, onRow, onHandle, fallback }: WorldProps) {
+export function World({ data, pose, layer, snap = false, mode = "default", appendClimb = false, className, fallback }: WorldProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<WorldHandle | null>(null);
   const dataRef = useRef(data);
-  const onRowRef = useRef(onRow);
-  const onHandleRef = useRef(onHandle);
   dataRef.current = data;
-  onRowRef.current = onRow;
-  onHandleRef.current = onHandle;
 
   const theme = useLab((s) => s.theme);
   const dark = theme === "dark";
@@ -81,14 +74,11 @@ export function World({ data, pose, layer, snap = false, mode = "default", appen
         appendClimb,
         initialPose: pose,
         initialLayer: layer,
-        onRow: (s) => onRowRef.current?.(s),
         onContextLost: () => setOk(false),
       });
       worldRef.current = handle;
-      onHandleRef.current?.(handle);
       return () => {
         worldRef.current = null;
-        onHandleRef.current?.(null);
         handle.dispose();
       };
     } catch {

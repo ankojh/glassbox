@@ -16,7 +16,6 @@ export type WorldOptions = {
   appendClimb?: boolean;
   initialPose?: number;
   initialLayer?: number;
-  onRow?: (slot: number) => void;
   onContextLost?: () => void;
 };
 
@@ -27,8 +26,6 @@ export type WorldHandle = {
   setTheme: (dark: boolean) => void;
   setStill: (still: boolean) => void;
   setAppendClimb: (climb: boolean) => void;
-  /** Returns recent frame durations (ms) for diagnostics / perf checks. */
-  stats: () => { frames: number; lastMs: number; maxMs: number; active: boolean };
   dispose: () => void;
 };
 
@@ -267,7 +264,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     const a = new THREE.Vector3(fromX, 0.2, 0);
     const b = new THREE.Vector3(toX, 0.2, 0);
     const span = Math.abs(lastIdx - entry.from);
-    const lift = 0.72 + Math.min(2.0, span * 0.24);
+    const lift = 0.65 + Math.min(1.35, span * 0.16);
     const path = new THREE.CubicBezierCurve3(
       a,
       new THREE.Vector3(a.x + 0.24, lift, 0.14),
@@ -512,7 +509,6 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
 
   let floorSpeed = BASE_FLOORS_PER_SECOND;
   let clock = 0;
-  let seenRow: number | null = null;
   let orbitYaw = 0;
   let orbitPitch = 0;
   let targetYaw = 0;
@@ -536,13 +532,16 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       return;
     }
     proj.set(px, py + (inRow ? rowGroup.position.y : 0), pz).project(camera);
-    const sx = (proj.x / 2 + 0.5) * W;
+    let sx = (proj.x / 2 + 0.5) * W;
     const sy = (-proj.y / 2 + 0.5) * H + dy;
     const cached = el.dataset.w && el.dataset.s === el.textContent ? Number(el.dataset.w) : 0;
     const tw = cached > 0 ? cached : el.offsetWidth || 16;
     if (!cached) {
       el.dataset.w = String(tw);
       el.dataset.s = el.textContent ?? "";
+    }
+    if (el.classList.contains("ww-guess") && W > tw + 12) {
+      sx = Math.max(tw / 2 + 6, Math.min(W - tw / 2 - 6, sx));
     }
     const isTile = el.classList.contains("ww-tile") || el.classList.contains("ww-own");
     const th = el.classList.contains("ww-floor") || el.classList.contains("ww-guess") ? 22 : isTile ? 14 : 16;
@@ -608,9 +607,26 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       aim.y += 1.05 * climbEase;
       back *= 1 + 0.24 * climbEase;
     }
-    if (isPortrait) {
+    if (mode === "ride") {
+      // Reserve headroom above the row so the arc, its percentage, and the guess chip all stay inside the band.
+      const ridePeak = rideArc ? rideArc.path.getPoint(0.5, proj).y : 0.9;
+      aim.y += isPortrait ? Math.max(0.45, ridePeak * 0.42) : Math.max(0.28, ridePeak * 0.28);
+      if (isPortrait) {
+        const rideLeft = (tokenObjs[0]?.x ?? 0) - (widths[0] ?? 0.5) / 2 - 0.3;
+        const rideRight = (tokenObjs[lastIdx]?.x ?? 0) + (widths[lastIdx] ?? 0.5) / 2 + 0.45;
+        aim.x = (rideLeft + rideRight) / 2;
+        back = Math.max(back, Math.min(2.85, (ridePeak + 2.35) / 3.05));
+      } else {
+        back = Math.max(back, Math.min(2.35, (ridePeak + 2.15) / 3.45));
+      }
+    } else if (isPortrait) {
       if (mode === "map" && now.floors > 0.6) {
         back = Math.min(2.2, 1.88 / Math.max(0.58, aspect));
+      } else if (now.chances > 0.4 && mode !== "map" && chanceObjs.length > 0) {
+        const leftX = (tokenObjs[0]?.x ?? 0) - (widths[0] ?? 0.5) / 2 - 0.38;
+        const rightX = (chanceObjs[chanceObjs.length - 1]?.x ?? nextAt) + 0.48;
+        aim.x = (leftX + rightX) / 2;
+        back = Math.max(back, Math.min(2.85, (rightX - leftX) / 2.75));
       } else if (now.guess > 0.5 && now.floors < 0.2 && now.arcs < 0.1) {
         aim.y -= 0.12;
         back = Math.min(2.15, 1.72 / Math.max(0.58, aspect));
@@ -679,25 +695,24 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     const shownSlot = mode === "ride" && poseLayer !== undefined
       ? Math.max(0, Math.min(Math.max(0, data.layers - 1), poseLayer))
       : s;
-    if (s !== seenRow) {
-      seenRow = s;
-      opts.onRow?.(s);
-    }
     if (mode === "ride") updateRideArc(shownSlot);
     const gEntry = data.guesses[Math.max(0, Math.min(data.guesses.length - 1, shownSlot + 1))];
     if (guessTag && gEntry) {
       const pText = `${Math.round(gEntry.p * 100)}%`;
       const isAlonePose = now.guess > 0.5 && now.floors < 0.2 && now.arcs < 0.1;
       const underLast = mode === "ride" || now.arcs > 0.1;
+      // Hide immediately when leaving guess poses for candidate bars so no stale chip flashes behind them.
+      const showGuess = goal.guess < 0.05 || now.chances > 0.08 ? 0 : now.guess;
       guessTag.textContent = `${shownSlot < 0 ? "Guess now" : "Guess here"}: ${gEntry.chip ?? gEntry.text} · ${pText}`;
-      // On pose 4 (alone), lift above the pin list; in ride/arc poses place cleanly below the last token, clear of arcs.
-      const gY = isAlonePose ? 1.18 : underLast ? -0.42 : 0.95;
-      const gDy = isAlonePose ? -28 : underLast ? 12 : now.floors > 0.55 ? -14 : 0;
-      pin(guessTag, tokenObjs[lastIdx]?.x ?? 0, gY, isAlonePose ? 0.1 : 0.25, now.guess, true, gDy);
+      const gY = isAlonePose ? 1.18 : mode === "ride" ? -0.34 : underLast ? -0.42 : 0.95;
+      // On narrow ride bands, drop the guess chip below the floor tag so long guesses like "a line break" never collide.
+      const gDy = isAlonePose ? -28 : mode === "ride" ? (isPortrait ? 34 : 10) : underLast ? 12 : now.floors > 0.55 ? -14 : 0;
+      pin(guessTag, tokenObjs[lastIdx]?.x ?? 0, gY, isAlonePose ? 0.1 : 0.25, showGuess, true, gDy);
     }
     if (floorTag) {
+      const climbing = mode !== "ride" && Math.abs(now.row - goal.row) > 0.45;
       floorTag.textContent = shownSlot < 0 ? "Before any layer" : `Layer ${data.layerLabels[shownSlot] ?? shownSlot}`;
-      pin(floorTag, -totalW / 2 - 0.1, -0.35, 1.5, now.floors > 0.55 ? 1 : 0, true, 22);
+      pin(floorTag, -totalW / 2 - 0.1, -0.35, 1.5, now.floors > 0.55 && !climbing ? 1 : 0, true, 22);
     }
     if (countTag) {
       const showCount = now.split > 0.5 && now.others > 0.7 && now.floors < 0.2 && now.arcs < 0.2 ? 0.85 : 0;
@@ -863,7 +878,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
         const sPulse = (Math.sin(Math.PI * dropT) * 0.45 + 0.55) * (0.05 + 0.1 * Math.sqrt(rideArc.share));
         rideArc.drop.scale.setScalar(sPulse);
         rideArc.path.getPoint(0.45, proj);
-        pin(rideArc.tag, proj.x, proj.y + 0.24 + rideArc.share * 0.12, proj.z, 1, true, 0);
+        pin(rideArc.tag, proj.x, proj.y + 0.18 + rideArc.share * 0.1, proj.z, 1, true, -6);
       } else {
         rideArc.tag.style.opacity = "0";
       }
@@ -928,7 +943,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       c.mesh.position.set(c.x, mapTopY + h / 2 - 0.16, 0);
       c.mat.opacity = show;
       c.mesh.visible = show > 0.02;
-      pin(c.valTag, c.x, mapTopY + h + (mode === "map" ? 0.22 : 0.14), 0, show > 0.3 ? (mode === "map" && i > 0 ? 0 : show) : 0, chanceInRow);
+      pin(c.valTag, c.x, mapTopY + Math.max(0.28, h) + (mode === "map" ? 0.22 : 0.24), 0, show > 0.3 ? (mode === "map" && i > 0 ? 0 : show) : 0, chanceInRow, mode === "map" ? 0 : -4);
       pin(c.tag, c.x, mapTopY - 0.36, 0.2, show > 0.3 ? (mode === "map" && i > 0 ? 0 : show) : 0, chanceInRow);
     }
     if (chanceRail) {
@@ -941,12 +956,9 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     renderer.render(scene, camera);
   }
 
-  // ------------------------------------------------------------ render loop & perf stats
+  // ------------------------------------------------------------ render loop
   let raf = 0;
   let then = 0;
-  let frameCount = 0;
-  let lastMs = 0;
-  let maxMs = 0;
 
   const isSettled = () =>
     POSE_KEYS.every((k) => Math.abs(goal[k] - now[k]) < 2e-3) &&
@@ -966,16 +978,11 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   function frame(t: number) {
     raf = 0;
     if (disposed || !onScreen || document.hidden) return;
-    const t0 = performance.now();
     const dt = Math.min(0.05, (t - then) / 1000 || 0.016);
     then = t;
     clock += dt;
     stepSim(dt);
     draw();
-    const elapsed = performance.now() - t0;
-    frameCount++;
-    lastMs = elapsed;
-    if (elapsed > maxMs) maxMs = elapsed;
     if (needsLoop()) raf = requestAnimationFrame(frame);
   }
 
@@ -1143,9 +1150,6 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       } else {
         wake();
       }
-    },
-    stats() {
-      return { frames: frameCount, lastMs, maxMs, active: raf !== 0 };
     },
     dispose() {
       if (disposed) return;

@@ -20,7 +20,6 @@ import {
 } from "../flow/samplerPreview";
 import { ALL_VIEWS, WalkPage, useReader } from "../flow/walk/Walk";
 import { ShortWalk } from "../flow/walk/short/ShortWalk";
-import { WorldCheck } from "../flow/walk/world/WorldCheck";
 import { shouldStartShort, startFromHash } from "../flow/walk/plan";
 import { JourneyProvider, parseTurns, matchesFlow, useJourneyData } from "../flow/journey/data";
 import { timeOf } from "../flow/layerOrder";
@@ -1894,8 +1893,6 @@ export function Flow() {
                 stations={stations}
                 acts={flowActs}
               />
-            ) : window.location.hash.replace(/\/+$/, "").toLowerCase() === "#flow/world-check" ? (
-              <WorldCheck reader={reader} acts={flowActs} prompt={promptText} write={writePrompt} openPart={openPart} />
             ) : start?.view === "short" ? (
               <ShortWalk requested={start.stop} reader={{ ...reader, acts: flowActs, prompt: promptText, write: writePrompt, openPart, custom: false }}
                 views={ALL_VIEWS} acts={flowActs} prompt={promptText} write={writePrompt} openPart={openPart} retry={() => void fetchFlow({ keepChanges: true })} />
