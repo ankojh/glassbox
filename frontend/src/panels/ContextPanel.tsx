@@ -244,9 +244,9 @@ function TokenStrip({ onPick }: { onPick: () => void }) {
           return (
             <React.Fragment key={t.uid}>
               <button type="button" className={cls} style={colorFor(t, colorBy, attn)} tabIndex={t.i === at ? 0 : -1}
-                aria-pressed={selPos === t.i} aria-label={`${tokenName(t.text) || t.piece}, token ${t.i}${t.hidden ? ", hidden" : ""}`}
+                aria-pressed={selPos === t.i} aria-label={`${tokenName(t.text) || t.piece}, token ${t.i + 1}${t.hidden ? ", hidden" : ""}`}
                 onClick={() => { set({ selPos: t.i, pickedToken: true }); onPick(); }}
-                title={`#${t.i} · id ${t.id} · pos ${t.pos}${t.surprisal != null ? ` · ${fmt(t.surprisal, 1)} bits` : ""}`}>
+                title={`#${t.i + 1} · id ${t.id} · pos ${t.pos}${t.surprisal != null ? ` · ${fmt(t.surprisal, 1)} bits` : ""}`}>
                 {tokDisplay(t.text)}
               </button>
               {t.text.includes("\n") && <span className="nl" />}
@@ -354,7 +354,7 @@ function SelectedToken() {
   const t = state.tokens[selPos];
   return (
     <>
-      <h3 className="side-title"><span className="title-with-info">Selected token #{t.i} <Info term="token" /></span><span className="pill">{t.src}</span></h3>
+      <h3 className="side-title"><span className="title-with-info">Selected token #{t.i + 1} <Info term="token" /></span><span className="pill">{t.src}</span></h3>
       <div className="row" style={{ alignItems: "baseline" }}>
         <span className="chip-tok" style={{ fontSize: 15 }}>{tokDisplay(t.text)}</span>
         <span className="faint num">id {t.id} <Info term="token_id" /> · piece {JSON.stringify(t.piece)} · position {t.pos} <Info term="position" />{t.custom_pos ? " (custom)" : ""}</span>
@@ -522,7 +522,7 @@ function Panel({ state, onCollapse }: { state: LabState; onCollapse?: () => void
         <TokenStrip onPick={() => { setPicked(false); window.setTimeout(() => setPicked(true), 0); }} />
       </div>
       <div className="side-folds">
-        <Fold title="Look at one token or change it" hint={chosen ? `#${chosen.i} “${tokDisplay(chosen.text)}”` : undefined} openWhen={picked}><SelectedToken /></Fold>
+        <Fold title="Look at one token or change it" hint={chosen ? `#${chosen.i + 1} “${tokDisplay(chosen.text)}”` : undefined} openWhen={picked}><SelectedToken /></Fold>
         <Fold title="Changes to the model" hint={total ? `Active edits (${total})` : "Active edits: none"} openWhen={total + cache > 0}><ActiveEdits /></Fold>
         <Fold title="Roles, chat format and raw text" hint="chat template"><Roles draft={draft} /></Fold>
         <Fold title="Colour the tokens" hint="surprise, uncertainty, cache, attention"><ColourChoice /></Fold>

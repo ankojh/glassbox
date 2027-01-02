@@ -126,3 +126,19 @@ export function Slider({ label, value, min = 0, max, step = 1, onChange, format 
 export function Waiting({ forWhat }: { forWhat: string }) {
   return <p className="w-note" role="status">Waiting for {forWhat}…</p>;
 }
+
+/** Small inline tile for the token sign (e.g. ↵) shown next to "the last token" inside pictures. */
+export function TokenTile({ text, chat = false }: { text: string; chat?: boolean }) {
+  const isNl = /^[ \t]*[\r\n]+[ \t]*$/.test(text);
+  const label = isNl ? (chat ? "a line break, where the reply starts" : "a line break") : text;
+  return <kbd className="w-tok-tile" title={label}>{isNl ? "↵" : text}</kbd>;
+}
+
+/** One-line note explaining the ↵ line-break sign once per chapter when the last token is a break. */
+export function BreakNote({ W }: { W: Pick<Walk, "lastIsBreak" | "has"> }) {
+  if (!W.lastIsBreak) return null;
+  return <p className="w-note">
+    <TokenTile text="\n" chat={W.has.chat} />{" "}
+    {W.has.chat ? "is a line break, where the reply starts." : "is a line break."}
+  </p>;
+}

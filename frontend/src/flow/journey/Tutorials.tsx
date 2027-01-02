@@ -27,12 +27,12 @@ export function StepIntro({ id }: { id: string }) {
   );
 }
 
-export function QuizBox({ quiz }: { quiz: Quiz }) {
+export function QuizBox({ quiz, hideLegend = false }: { quiz: Quiz; hideLegend?: boolean }) {
   const [pick, setPick] = useState<number | null>(null);
   const chosen = pick === null ? null : quiz.options[pick];
   return (
     <fieldset className="jr-quiz">
-      <legend>Quick check</legend>
+      <legend className={hideLegend ? "w-sr" : undefined}>Quick check</legend>
       <p>{quiz.q}</p>
       {quiz.options.map((o, i) => (
         <button key={i} type="button" aria-pressed={pick === i} className={`btn${pick === i ? (o.ok ? " right" : " wrong") : ""}`} onClick={() => setPick(i)}>

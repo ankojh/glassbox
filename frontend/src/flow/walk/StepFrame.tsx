@@ -119,12 +119,14 @@ export function Step({ W, views }: { W: Walk; views: Views }) {
     <h2>Why it is needed</h2><div>{view.why(W)}</div>
     <h2>What happens</h2><div>{view.what(W)}</div>
   </>;
+  const stepsFold = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (stepsFold.current) stepsFold.current.open = false; }, [id]);
   const copy = <div className="w-copy" key="copy">
     {view && <>
       {view.fold ? <details><summary>{view.fold}</summary><div>{words}</div></details> : words}
       {view.exact && <details><summary>The exact numbers</summary><div>{view.exact(W)}</div></details>}
     </>}
-    {quiz && <details><summary>Quick check</summary><QuizBox quiz={quiz} /></details>}
+    {quiz && <details><summary>Quick check</summary><QuizBox quiz={quiz} hideLegend /></details>}
     {part && <button className="w-quiet w-about" onClick={() => W.openPart(part)}>Everything about {aboutLabel} ›</button>}
   </div>;
   const actions = <nav className="w-actions" aria-label="Move between steps" key="actions">
@@ -143,14 +145,24 @@ export function Step({ W, views }: { W: Walk; views: Views }) {
         {view ? <view.picture W={W} /> : <p>{id}</p>}
         {id === "up-to-here" && <LayerPicker W={W} />}
       </div>
-      <nav className="w-steps" aria-label={`Steps in ${chapter.name}`}>
-        {local.map((s, i) => {
-          const v = views[s.id], value = i < at && v?.value?.(W);
-          return <a key={s.id} href={walkHash(s.id)} aria-current={i === at ? "step" : undefined}>
-            {v?.term(W) ?? s.id}{value && <b>{value}</b>}
-          </a>;
-        })}
-      </nav>
+      <details className="w-steps-fold" ref={stepsFold}>
+        <summary>
+          <span>{at + 1} of {local.length} in {chapter.name}</span>
+          <span className="w-steps-toggle">Steps</span>
+        </summary>
+        <nav className="w-steps" aria-label={`Steps in ${chapter.name}`}>
+          {local.map((s, i) => {
+            const v = views[s.id];
+            const tech = v?.term(W) ?? s.id;
+            const plain = v?.plain?.(W);
+            const value = i < at && v?.value?.(W);
+            return <a key={s.id} href={walkHash(s.id)} aria-current={i === at ? "step" : undefined}>
+              <span>{plain && plain !== tech ? <>{plain} <span className="w-step-tech">· {tech}</span></> : tech}</span>
+              {value && <b>{value}</b>}
+            </a>;
+          })}
+        </nav>
+      </details>
     </div>
     {view?.lead ? [actions, copy] : [copy, actions]}
   </article>;

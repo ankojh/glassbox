@@ -15,7 +15,7 @@ function releaseActive(closeFn: () => void) {
   if (activeCloser === closeFn) activeCloser = null;
 }
 
-export function Info({ term }: { term: string }) {
+export function Info({ term, children }: { term: string; children?: React.ReactNode }) {
   const entry = GLOSSARY[term];
   const popId = useId();
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -205,8 +205,8 @@ export function Info({ term }: { term: string }) {
       <button
         ref={btnRef}
         type="button"
-        className={`info-btn${isShown ? " open" : ""}`}
-        aria-label={`What is ${entry.title}?`}
+        className={children ? `info-word${isShown ? " open" : ""}` : `info-btn${isShown ? " open" : ""}`}
+        aria-label={children ? undefined : `What is ${entry.title}?`}
         aria-expanded={isShown}
         aria-haspopup="dialog"
         aria-controls={isShown ? popId : undefined}
@@ -215,7 +215,7 @@ export function Info({ term }: { term: string }) {
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
       >
-        i
+        {children ?? "i"}
       </button>
       {open &&
         createPortal(

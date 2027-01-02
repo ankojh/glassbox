@@ -1,8 +1,12 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
+import { Info } from "../../components/Info";
+import { useLab } from "../../store";
 import { useDetail } from "../glass/attnShared";
+import { percent } from "../glass/moments";
 import { quotedWord } from "../glass/partShared";
 import type { InsideData } from "../journey/data";
+import { saysSomething } from "./plan";
 import type { Walk, Views, AttnWalk } from "./data";
 import { BidiStrip, Slider, Strip, Switch, Waiting, WordPicker } from "./kit";
 import { Extra, Key as Legend, Line } from "./StepFrame";
@@ -44,8 +48,7 @@ const fmt = (n: number, places = 2) => {
 };
 const fine = (n: number) => fmt(n, 5);
 const paren = (n: number) => n < 0 ? `(${fine(n)})` : fine(n);
-const pct = (w: number) => w === 1 ? "100%" : w >= .995 && w < 1 ? ">99%" :
-  w > 0 && w < .005 ? "<1%" : Math.round(w * 100) + "%";
+const pct = (w: number) => (w === 1 ? "100%" : percent(w));
 const equal = (T: number) => fmt(100 / T, T > 100 ? 2 : 1) + "%";
 const sum = (a: number[]) => a.reduce((s, v) => s + v, 0);
 const peak = (a: number[]) => Math.max(1e-12, ...a.map(Math.abs));
@@ -137,8 +140,8 @@ function Level({ W }: Props) {
       <ul>{drawn.map(i => <SizePair key={i} W={W} i={i} before={before[i]} after={after[i]} scale={scale} mode={mode}
         note={i === W.pos ? "asking" : "compared"} />)}</ul>
     </section>
-    <Line>{spread(before) && spread(after) ? <>Size counts all of a list’s numbers together. The largest list was <b>{spread(before)}</b> the size of the smallest. After levelling, it is <b>{spread(after)}</b>.</>
-      : <>Levelling takes this list from size <b>{size(before[W.pos])}</b> to <b>{size(after[W.pos])}</b>.</>}</Line>
+    <Line>{spread(before) && spread(after) ? <>A loud token would win every comparison. The largest list was <b>{spread(before)}</b> the size of the smallest. After levelling, it is <b>{spread(after)}</b>.</>
+      : <>A loud token would win every comparison. Levelling takes this list from size <b>{size(before[W.pos])}</b> to <b>{size(after[W.pos])}</b>.</>}</Line>
     {other !== null && <WordPicker W={W} label="Compare with" selected={other} skip={W.pos} />}
     <Switch label="Level the notes" value={mode} onChange={set} options={[
       { value: "both", label: "Compare both" },
@@ -184,7 +187,7 @@ function Query({ W }: Props) {
       <Card kind="q" owner={W.me} values={query} />
       <OurWords />
     </Made>
-    <Line>{first(W.me)} looks for useful information in the text. Its question, the <b>query</b>, is a list of {query.length} numbers.</Line>
+    <Line>{first(W.last)} looks for useful information in the text. Its question, the <b><Info term="query">query</Info></b>, is a list of {query.length} numbers.</Line>
     <Extra title="See it in 3D">
       <QkvVectors3D W={W} stage="query" queryVec={query} selectedComp={col} onSelectComp={(c) => setPicked({ key: scope, col: c })}
         roleNote="Only the question so far. The label and the offer join it in the next steps." />
@@ -239,7 +242,7 @@ function Value({ W }: Props) {
       <p className="wq-meet">These two are compared. That sets <b>how much</b> to take.</p>
       <Card kind="v" owner={W.name(W.sel)} values={vVec} />
     </div> : waiting}
-    <Line>The question (the <b>query</b>) is compared with each label (the <b className="wl-key">key</b>). The offer (the <b className="wl-value">value</b>) is what gets handed over.</Line>
+    <Line>The question (the <b><Info term="query">query</Info></b>) is compared with each label (the <b className="wl-key"><Info term="key">key</Info></b>). The offer (the <b className="wl-value"><Info term="value">value</Info></b>) is what gets handed over.</Line>
     <OurWords />
     <div className="w-lead-tools">
       <WordPicker W={W} label="Compare with" />
@@ -284,7 +287,11 @@ function Table({ W }: Props) {
         {(made.bias !== 0 || W.ins?.biases?.includes("q")) && <div><span>Learned offset (bias)</span><b>{fmt(made.bias)}</b></div>}
         <div className="wq-total"><span>All added up</span><b>{fmt(made.total)}</b></div>
       </div>
-      <Line>The notes are {W.dim} numbers. Multiply each by its own learned <b>weight</b>, then add: <b>{fmt(made.total)}</b>.</Line>
+      <Line>The notes are {W.dim} numbers. Multiply each by its own learned <b><Info term="weights">weight</Info></b>, then add: <b>{fmt(made.total)}</b>.</Line>
+      <p className="w-note">
+        Training set these numbers. The model guessed the next token in lots of text, and after each guess every number moved a tiny bit towards a better one.{" "}
+        <button type="button" className="w-quiet" onClick={() => useLab.getState().setTab("scratch")}>Train your own model ›</button>
+      </p>
       <p className="w-note">The label and the offer have tables of their own.</p>
       <label className="w-word-picker">Make another number
         <select value={n} disabled={W.j.locked} onChange={e => setChoiceState({ key: scope, n: +e.target.value })}>
@@ -322,15 +329,18 @@ function Position({ W }: Props) {
   const degrees = (x: number) => `${fmt(x, x < 10 ? 2 : 0)}°`;
   return <>
     <Clocks W={W} speed={speeds[pair]} shift={shift} />
-    <Line>{W.sel === W.pos ? <>Each place turns this hand {degrees(each)} further, so its turn says where a token stands. This is <b>RoPE</b>.</>
+    <Line>{W.sel === W.pos ? <>Each place turns this hand {degrees(each)} further, so its turn says where a token stands. This is <b><Info term="rope">RoPE</Info></b>.</>
       : <>Each place turns this hand {degrees(each)} further. After {fmt(diff)} {diff === 1 ? "place" : "places"} {turned > 360 ? "it has gone round more than once, and the two hands end up"
-        : turned > 180 ? `that makes ${degrees(turned)}, so the shorter way round the two hands are` : "the two hands are"} <b>{degrees(angle)} apart</b>. This is <b>RoPE</b>.</>}</Line>
-    <p className="w-note">What is a hand? The numbers in a question or label are taken two at a time, and each pair is drawn as one clock hand.</p>
-    {!shift && keys[W.pos].position === W.pos && keys[W.sel].position === W.sel && <p className="w-note">Places are counted from 0, so token 1 stands at place 0.</p>}
-    <WordPicker W={W} label="Compare turns with" />
-    <Slider label="Which hand, fast to slow" value={pair} max={speeds.length - 1} onChange={(v) => setHandState({ key: scope, v })} format={i => `${i + 1} of ${speeds.length}`} />
-    <Slider label="Move the whole text along" value={shift} max={20} onChange={(v) => setShiftState({ key: scope, v })} format={n => "+" + n} />
-    {W.sel !== W.pos && <Legend items={[{ color: "var(--fi-ink)", label: "Turn of the question", shape: "line" }, { color: blue, label: "Turn of the label, dotted beside the question", shape: "line" }]} />}
+        : turned > 180 ? `that makes ${degrees(turned)}, so the shorter way round the two hands are` : "the two hands are"} <b>{degrees(angle)} apart</b>. This is <b><Info term="rope">RoPE</Info></b>.</>}</Line>
+    {W.rows.length > 1 && <Slider label="Distance between the two tokens" value={Math.max(0, W.pos - W.sel)} min={0} max={Math.max(1, W.pos)} onChange={(d) => W.setSel(Math.max(0, W.pos - d))} format={(d) => `${d} ${d === 1 ? "place" : "places"}`} />}
+    <Extra title="Look closer">
+      <p className="w-note">What is a hand? The numbers in a question or label are taken two at a time, and each pair is drawn as one clock hand.</p>
+      {!shift && keys[W.pos].position === W.pos && keys[W.sel].position === W.sel && <p className="w-note">Places are counted from 0, so token 1 stands at place 0.</p>}
+      <WordPicker W={W} label="Compare turns with" />
+      <Slider label="Which hand, fast to slow" value={pair} max={speeds.length - 1} onChange={(v) => setHandState({ key: scope, v })} format={i => `${i + 1} of ${speeds.length}`} />
+      <Slider label="Move the whole text along" value={shift} max={20} onChange={(v) => setShiftState({ key: scope, v })} format={n => "+" + n} />
+      {W.sel !== W.pos && <Legend items={[{ color: "var(--fi-ink)", label: "Turn of the question", shape: "line" }, { color: blue, label: "Turn of the label, dotted beside the question", shape: "line" }]} />}
+    </Extra>
     <Extra title="See it in 3D"><TurnPicture W={W} pair={pair} shift={shift} /></Extra>
   </>;
 }
@@ -380,7 +390,7 @@ function Score({ W }: Props) {
       {n > 3 && <div><span>The next {n - 3} together</span><b>{fmt(sum(order.slice(3, n).map(x => x.v)))}</b></div>}
       <div className="wq-total"><span>{n === order.length ? `All ${n} products added up` : `${n} of ${order.length} products so far`}</span><b>{fmt(running, 1)}</b></div>
     </div>
-    <Line>Multiply the question from {W.me} with the label on {W.name(W.sel)}, pair by pair, and add up: <b>{fmt(m.dot, 1)}</b>. A bigger sum means a better fit.</Line>
+    <Line>Multiply the question from {W.last} with the label on {W.name(W.sel)}, pair by pair, and add up: <b>{fmt(m.dot, 1)}</b>. A bigger sum means a better fit.</Line>
     <WordPicker W={W} label="Try the label on" />
     <Slider label="Add one pair at a time" value={n} min={1} max={order.length} onChange={(v) => setLimitState({ key: scope, n: v })} />
     <Extra title="Look at one pair">
@@ -467,7 +477,7 @@ function Scores({ W }: Props) {
         <span className="wq-from-to">{mode !== "scaled" && <span><span className="w-sr">Sum </span>{fmt(keys[i].dot, 1)}</span>}{mode === "both" && " → "}{mode !== "raw" && <b><span className="w-sr">Score </span>{fmt(keys[i].score)}</b>}</span>
       </li>)}
     </ul>
-    <Line>{scaled ? <>Every sum is divided by {fmt(divisor(d))}</> : <>Every sum is multiplied by {fmt(d.query.scale, 4)}</>}{W.has.several && Math.abs(d.query.scale) < 1 && ", so the gaps between tokens get smaller"}. {first(W.bestName)} goes from {fmt(best.dot, 1)} to a <b>score</b> of <b>{fmt(best.score)}</b>.</Line>
+    <Line>{scaled ? <>Every sum is divided by {fmt(divisor(d))}</> : <>Every sum is multiplied by {fmt(d.query.scale, 4)}</>}{W.has.several && Math.abs(d.query.scale) < 1 && ", so the gaps between tokens get smaller"}. {first(W.bestName)} goes from {fmt(best.dot, 1)} to a <b><Info term="score">score</Info></b> of <b>{fmt(best.score)}</b>.</Line>
     <Switch label="Scale the sums" value={mode} onChange={set} options={[
       { value: "both", label: "Compare both" },
       { value: "scaled", label: scaled ? "Divided" : "Scaled" },
@@ -536,7 +546,10 @@ function Mask({ W }: Props) {
   if (!W.ins) return waiting;
   const { mask, query } = W.ins, rows = W.rows;
   const choice = choiceState?.key === scope ? choiceState.i : null;
-  const chosen = rows.find(r => r.i === choice) ?? rows.find(r => r.i === W.pos) ?? rows[0];
+  const defaultMaskRow = rows.find(r => r.i < W.pos && !W.j.flow.tokens[r.i]?.special && saysSomething(r.label))
+    ?? rows.find(r => r.i < W.pos)
+    ?? rows[0];
+  const chosen = rows.find(r => r.i === choice) ?? defaultMaskRow;
   if (!chosen) return waiting;
   const at = (n: number) => query.keys[n]?.position ?? n;
   const summary = maskRowSummary(mask, chosen.i, W.T, at, W.pos, query.keys);
@@ -697,7 +710,7 @@ function Take({ W }: Props) {
     <div className="wq-sum">
       {top.map((r, k) => <ListRow key={r.i} op={k ? "+" : ""} name={`${pct(q.keys[r.i].w)} of ${W.name(r.i)}`} values={r.part} color={orange} scale={scale} />)}
       {restCount > 0 && <ListRow op={top.length ? "+" : ""} name={`${restCount} other${restCount === 1 ? "" : "s"}`} note={`${pct(restShare)} together`} values={rest} color="var(--fi-mute)" scale={scale} />}
-      <ListRow op="=" name={`What ${W.me} gets`} values={q.mixed} scale={scale} />
+      <ListRow op="=" name={`What ${W.last} gets`} values={q.mixed} scale={scale} />
       {!W.ins.checks.mix && <ListRow op="" name="After the edit" values={q.used} />}
     </div>
     <Line>{W.has.several ? <>Each token hands over its share of its offer. {W.best && <>{W.best.i === W.pos ? "The token itself" : first(W.bestName)} gives the largest share, <b>{pct(W.best.w)}</b>. </>}Added up, the parts are the answer.</>
@@ -803,6 +816,9 @@ function Heads({ W }: Props) {
         </>
       )}
     </div>
+    {!matrix.singleHead && d.heads.some(hd => hd.top && (hd.top.i === 0 || W.j.flow.tokens[hd.top.i]?.special)) && (
+      <p className="w-note">Heads with nothing to find often rest on the first token.</p>
+    )}
     <Extra title="Where does every head look?">
       {!matrix.hasDecoded && <p className="w-note" role="status">The shares of each token are missing here and marked “—”. The top token of each head is still exact.</p>}
       <div className="wl-grid-scroll">
@@ -872,7 +888,7 @@ function Join({ W }: Props) {
           <BidiStrip label={`Head ${h}`} values={values} scale={oneScale} color={h === selected ? orange : "var(--fi-ink)"} /><small>{h}</small>
         </button>)}
       </div>}>
-      <ListRow name={`Update for ${W.me}`} note={`${W.dim} numbers`} values={o.strip} color={orange} />
+      <ListRow name={`Update for ${W.last}`} note={`${W.dim} numbers`} values={o.strip} color={orange} />
     </Made>
     <Line>{dims.heads > 1 ? <>{dims.heads} heads gave {dims.head_dim} numbers each. One more table makes one list of {W.dim} numbers, the same length as the notes. This is the <b>update</b>.</>
       : <>The head gave {dims.head_dim} numbers. One more table makes a list of {W.dim} numbers, the same length as the notes. This is the <b>update</b>.</>}</Line>
@@ -955,7 +971,7 @@ function Add({ W }: Props) {
       <ListRow op="+" name="What came back" values={attn.strip} color={orange} scale={scale} />
       <ListRow op={edited ? "" : "="} name="Notes after" values={mid.strip} scale={scale} />
     </div>
-    <Line>{first(W.me)} keeps its old notes and adds what came back, number by number. {!W.ins.checks.mix ? "An edit changed what this head gave." : W.best && <>In head {W.opened.head}, the largest share came from {W.best.i === W.pos ? "the token itself" : <b>{W.bestName}</b>}.</>}{edited && W.ins.checks.mix && " An edit changed this sum."}</Line>
+    <Line>{first(W.last)} keeps its old notes and adds what came back, number by number. {!W.ins.checks.mix ? "An edit changed what this head gave." : W.best && <>In head {W.opened.head}, the largest share came from {W.best.i === W.pos ? "the token itself" : <b>{W.bestName}</b>}.</>}{edited && W.ins.checks.mix && " An edit changed this sum."}</Line>
     <Extra title="Does the next-token guess change?">
       <div className="wl-guesses">{[pre, mid].map(({ top: [g] }, i) => g && <div key={i}><small>Best guess {i ? "after" : "before"}</small>
         <b>{quotedWord(g.text)}</b> {pct(g.p)}</div>)}</div>
@@ -979,6 +995,7 @@ function Add({ W }: Props) {
 
 const steps: Views = {
   level: {
+    plain: () => "Level the lists",
     term: W => W.j.model.norm,
     lead: true,
     fold: "Why level the lists first?",
@@ -988,51 +1005,51 @@ const steps: Views = {
       return <>A token with big notes could win a comparison just by being loud. {sizes && Math.min(...sizes) > 0 && Math.max(...sizes) / Math.min(...sizes) >= 2 &&
         <>Here the largest list is {spread(sizes)} the size of the smallest.</>}</>;
     },
-    what: W => W.ins && <>{W.j.model.norm} {W.j.model.norm === "LayerNorm" ? "subtracts each list’s average, rescales the list by its own size, then" : "rescales each list by its own size, then"} applies learned settings. For {W.me}, the size goes from <b>{fmt(W.ins.norm1.before, 1)} to {fmt(W.ins.norm1.after, 1)}</b>.{W.T > 1 && W.more && !W.more.empty && <> Across all {W.T} tokens, sizes run from {size(Math.min(...W.more.levels.before))} to {size(Math.max(...W.more.levels.before))} before, and from {size(Math.min(...W.more.levels.after))} to {size(Math.max(...W.more.levels.after))} after.</>}</>,
-    next: W => W.has.several ? `How much should ${W.me} take from each token?` : `How can ${W.me} say what it needs?`,
-    value: W => W.ins && fmt(W.ins.norm1.after, 1),
+    what: W => W.ins && <>{W.j.model.norm} {W.j.model.norm === "LayerNorm" ? "subtracts each list’s average, rescales the list by its own size, then" : "rescales each list by its own size, then"} applies learned settings. For {W.last}, the size goes from <b>{fmt(W.ins.norm1.before, 1)} to {fmt(W.ins.norm1.after, 1)}</b>.{W.T > 1 && W.more && !W.more.empty && <> Across all {W.T} tokens, sizes run from {size(Math.min(...W.more.levels.before))} to {size(Math.max(...W.more.levels.before))} before, and from {size(Math.min(...W.more.levels.after))} to {size(Math.max(...W.more.levels.after))} after.</>}</>,
+    next: W => W.has.several ? `How much should ${W.last} take from each token?` : `How can ${W.last} say what it needs?`,
     picture: Level,
     exact: W => <><Where W={W} /><NormMath W={W} /></>,
   },
   equal: {
+    plain: () => "Split evenly",
     term: () => "Equal shares",
     lead: true,
     fold: "Why not split evenly?",
     head: () => ["First idea. Take a little of everything.", "The important bits get lost."],
-    why: W => <>How much should {W.me} take from each token? The simplest rule is to split attention evenly, <b>{equal(W.T)} each</b>.</>,
+    why: W => <>How much should {W.last} take from each token? The simplest rule is to split attention evenly, <b>{equal(W.T)} each</b>.</>,
     what: W => {
       const other = W.rows.find(r => r.i !== W.best?.i && r.name.toLowerCase() === "“the”") ??
         W.rows.find(r => r.i !== W.best?.i && r.name !== W.bestName);
       return <>{other ? <>Then {other.name} counts as much as {W.bestName}.</> : "Then every place counts the same."} Even if one token holds the clue, it gets no extra say.</>;
     },
-    next: W => `What about tokens most like ${W.me}?`,
-    value: W => equal(W.T),
+    next: W => `What about tokens most like ${W.last}?`,
     picture: ({ W }) => <>
+      <p className="w-note">Only an idea — the model does not do this.</p>
       <Bars W={W} title="If all got the same" values={Array(W.T).fill(1 / W.T)} format={() => equal(W.T)} highlight={W.best?.i} />
       <Line>100% split over {W.T} tokens is about <b>{equal(W.T)} each</b>. {W.best && <>{first(W.bestName)} would count no more than any other.</>}</Line>
       <Legend items={[{ color: blue, label: `Where head ${W.opened.head} really looks most` }]} />
-      <p className="w-note">This rule is only an idea. The model does not use it.</p>
     </>,
     exact: W => <><Where W={W} /><p>Share = 1 ÷ number of tokens. Here 1 ÷ {W.T} ≈ {fine(1 / W.T)} per token, including {W.me} itself.</p></>,
   },
   alike: {
+    plain: () => "Pick the closest match",
     term: () => "Likeness",
     lead: true,
     fold: "Why not take the most alike?",
-    head: W => ["Second idea. Look for a match.", W.twin !== null && W.name(W.twin) === W.me ? `It finds another ${W.me}.` : "Is similar always useful?"],
-    why: W => <>Instead of treating every token alike, {W.me} could look for notes that point the same way as its own.</>,
+    head: W => ["Second idea. Look for a match.", W.twin !== null && W.twin !== W.pos && W.name(W.twin) === W.me ? (W.lastIsBreak ? "It finds another line break." : `It finds another ${W.name(W.twin)}.`) : "Is similar always useful?"],
+    why: W => <>Instead of treating every token alike, {W.last} could look for notes that point the same way as its own.</>,
     what: W => W.more && W.twin !== null && W.best && <>
       The closest other token is <b>{place(W, W.twin)}, {pct(W.more.alike[W.twin])} alike</b>. {W.best.i === W.twin
         ? "This time it is also the head’s choice. That won’t always work."
         : <>The head looks most at {W.best.i === W.pos ? "itself" : W.bestName} ({pct(W.more.alike[W.best.i])} alike).</>} What a token is and what it needs can be different.
     </>,
     next: () => "How can it say what it needs?",
-    value: W => W.more && W.twin !== null ? pct(W.more.alike[W.twin]) : null,
     picture: ({ W }) => W.more && W.twin !== null ? <>
+      <p className="w-note">Only an idea — the model does not do this.</p>
       <Bars W={W} title={`How alike to ${W.me}`} values={W.more.alike} format={pct} highlight={W.best?.i} twin={W.twin} scale={1} />
       <Line>The most alike is {place(W, W.twin)}. {W.best && (W.best.i === W.twin ? <>This time the head picks it too, but that won’t always work.</> : <>But the head looks most at <b>{W.best.i === W.pos ? "the token itself" : W.bestName}</b>. Being alike is not the same as being useful.</>)}</Line>
       <Legend items={[{ color: "var(--fi-ink)", label: "Most alike" }, W.best?.i !== W.twin && { color: blue, label: `Where head ${W.opened.head} really looks most` }]} />
-      <p className="w-note">Alike is not a share, and the model does not use this rule.</p>
+      <p className="w-note">Alike is not a share.</p>
     </> : waiting,
     exact: W => W.more && W.twin !== null && <>
       <Where W={W} />
@@ -1041,14 +1058,14 @@ const steps: Views = {
     </>,
   },
   query: {
+    plain: () => "Ask a question",
     term: () => "Query",
     lead: true,
     fold: "Why does a token ask?",
-    head: () => ["Write down a question.", "That’s the query."],
-    why: W => <>The notes describe {W.me}. To look for something different, it needs a way to say “here’s what would help me next.”</>,
+    head: () => ["Write down a question.", <>That’s the <Info term="query">query</Info>.</>],
+    why: W => <>The notes describe {W.last}. To look for something different, it needs a way to say “here’s what would help me next.”</>,
     what: W => W.more && <>A learned table turns those notes into a question made of <b>{W.more.query.length} numbers</b>. We can’t read it as words, but we can see where it leads. Head {W.opened.head} looks most at {W.best?.i === W.pos ? "the token itself" : W.bestName}.</>,
     next: () => "A question to whom?",
-    value: W => W.more && W.me,
     picture: Query,
     exact: W => W.more && <>
       <Where W={W} turned={false} />
@@ -1057,14 +1074,14 @@ const steps: Views = {
     </>,
   },
   key: {
+    plain: () => "Look at the label",
     term: () => "Key",
     lead: true,
     fold: "Why does a token need a label?",
-    head: () => ["Each token needs a label.", "That’s the key."],
-    why: W => <>How could {W.me} find a useful token? Give each one a label saying “here’s what I can help with.” The question can then be compared with every label.</>,
-    what: W => W.more && <>{W.has.several ? `All ${W.T} tokens make labels, even ${W.me}.` : `${W.me} makes a label of its own.`} A different table writes it in <b>{W.more.query.length} numbers</b>, just enough to line up with the question.</>,
+    head: () => ["Each token needs a label.", <>That’s the <Info term="key">key</Info>.</>],
+    why: W => <>How could {W.last} find a useful token? Give each one a label saying “here’s what I can help with.” The question can then be compared with every label.</>,
+    what: W => W.more && <>{W.has.several ? `All ${W.T} tokens make labels, even ${W.last}.` : `${W.last} makes a label of its own.`} A different table writes it in <b>{W.more.query.length} numbers</b>, just enough to line up with the question.</>,
     next: () => "Once found, what does a token give?",
-    value: W => W.match && W.name(W.sel),
     picture: Key,
     exact: W => W.ins && W.match && W.more && <>
       <Where W={W} sel turned={false} />
@@ -1074,14 +1091,14 @@ const steps: Views = {
     </>,
   },
   value: {
+    plain: () => "What it offers",
     term: () => "Value",
     lead: true,
     fold: "Why is the offer a list of its own?",
-    head: () => ["A label helps you find it.", "The value is what you take."],
+    head: () => ["A label helps you find it.", <>The <Info term="value">value</Info> is what you take.</>],
     why: () => "You find a book by its spine. What you came to read is inside. A token needs a separate list for what it has to offer.",
-    what: W => <>The <b>query</b> asks. The <b className="wl-key">key</b> helps decide how much to take. Only the <b className="wl-value">value</b> goes into the answer. {W.name(W.sel)} has {W.ins?.dims.head_dim} numbers to offer.</>,
+    what: W => <>The <b><Info term="query">query</Info></b> asks. The <b className="wl-key"><Info term="key">key</Info></b> helps decide how much to take. Only the <b className="wl-value"><Info term="value">value</Info></b> goes into the answer. {W.name(W.sel)} has {W.ins?.dims.head_dim} numbers to offer.</>,
     next: () => "Where do the three lists come from?",
-    value: W => W.match && `size ${fmt(Math.hypot(...W.match.value))}`,
     picture: Value,
     exact: W => W.match && <>
       <Where W={W} sel turned={false} />
@@ -1097,7 +1114,6 @@ const steps: Views = {
     why: () => "How can the same notes ask, label and offer? Each table reads them with different weights, numbers adjusted during training to improve guesses.",
     what: W => <>One row makes one number. Multiply each of the <b>{W.dim} notes</b> by the weight beside it, then add the products{W.ins?.biases?.includes("q") && " and the learned offset"}. Try a different row of the question table.</>,
     next: W => W.has.rope ? "Does it matter where a token stands?" : "Does the label fit the question?",
-    value: W => W.more?.made ? fmt(W.more.made.total) : null,
     picture: Table,
     exact: W => {
       const m = W.more?.made;
@@ -1111,6 +1127,7 @@ const steps: Views = {
     },
   },
   position: {
+    plain: () => "Add order",
     term: () => "Position (RoPE)",
     lead: true,
     fold: "Why do places matter?",
@@ -1118,7 +1135,6 @@ const steps: Views = {
     why: () => "“Dog bites man” and “man bites dog” use the same words. A comparison needs a way to tell how far one token stands from another.",
     what: W => W.ins && <>This model uses rotary position embedding, or <b>RoPE</b>. Pair the numbers like {W.ins.rope.n_pairs} clock hands, some fast, some slow. Each place turns them a little further. Move both tokens together and the gap stays the same. The <b className="wl-value">offer</b> stays as it was.</>,
     next: () => "Does the label fit the question?",
-    value: W => W.ins && (W.ins.rope.enabled ? `${W.ins.rope.n_pairs} pairs` : "none"),
     picture: Position,
     exact: W => {
       const r = W.ins?.rope, p = r?.pairs?.[0], before = W.more?.unplaced;
@@ -1131,6 +1147,7 @@ const steps: Views = {
     },
   },
   score: {
+    plain: () => "Check one fit",
     term: () => "One match",
     lead: true,
     fold: "How does a sum measure the fit?",
@@ -1138,7 +1155,6 @@ const steps: Views = {
     why: () => "We need one number for how well a label answers the question. Big numbers in the same places, pointing the same way, should count most.",
     what: W => W.match && <>Multiply each pair. Matching signs add to the fit, opposite signs take away. For {W.name(W.sel)}, all {W.match.products.length} products add up to <b>{fmt(W.match.dot, 1)}</b>.</>,
     next: W => W.has.several ? "What does such a sum mean?" : "How does the sum become a score?",
-    value: W => W.match && fmt(W.match.dot, 1),
     picture: Score,
     exact: W => W.match && <>
       <Where W={W} sel turned />
@@ -1147,6 +1163,7 @@ const steps: Views = {
     </>,
   },
   reach: {
+    plain: () => "See the fit as height",
     term: () => "Reach",
     lead: true,
     fold: "What does the sum mean?",
@@ -1154,7 +1171,6 @@ const steps: Views = {
     why: W => <>That sum of {W.ins?.dims.head_dim} products is hard to picture. Think of each list as an arrow. How far does the <b className="wl-key">label</b> reach along the question?</>,
     what: W => W.match && W.more && W.more.reach.keys[W.sel] && <>For {W.name(W.sel)}, the height is <b>{fmt(W.more.reach.keys[W.sel][0])}</b>. Multiply it by the question’s length, {fmt(W.more.reach.size, 1)}, and you get the same sum, <b>{fmt(W.match.dot, 1)}</b>. Higher means a better fit.</>,
     next: () => "And all the other tokens?",
-    value: W => W.more && W.more.reach.keys[W.sel] ? fmt(W.more.reach.keys[W.sel][0]) : null,
     picture: Reach,
     exact: W => W.more && W.match && W.more.reach.keys[W.sel] && <>
       <Where W={W} sel turned />
@@ -1163,14 +1179,14 @@ const steps: Views = {
     </>,
   },
   scores: {
+    plain: () => "Score each token",
     term: () => "Scaled scores",
     lead: true,
     fold: "Why make the scores smaller?",
     head: () => ["One score per token.", "Soften the differences."],
     why: () => "More pairs can make bigger sums. A big lead can leave almost nothing for the other tokens, making it hard to learn from them.",
-    what: W => W.ins && W.best && <>{standard(W.ins) ? <>Divide every sum by the square root of {W.ins.dims.head_dim}, about {fmt(divisor(W.ins))}.</> : <>This run scales each sum by {fmt(W.ins.query.scale, 4)}.</>} For {W.bestName}, <b>{fmt(W.best.dot, 1)} becomes {fmt(W.best.score)}</b>.</>,
+    what: W => W.ins && W.best && <>{standard(W.ins) ? <>Divide every sum by the square root of {W.ins.dims.head_dim}, about {fmt(divisor(W.ins))}.</> : <>This run scales each sum by {fmt(W.ins.query.scale, 4)}.</>} Each result is a <b><Info term="score">score</Info></b>. For {W.bestName}, <b>{fmt(W.best.dot, 1)} becomes {fmt(W.best.score)}</b>.</>,
     next: W => W.has.causal ? "May it look at every token?" : "How do scores become shares?",
-    value: W => W.best && fmt(W.best.score),
     picture: Scores,
     exact: W => {
       if (!W.ins || !W.best) return null;
@@ -1186,14 +1202,14 @@ const steps: Views = {
     },
   },
   mask: {
+    plain: () => "Hide later tokens",
     term: () => "Causal mask",
     lead: true,
     fold: "Why may no token look ahead?",
     head: () => ["No looking ahead.", "Cross out later tokens."],
     why: () => "In training, every token predicts the next one at once. Seeing even one place ahead would give the answer away.",
-    what: W => <>The causal mask sets later scores to minus infinity, so they get no share. Doing this before the shares lets the remaining tokens add up to 100%. {W.me} is last, so it has no later tokens to cross out. {W.has.several && "Try an earlier row."}</>,
+    what: W => <>The causal mask sets later scores to minus infinity, so they get no share. Doing this before the shares lets the remaining tokens add up to 100%. {W.last} is last, so it has no later tokens to cross out. {W.has.several && "Try an earlier row."}</>,
     next: () => "How do scores become shares?",
-    value: W => W.ins && `${W.ins.query.keys.filter(k => k.allowed).length} allowed`,
     picture: Mask,
     exact: W => W.ins && <>
       <Where W={W} />
@@ -1202,12 +1218,13 @@ const steps: Views = {
     </>,
   },
   shares: {
+    plain: () => "Turn scores into shares",
     term: () => "Softmax",
     lead: true,
     fold: "How does a score become a share?",
     head: W => ["From scores to shares.", W.best ? `${W.bestName} gets ${pct(W.best.w)}.` : ""],
     why: () => "Scores can be negative. They don’t add up to any fixed amount. We need shares that never go below zero and add up to 100%.",
-    what: W => <>Softmax gives a token about 2.7 times the weight of one scoring a point less. Divide each weight by the total of all {W.T} to get its share, so every score affects every share. <ShareGap W={W} /> This is attention to tokens in the text, not the chance of the next token. {!!W.picks.length && <>You picked {W.picks.slice(0, 4).map(i => W.name(i)).join(", ")}{W.picks.length > 4 && ` and ${W.picks.length - 4} more`}. Head {W.opened.head} looks most at <b>{W.bestName}</b>.</>}</>,
+    what: W => <><b><Info term="softmax">Softmax</Info></b> gives a token about 2.7 times the weight of one scoring a point less. Divide each weight by the total of all {W.T} to get its share, so every score affects every share. <ShareGap W={W} /> This is attention to tokens in the text, not the chance of the next token. {!!W.picks.length && <>You picked {W.picks.slice(0, 4).map(i => W.name(i)).join(", ")}{W.picks.length > 4 && ` and ${W.picks.length - 4} more`}. Head {W.opened.head} looks most at <b>{W.bestName}</b>.</>}</>,
     next: () => "What does it do with these shares?",
     value: W => W.best && pct(W.best.w),
     picture: Shares,
@@ -1225,14 +1242,14 @@ const steps: Views = {
     },
   },
   take: {
+    plain: () => "Add up the offers",
     term: () => "Weighted sum",
     lead: true,
     fold: "How do shares become an answer?",
     head: W => [W.best ? `Take ${pct(W.best.w)} of the offer from ${W.bestName}.` : "Take a share of each offer.", W.has.several ? "Add up the parts." : "One token gives the whole answer."],
     why: () => <>A share tells us how much to take. Now we need the content itself, the <b className="wl-value">value</b>.</>,
-    what: W => W.ins && <>Multiply each offer by its share, then add entry by entry. One list of <b>{W.ins.dims.head_dim} numbers</b> comes back to {W.me}.{W.best?.i !== W.pos && <> This is where something from {W.bestName} reaches it.</>}</>,
+    what: W => W.ins && <>Multiply each offer by its share, then add entry by entry. One list of <b>{W.ins.dims.head_dim} numbers</b> comes back to {W.last}.{W.best?.i !== W.pos && <> This is where something from {W.bestName} reaches it.</>}</>,
     next: W => W.has.heads ? "Is one question enough?" : "How does it get into the notes?",
-    value: W => W.ins && `size ${fmt(W.ins.query.mixed_norm)}`,
     picture: Take,
     exact: W => W.ins && W.match && <>
       <Where W={W} sel />
@@ -1241,17 +1258,18 @@ const steps: Views = {
     </>,
   },
   heads: {
+    plain: () => "Ask several questions",
     term: W => `${W.j.model.heads} heads`,
     lead: true,
     fold: "Why more than one head?",
     head: W => ["One question can miss a clue.", `Ask ${W.j.model.heads} at once.`],
-    why: W => <>One search brings back just one mixture. {W.me} might need several kinds of clues, like the topic and the token right before it.</>,
+    why: W => <>One search brings back just one mixture. {W.last} might need several kinds of clues, like the topic and the token right before it.</>,
     what: W => {
       const d = W.ins;
       if (!d) return null;
       const active = d.heads.find(h => h.head === d.head);
       const group = active ? d.heads.filter(h => h.kv_head === active.kv_head) : [];
-      return <>Each search is a head with its own question table. Heads learn what to ask during training. {group.length > 1 && <>Here {group.length} heads share each set of labels and offers, so there’s less to remember.</>}</>;
+      return <>Each search is a <b><Info term="head">head</Info></b> with its own question table. Heads learn what to ask during training. {group.length > 1 && <>Here {group.length} heads share each set of labels and offers, so there’s less to remember.</>}</>;
     },
     next: W => `What happens to ${W.j.model.heads} answers?`,
     value: W => `head ${W.opened.head}`,
@@ -1266,6 +1284,7 @@ const steps: Views = {
     },
   },
   join: {
+    plain: () => "Combine the heads",
     term: () => "Output table",
     lead: true,
     fold: "Why one more table?",
@@ -1274,7 +1293,6 @@ const steps: Views = {
       : <>The head gives {W.ins?.dims.head_dim} numbers in a language of its own. The notes are {W.dim} numbers, and every part of the model reads them the same way.</>,
     what: W => W.ins && <>{W.has.heads && <>Lay the answers end to end, <b>{W.ins.dims.heads} × {W.ins.dims.head_dim} = {W.ins.dims.heads * W.ins.dims.head_dim}</b>. </>}One more learned table {W.has.heads ? "mixes" : "turns"} them into an update that fits the notes.</>,
     next: () => "Does it replace the notes?",
-    value: W => W.ins && `size ${fmt(W.ins.output.norm)}`,
     picture: Join,
     exact: W => {
       const d = W.ins, o = d?.output;
@@ -1292,14 +1310,14 @@ const steps: Views = {
     },
   },
   add: {
+    plain: () => "Add to the notes",
     term: () => "Add",
     lead: true,
     fold: "Why keep the old notes?",
     head: () => ["Keep the old notes.", "Add what came back."],
-    why: W => <>If each layer replaced the notes, it would have to copy everything worth keeping. {W.me} needs a way to hold on to what it already knows.</>,
-    what: W => <>Add the update one entry at a time. {W.me} keeps its earlier work and gains the result of {W.has.heads ? `all ${W.j.model.heads} searches` : "the search"}.</>,
+    why: W => <>If each layer replaced the notes, it would have to copy everything worth keeping. {W.last} needs a way to hold on to what it already knows.</>,
+    what: W => <>Add the update one entry at a time. {W.last} keeps its earlier work and gains the result of {W.has.heads ? `all ${W.j.model.heads} searches` : "the search"}.</>,
     next: () => "What does it make of what it gathered?",
-    value: W => W.ins && `size ${fmt(W.ins.stream.mid.norm)}`,
     picture: Add,
     exact: W => {
       if (!W.ins) return null;

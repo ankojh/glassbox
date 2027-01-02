@@ -59,13 +59,13 @@ function GuessLadder() {
   return (
     <figure className="res-pic">
       <div className="res-head">
-        <span>Next-token guess after <strong>{vis(toks[pos]?.text ?? "")}</strong> (token #{pos})</span>
+        <span>Next-token guess after <strong>{vis(toks[pos]?.text ?? "")}</strong> (token #{pos + 1})</span>
         <span className="num">{rows.length ? `${rows.length - 1} layers · top is final` : ""}</span>
       </div>
       {!rows.length ? (
         error && !loading ? <ErrorBox error={error} /> : <Loading on={loading} kind="bars" rows={5} />
       ) : (
-        <ol className="res-ladder" aria-label={`Best guess after each layer for token ${pos}, top is final layer`}>
+        <ol className="res-ladder" aria-label={`Best guess after each layer for token ${pos + 1}, top is final layer`}>
           {shown.map((r, i) => (
             <li key={`${r.layer}-${i}`}>
               <button type="button" className={`res-step${r.isFinal ? " final" : ""}`} onClick={() => select({ selLayer: r.slot })}
@@ -197,7 +197,7 @@ function NormProfile() {
   const T = r.shape[1];
   const col = (arr: Float32Array) => Array.from({ length: r.shape[0] }, (_, l) => arr[l * T + pos]);
   return (
-    <Card title="Vector sizes through the layers" info="norm" hint={`token #${pos}`}>
+    <Card title="Vector sizes through the layers" info="norm" hint={`token #${pos + 1}`}>
       <LineChart height={190} log markers
         series={[{ name: "residual stream", values: [data.embed[pos], ...col(r.data)] }, { name: "attention wrote", values: [null, ...col(a.data)] }, { name: "MLP wrote", values: [null, ...col(m.data)] }]}
         xLabels={["emb", ...data.order.map((l: number) => `${l}`)]} onClickX={(i) => i > 0 && select({ selLayer: i - 1 })} />
@@ -215,7 +215,7 @@ function DLA() {
   const { data, loading, error } = useApi<any>("/dla", { pos, target: target ?? undefined, alt: alt ?? undefined });
   const heads = decode(data?.heads);
   return (
-    <Card title="Who pushed for this prediction?" info="dla" hint={`direct logit attribution after token #${pos}`}>
+    <Card title="Who pushed for this prediction?" info="dla" hint={`direct logit attribution after token #${pos + 1}`}>
       <div className="row">
         <span className="label">Explain the logit of</span>
         {data && <span className="chip-tok">{vis(data.target.text)}</span>}
@@ -323,7 +323,7 @@ function Steering() {
           <div className="row small">
             <span className="faint">Other sources:</span>
             <button className="btn sm ghost" onClick={() => act("/vectors", { kind: "random", name: `random${Date.now() % 1000}`, unit: true })}>random direction</button>
-            {selPos !== null && <button className="btn sm ghost" onClick={() => act("/vectors", { kind: "trace", layer: li, pos: selPos, name: `act_${li}_${selPos}` })}>residual of token #{selPos}</button>}
+            {selPos !== null && <button className="btn sm ghost" onClick={() => act("/vectors", { kind: "trace", layer: li, pos: selPos, name: `act_${li}_${selPos}` })}>residual of token #{selPos + 1}</button>}
           </div>
         </div>
         <div className="col">
@@ -349,7 +349,7 @@ function Steering() {
                   <option value="resid_post">after layer (resid_post)</option>
                 </select>
                 <Info term="hook_point" />
-                <Seg value={where} onChange={setWhere} label="Positions" options={[{ v: "all", l: "every token" }, { v: "last", l: "new tokens" }, { v: "sel", l: `token #${selPos ?? "–"}` }]} />
+                <Seg value={where} onChange={setWhere} label="Positions" options={[{ v: "all", l: "every token" }, { v: "last", l: "new tokens" }, { v: "sel", l: `token #${selPos !== null ? selPos + 1 : "–"}` }]} />
               </div>
               <button className="btn primary" disabled={!vname} onClick={() => act("/interventions", { type: "steer", vector: vname, layer: li, coef, hook, positions: where === "all" ? "all" : where === "last" ? "last" : [selPos] })}>
                 Add steering at {layerName(selLayer, state)}

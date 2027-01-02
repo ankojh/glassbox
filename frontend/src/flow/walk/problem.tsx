@@ -1,10 +1,11 @@
 import { useState, type CSSProperties } from "react";
+import { Info } from "../../components/Info";
 import { percent } from "../glass/moments";
 import { cleanWord, namedWord } from "../glass/partShared";
 import { layerName } from "../layerOrder";
-import type { Walk, Views } from "./data";
+import { layerZeroText, type Walk, type Views } from "./data";
 import { fmtSigned } from "./math";
-import { saysSomething } from "./plan";
+import { saysSomething, walkHash } from "./plan";
 import { AlonePicture3D, LayerPlan3D, NeededPicture3D, type LayerOp } from "./problem3d";
 import { Extra, Key, Line } from "./StepFrame";
 import { TowerControls, TowerPicture, lookAt } from "./tower3d";
@@ -60,7 +61,14 @@ function Climb({ W }: { W: Walk }) {
       <ClimbChart W={W} to={to} at={at} onPick={setSlot} />
       <Line>{stop(W)}</Line>
       <div className="wp-climb-wrap">
-        <TowerControls {...props} />
+        <TowerControls {...props} compact />
+      </div>
+      {W.layers > 1 && (
+        <p className="w-note">
+          <a href={walkHash("every-layer")}>See all {W.layers} layers together ›</a>
+        </p>
+      )}
+      <Extra title="Climb controls and details">
         {at !== to && !W.j.locked && (
           <div className="wp-visit-actions">
             <button
@@ -79,11 +87,12 @@ function Climb({ W }: { W: Walk }) {
             </button>
           </div>
         )}
-      </div>
-      <Key items={[
-        { color: "var(--fi-spark)", label: `Longer bar: ${W.me} takes more from one ${W.has.several ? "earlier token" : "token, itself"}` },
-        W.has.below && { color: "var(--fi-line)", label: "The layers below it" },
-      ]} />
+        <TowerControls {...props} />
+        <Key items={[
+          { color: "var(--fi-spark)", label: `Longer bar: ${W.last} takes more from one ${W.has.several ? "earlier token" : "token, itself"}` },
+          W.has.below && { color: "var(--fi-line)", label: "The layers below it" },
+        ]} />
+      </Extra>
       <Extra title="See the climb in 3D">
         <TowerPicture {...props} />
       </Extra>
@@ -173,8 +182,8 @@ function Alone({ W }: { W: Walk }) {
       </div>
       <Line>
         {W.has.several
-          ? <>So far, {W.me} can’t read the tokens before it. The layers will change that, and its guess.</>
-          : <>There are no earlier tokens to help {W.me}. The layers can still work on its own notes.</>}
+          ? <>So far, {W.last} can’t read the tokens before it.{start.id === flow.tokens[W.pos]?.id || start.p >= 0.99 ? " With nothing to go on yet, it can only repeat itself." : " The layers will change that, and its guess."}</>
+          : <>There are no earlier tokens to help {W.last}. The layers can still work on its own notes.</>}
       </Line>
       <Extra title="See its notes in 3D">
         <AlonePicture3D W={W} />
@@ -236,7 +245,7 @@ function Needed({ W }: { W: Walk }) {
         </div>
       </div>
       <Line>
-        Which tokens would help {W.me} guess what comes next? Your picks are only guesses. Later you can compare them with where the model really looks.
+        Which tokens would help {W.last} guess what comes next? Your picks are only guesses. Later you can compare them with where the model really looks.
       </Line>
       <Extra title="See your picks in 3D">
         <NeededPicture3D W={W} />
@@ -417,7 +426,7 @@ function Plan({ W }: { W: Walk }) {
     <>
       <div className="wp-plan">
         <div className="wp-flow" role="group" aria-label="One layer. Choose a step to see why it matters">
-          <p className="wp-end">Notes of {W.me} come in</p>
+          <p className="wp-end">Notes of {W.last} come in</p>
           {halves.map((half, k) => (
             <div className="wp-half" key={k}>
               <div className={"wp-branch " + (k === 0 ? "cross" : "own")}>
@@ -429,12 +438,9 @@ function Plan({ W }: { W: Walk }) {
           ))}
           <p className="wp-end">Notes go on{W.layers > 1 ? " to the next layer" : ""}</p>
         </div>
-        <div className="wp-explain" aria-live="polite">
-          <b>Why {current.name.toLowerCase().replace(/ \d$/, "")}?</b> {current.why}
-        </div>
       </div>
       <Line>
-        First <b>attention</b> looks back at other tokens. Then the <b>MLP</b> thinks about what this token now holds.
+        First <b><Info term="attention">attention</Info></b> looks back at other tokens. Then the <b><Info term="mlp">MLP</Info></b> thinks about what this token now holds.
         {W.layers > 1 && <> This model has <b>{W.layers} layers</b> like this.</>}
       </Line>
       {stream && (
@@ -525,7 +531,7 @@ function stop(W: Walk) {
   if (!W.has.several)
     return (
       <>
-        With only {W.me} to look at, each search gives it all its attention. We’ll open{" "}
+        With only {W.last} to look at, each search gives it all its attention. We’ll open{" "}
         <b>layer {W.layer}</b>{slotNote} to see how a search works.
       </>
     );
@@ -550,7 +556,7 @@ function stop(W: Walk) {
         : i === W.pos
           ? "We’ll open it to see how a search works."
           : telling
-            ? "That’s the strongest look at one of your key words. That’s why we stop here."
+            ? "That’s a very clear look at one of your words. That’s why we stop here."
             : "We’ll open it to see how it found that token."}
     </>
   );
@@ -612,8 +618,8 @@ export const views: Views = {
     fold: "Why does it need the others?",
     why: (W) => (
       <>
-        {W.me} has to help guess what comes next. But each earlier token still has its own notes,
-        and {W.me} can’t read them yet.
+        {W.last} has to help guess what comes next. But each earlier token still has its own notes,
+        and {W.last} can’t read them yet.
       </>
     ),
     what: () =>
@@ -638,20 +644,20 @@ export const views: Views = {
         <>{W.me} needs to gather clues before it can see how they fit together.</>
       ) : (
         <>
-          Even alone, {W.me} can read its own notes and find patterns in them. The model uses the
+          Even alone, {W.last} can read its own notes and find patterns in them. The model uses the
           same steps for a whole sentence.
         </>
       ),
     what: (W) => (
       <>
-        Looking back is called <b>attention</b>. The part that thinks is called the <b>MLP</b>{" "}
+        Looking back is called <b><Info term="attention">attention</Info></b>. The part that thinks is called the <b><Info term="mlp">MLP</Info></b>{" "}
         (multi-layer perceptron), a small network that works on each token by itself.{" "}
         {normNote(W)}Both add to the original list entry by entry.{" "}
         {W.layers === 1 ? (
           "This model has just one layer."
         ) : (
           <>
-            Each token goes through <b>{W.layers} layers</b> like this, from the bottom up.
+            Each token goes through <b><Info term="layer">{W.layers} layers</Info></b> like this, from the bottom up.
           </>
         )}
       </>
@@ -722,17 +728,16 @@ export const views: Views = {
           : `Layer ${W.layer}`,
     head: (W) => [
       W.layers > 1 ? "Up through the layers." : "Inside one layer.",
-      W.has.several ? `What does ${W.me} find?` : "One token can look at itself.",
+      W.has.several ? `What does ${W.last} find?` : "One token can look at itself.",
     ],
     lead: true,
     fold: "Why so many layers, and why stop here?",
     why: (W) =>
       W.layers === 1
         ? "This layer has one chance to add to the notes before the model makes its guess."
-        : "Each layer gets the notes the last one left behind. As those notes change, the next layer can look for something different.",
+        : <>Each layer gets the notes the last one left behind. As those notes change, the next layer can look for something different. {layerZeroText(W)}</>,
     what: stop,
     next: (W) => `What happens inside layer ${W.layer}?`,
-    value: (W) => share(W.opened.w),
     picture: ({ W }) => <Climb W={W} key={W.j.flow.tokens.map((t) => t.id).join(",")} />,
     exact: (W) => (
       <>

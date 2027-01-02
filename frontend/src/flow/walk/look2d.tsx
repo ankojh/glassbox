@@ -6,7 +6,8 @@
  */
 import type { ReactNode } from "react";
 import { isBreak } from "../glass/partShared";
-import { BidiStrip } from "./kit";
+import { percent } from "../glass/moments";
+import { BidiStrip, TokenTile } from "./kit";
 import type { Row, Walk } from "./data";
 import type { StepId } from "./plan";
 
@@ -16,7 +17,7 @@ const num = (n: number, places = 2) => {
 };
 /** Narrow places show a token without its quotes, so more of the word fits. */
 const bare = (name: string) => name.replace(/^“|”$/g, "");
-const pct = (w: number) => w === 1 ? "100%" : w >= .995 && w < 1 ? ">99%" : w > 0 && w < .005 ? "<1%" : Math.round(w * 100) + "%";
+const pct = (w: number) => (w === 1 ? "100%" : percent(w));
 
 // ---------------------------------------------------------------- the path of one search
 const PARTS = ["Ask", "Label", "Score", "Share", "Take", "Add"] as const;
@@ -29,14 +30,18 @@ const LIT: Partial<Record<StepId, readonly Part[]>> = {
 const ORDER: StepId[] = ["query", "key", "value", "tables", "position", "score", "reach", "scores", "mask", "shares", "take", "heads", "join", "add"];
 
 export function pathQuestion(W: Walk) {
-  if (W.T === 1) return `What can ${W.me} look at?`;
-  return `Which ${W.best && W.best.i < W.pos ? "earlier " : ""}token does ${W.me} look at most?`;
+  const who = W.last ?? W.me;
+  if (W.T === 1) return `What can ${who} look at?`;
+  return `Which ${W.best && W.best.i < W.pos ? "earlier " : ""}token does ${who} look at most?`;
 }
 
 export function Path({ W, at }: { W: Walk; at: StepId }) {
   const now = ORDER.indexOf(at), lit = LIT[at] ?? [];
   const opens = W.steps.find((s) => s.ch === "look")?.id === at;
   const from = (step: StepId) => now >= ORDER.indexOf(step);
+  const lastTok = W.j.flow.tokens[W.pos];
+  const isNl = isBreak(lastTok.text);
+  const who = W.last ?? W.me;
   const found: Partial<Record<Part, string>> = W.best ? {
     ...(from("query") && { Ask: bare(W.me) }),
     ...(from("key") && { Label: bare(W.bestName) }),
@@ -44,8 +49,10 @@ export function Path({ W, at }: { W: Walk; at: StepId }) {
     ...(from("shares") && { Share: pct(W.best.w) }),
   } : {};
   return <div className="wq-path">
-    <p>{pathQuestion(W)}</p>
-    {opens && isBreak(W.j.flow.tokens[W.pos].text) && <p className="w-note">{W.me} is a line break.</p>}
+    <p>{W.T === 1
+      ? <>What can {who}{isNl && <> <TokenTile text={lastTok.text} chat={W.has?.chat} /></>} look at?</>
+      : <>Which {W.best && W.best.i < W.pos ? "earlier " : ""}token does {who}{isNl && <> <TokenTile text={lastTok.text} chat={W.has?.chat} /></>} look at most?</>}</p>
+    {opens && isNl && <p className="w-note"><TokenTile text={lastTok.text} chat={W.has?.chat} /> {W.has?.chat ? "is a line break, where the reply starts." : "is a line break."}</p>}
     <ol aria-label="The parts of one search">
       {PARTS.map((part) => <li key={part} className={lit.includes(part) ? "is-now" : found[part] ? "is-done" : ""}>
         <b>{part}{lit.includes(part) && <span className="w-sr"> (this step)</span>}</b>

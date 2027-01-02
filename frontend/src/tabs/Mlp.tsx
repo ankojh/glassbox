@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, decode } from "../api";
+import { useFlowLook } from "../flow/useFlowLook";
 import { useApi, useLab, layerName, layerOf } from "../store";
 import { Card, Empty, NoPrompt, Explain, Loading, Seg } from "../components/ui";
 import { Info } from "../components/Info";
@@ -69,10 +70,10 @@ function TopNeurons({ data, loading, tooFew, neuronsCount, layer, slot, pos, tok
   return (
     <figure className="mlp-pic">
       <div className="mlp-head">
-        <span>Strongest neurons at <strong>{vis(toks[pos] ?? "")}</strong> (token #{pos})</span>
+        <span>Strongest neurons at <strong>{vis(toks[pos] ?? "")}</strong> (token #{pos + 1})</span>
         <span className="num">{layerWords(slot, state)}</span>
       </div>
-      <ul className="mlp-list" aria-label={`Strongest neurons in ${layerName(slot, state)} at token ${pos}`}>
+      <ul className="mlp-list" aria-label={`Strongest neurons in ${layerName(slot, state)} at token ${pos + 1}`}>
         {items.map((it) => {
           const pctW = Math.max(2, Math.min(100, (Math.abs(it.val) / maxAbs) * 100));
           const sign = it.val >= 0 ? "+" : "−";
@@ -244,6 +245,7 @@ export function Mlp() {
   const [neuron, setNeuron] = useState<number | null>(null);
   const [k, setK] = useState(24);
   const m = useModelShape();
+  useFlowLook(!m.special && Boolean(state?.tokens.length));
   const pos = selPos ?? (state?.tokens.length ?? 1) - 1;
   const tooFew = m.neurons !== null && m.neurons < MIN_NEURONS;
   const { data, loading } = useApi<any>(state?.tokens.length && m.neurons !== null && !tooFew && !m.special ? "/neurons" : null, { slot: selLayer, pos, k });
@@ -272,7 +274,7 @@ export function Mlp() {
       analogy="Like a bank of specialist switches in every layer that recognise patterns and nudge the guess for the next token."
     >
       <Fold id="mlp-heatmap" hint="top neurons across every token and layer">
-        <Card title="Most active neurons" info="neuron" hint={`${layerName(selLayer, state)} · token #${pos} ${vis(toks[pos] ?? "")}`}
+        <Card title="Most active neurons" info="neuron" hint={`${layerName(selLayer, state)} · token #${pos + 1} ${vis(toks[pos] ?? "")}`}
           actions={<><LayerPicker /><Seg value={k} onChange={setK} label="How many" options={[{ v: 12, l: "12" }, { v: 24, l: "24" }, { v: 48, l: "48" }]} /></>}>
           {tooFew ? (
             <p className="muted small" data-testid="neurons-too-few" style={{ margin: 0 }}>
@@ -286,7 +288,7 @@ export function Mlp() {
                   {heat && <Heatmap data={heat.data} rows={heat.shape[0]} cols={heat.shape[1]} ramp="div" symmetric cellH={13} maxCellW={24}
                     rowLabels={toks} colLabels={data.neurons.map((x: number) => `n${x}`)} labelW={80} labelH={44} selRow={pos}
                     selCol={neuron !== null ? data.neurons.indexOf(neuron) : null}
-                    tip={(r, c, v) => `neuron ${data.neurons[c]} on #${r} ${vis(toks[r])}: ${fmt(v, 3)}`}
+                    tip={(r, c, v) => `neuron ${data.neurons[c]} on #${r + 1} ${vis(toks[r])}: ${fmt(v, 3)}`}
                     onClick={(r, c) => { setNeuron(data.neurons[c]); select({ selPos: r }); }} />}
                 </div>
                 <span className="faint">{(data.sparsity * 100).toFixed(0)}% of the {m.neurons === null ? "" : `${m.neurons.toLocaleString()} `}neurons are below 5% of the strongest at this token{data.sparsity >= 0.5 ? ": activity is sparse" : ""} <Info term="sparsity" />.</span>

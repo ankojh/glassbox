@@ -132,6 +132,7 @@
 
 /* recap */
 .wc-recap-wrap { display: grid; gap: 16px; }
+.wc-recap-story { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 15px; line-height: 1.45; color: var(--fi-ink); }
 .wc-recap { display: grid; gap: 2px; }
 .wc-recap details { border-top: 1px solid var(--fi-edge); }
 .wc-recap details:last-child { border-bottom: 1px solid var(--fi-edge); }

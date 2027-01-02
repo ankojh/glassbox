@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Info } from "../../components/Info";
 import { decode } from "../../api";
 import { curveOf, decimalsFor, placesFor } from "../glass/mlpShared";
 import { percent } from "../glass/moments";
@@ -191,7 +192,7 @@ function Think({ W }: Props) {
     <div className="wt-compare">
       <div className="wt-heading">
         <b>Attention</b>
-        <span>Head {ins.head} gathers for {W.me}</span>
+        <span>Head {ins.head} gathers for {W.last}</span>
       </div>
       {labels}
       <svg
@@ -237,7 +238,7 @@ function Think({ W }: Props) {
       </svg>
       {labels}
       <Line>
-        Attention gathers clues from other tokens; the <b>MLP</b> checks each token’s own notes separately.
+        Attention gathers clues from other tokens; the <b><Info term="mlp">MLP</Info></b> checks each token’s own notes separately.
       </Line>
       {(ins.mlp.kind === "other" || W.mlpStatus === "unavailable") && <NoMlpNotice W={W} />}
     </div>
@@ -299,7 +300,7 @@ function Widen({ W }: Props) {
       />
       <Line>
         Each of <b>{count(m.width)} neurons</b> mixes all {count(m.d_model)} notes into one sum, with its own learned weights. Neuron <b>{active.n}</b>’s{" "}
-        {activeWhich === "content" ? "second sum" : "first sum"} for {W.me} is{" "}
+        {activeWhich === "content" ? "second sum" : "first sum"} for {W.last} is{" "}
         <b>{shownVal === null ? "—" : short(shownVal)}</b>
         {shownVal === 0 && " (exact zero)"}.
       </Line>
@@ -491,7 +492,7 @@ function Bend({ W }: Props) {
       <Line>
         {m.activation === "identity"
           ? <>No curve is applied here: neuron <b>{active.n}</b> passes {short(gateVal)} straight through.</>
-          : <><b>{name}</b> turns neuron <b>{active.n}</b>’s {short(gateVal)} into <b>{short(openedVal)}</b>{isGated ? `. That is how far it opens. The neuron’s second sum, ${short(active.up!)}, is multiplied by it` : ""}.</>}
+          : <><b><Info term="activation_function">{name}</Info></b> turns neuron <b>{active.n}</b>’s {short(gateVal)} into <b>{short(openedVal)}</b>{isGated ? `. That is how far it opens. The neuron’s second sum, ${short(active.up!)}, is multiplied by it` : ""}.</>}
       </Line>
       {(clippedToZero || active.isZeroAct || active.productOk === false) && (
         <p className="w-note wt-bend-note" role="status">
@@ -582,8 +583,9 @@ function Answers({ W }: Props) {
       <Line>
         {top0
           ? <><b>{count(m.busy)} of {count(m.width)}</b> neurons respond clearly. Neuron <b>{top0.n}</b> leads ({short(top0.act)}){top0.words.length ? `, favouring ${quotedWord(top0.words[0])}` : ""}.</>
-          : <>Every neuron response is 0 for {W.me}.</>}
+          : <>Every neuron response is 0 for {W.last}.</>}
       </Line>
+      {top0 && <p className="w-note">That’s normal — a single neuron rarely means something you can name.</p>}
       <Extra title="Pick another neuron">
         <NeuronPicker W={W} m={m} active={active} />
       </Extra>
@@ -646,8 +648,8 @@ function Fold({ W }: Props) {
         </div>
       )}
       <Line>
-        {m ? <>All <b>{count(m.width)}</b> neuron responses combine into one update of <b>{count(W.dim)}</b> numbers, added to {W.me}’s notes.</>
-          : <>The MLP update of <b>{count(W.dim)}</b> numbers is added to {W.me}’s notes.</>}
+        {m ? <>All <b>{count(m.width)}</b> neuron responses combine into one update of <b>{count(W.dim)}</b> numbers, added to {W.last}’s notes.</>
+          : <>The MLP update of <b>{count(W.dim)}</b> numbers is added to {W.last}’s notes.</>}
       </Line>
       {editNote && <p className="w-note wt-bend-note" role="status">{editNote}</p>}
       <Legend items={[
@@ -763,6 +765,7 @@ function FoldExact({ W }: Props) {
 
 export const views: Views = {
   think: {
+    plain: () => "Think on its own",
     term: () => "MLP",
     lead: true,
     fold: "Why does each token think on its own?",
@@ -770,15 +773,15 @@ export const views: Views = {
     why: (W) =>
       W.best && W.best.i !== W.pos ? (
         <>
-          Attention brought clues from {W.bestName} into the notes of {W.me}. How can {W.me} use those clues together?
+          Attention brought clues from {W.bestName} into the notes of {W.last}. How can {W.last} use those clues together?
         </>
       ) : (
-        <>Attention gathered a mix of clues for {W.me}. Now it needs a way to spot patterns in that mix.</>
+        <>Attention gathered a mix of clues for {W.last}. Now it needs a way to spot patterns in that mix.</>
       ),
     what: (W) => (
       <>
         The layer {W.ins?.mlp.norm.enabled && "levels each list again and "}checks each token’s own notes for patterns.
-        This part is called the <b>MLP</b>.{" "}
+        This part is called the <b><Info term="mlp">MLP</Info></b>.{" "}
         {W.has.neurons
           ? "It runs the same set of detectors on each token."
           : W.ins?.mlp.kind === "other"
@@ -787,7 +790,6 @@ export const views: Views = {
       </>
     ),
     next: (W) => (W.has.neurons ? "Why so many detectors?" : "How does the result get into the notes?"),
-    value: (W) => `Layer ${W.layer}`,
     picture: Think,
     exact: ({ ins, me, T }) =>
       ins && (
@@ -816,18 +818,17 @@ export const views: Views = {
     head: ({ mlp }) => [mlp ? `${count(mlp.width)} detectors.` : "Many detectors.", "Each checks for a pattern."],
     why: (W) => (
       <>
-        The {count(W.dim)} numbers for {W.me} carry many clues at once. Spreading them out lets the layer test many
+        The {count(W.dim)} numbers for {W.last} carry many clues at once. Spreading them out lets the layer test many
         combinations separately.
       </>
     ),
     what: (W) => (
       <>
-        Each detector, called a <b>neuron</b>, has its own row of learned numbers. Multiply each note by its partner in
+        Each detector, called a <b><Info term="neuron">neuron</Info></b>, has its own row of learned numbers. Multiply each note by its partner in
         that row and add up. {gated(W) ? "Gated models compute a second sum from another table at the same time." : "The result tells us how closely the notes fit that pattern."}
       </>
     ),
     next: () => "What should get through?",
-    value: ({ mlp }) => (mlp ? `×${+(mlp.width / mlp.d_model).toFixed(1)}` : null),
     picture: Widen,
     exact: (W) => (W.mlp ? <WidenSum W={W} m={W.mlp} /> : null),
   },
@@ -868,11 +869,6 @@ export const views: Views = {
       );
     },
     next: () => "Which neurons answered?",
-    value: (W) => {
-      if (!W.mlp) return null;
-      const active = resolveNeuron(W.mlp, decodeMlp(W.mlp), W.j.neuron);
-      return active.act === null ? null : short(active.act);
-    },
     picture: Bend,
     exact: (W) => <BendExact W={W} />,
   },
@@ -881,7 +877,7 @@ export const views: Views = {
     lead: true,
     fold: "Why do only some neurons respond strongly?",
     head: ({ mlp }) => ["Who answered?", mlp ? `${count(mlp.busy)} of ${count(mlp.width)} respond clearly.` : ""],
-    why: (W) => <>Many small changes can be hard to read. Start with the strongest responses to {W.me}.</>,
+    why: (W) => <>Many small changes can be hard to read. Start with the strongest responses to {W.last}.</>,
     what: (W) => {
       const m = W.mlp;
       if (!m) return "Neuron responses are unavailable for this layer.";
@@ -942,7 +938,7 @@ export const views: Views = {
         {W.mlp
           ? "A learned table mixes every neuron’s response into one list that fits. "
           : "The MLP makes a list that fits. "}
-        The layer adds it to the notes of {W.me}, one number at a time.
+        The layer adds it to the notes of {W.last}, one number at a time.
         {W.ins?.stream.mid.top[0] &&
           W.ins.stream.post.top[0] &&
           W.ins.stream.mid.top[0].id === W.ins.stream.post.top[0].id &&
@@ -950,7 +946,6 @@ export const views: Views = {
       </>
     ),
     next: (W) => (W.layers > 1 ? "Why go through more than one layer?" : "What did the layer collect?"),
-    value: ({ dim }) => count(dim) + " notes",
     picture: Fold,
     exact: (W) => <FoldExact W={W} />,
   },

@@ -18,6 +18,7 @@ export type TowerProps = {
   to: number;
   at: number;
   all?: boolean;
+  compact?: boolean;
   onPick?: (slot: number) => void;
 };
 
@@ -93,7 +94,7 @@ function towerCols(W: Walk, must: number[], N: number) {
   };
 }
 
-export function TowerControls({ W, from, to, at, onPick }: TowerProps) {
+export function TowerControls({ W, from, to, at, compact = false, onPick }: TowerProps) {
   const lo = clampSlot(W, from);
   const hi = Math.max(lo, clampSlot(W, to));
   const safeAt = Math.max(lo, Math.min(hi, clampSlot(W, at)));
@@ -106,6 +107,33 @@ export function TowerControls({ W, from, to, at, onPick }: TowerProps) {
   const usingChosenHead = safeAt === W.opened.slot && W.custom && W.ins;
   const headText = head !== null ? `head ${head}` : "strongest head";
   const slotCaption = floorStopLabel(W, safeAt);
+
+  if (compact) {
+    return (
+      <div className="wp-controls">
+        {lo < hi && onPick && (
+          <div className="wp-climb">
+            <Slider
+              label={customOrder ? "Execution slot" : "Layer"}
+              value={safeAt}
+              min={lo}
+              max={hi}
+              format={(slot) => {
+                const s = stopLabel(W.j.flow.layers, slot + 1);
+                return customOrder ? `Slot ${slot + 1} · ${s}` : s;
+              }}
+              onChange={(slot) => onPick(slot)}
+            />
+          </div>
+        )}
+        {guess && (
+          <p className="w-note" aria-live="polite">
+            {slotCaption} guess: <b>{quotedWord(guess.text)}</b> ({percent(guess.p)})
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="wp-controls">

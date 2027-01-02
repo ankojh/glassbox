@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Info } from "../../components/Info";
 import { api, decode, staleDetail } from "../../api";
+import { useLab } from "../../store";
 import { percent } from "../glass/moments";
 import { cleanWord, isBreak, namedWord, quotedWord } from "../glass/partShared";
 import { bytesOfPiece, joined, originsOf, tally, wholeText, windowAround } from "../glass/way";
@@ -9,6 +11,7 @@ import { BidiStrip, Slider, Switch, Waiting, WordPicker } from "./kit";
 import { Extra, Key, Line } from "./StepFrame";
 import type { Walk, Views } from "./data";
 import { fmtSigned, groupVector, sharedAbsScale } from "./math";
+import { chaptersOf } from "./plan";
 import { SignedSeries3D } from "./scene";
 import "./numbers.css";
 
@@ -17,7 +20,7 @@ import { EmbeddingSlice3D, NotesPicture, SpacePicture, type SpacePick } from "./
 const num = (n: number) => n.toLocaleString();
 const short = (x: number) => fmtSigned(x, 4);
 const chosen = ({ j }: Walk) => j.flow.tokens[j.tokIdx];
-const chance = (p: number) => (p > 0 && p < 0.01 ? Number((100 * p).toPrecision(2)) + "%" : percent(p));
+const chance = (p: number) => percent(p);
 const formatPieces = (pieces: number[], max = 6) => {
   const labels = pieces.map((n) => `#${n}`);
   return labels.length <= max ? labels.join(", ") : `${labels.slice(0, max).join(", ")}, … (+${labels.length - max} more)`;
@@ -118,7 +121,8 @@ function Job({ W }: { W: Walk }) {
           <>
             <b>Token</b>: a word, part of a word or punctuation.
           </>
-        )}
+        )}{" "}
+        {W.steps?.length > 0 && ` ${W.steps.length} steps across ${chaptersOf(W.steps).length} chapters show how this guess is made.`}
       </p>
     </div>
   );
@@ -176,9 +180,10 @@ function Speakers({ W }: { W: Walk }) {
         ))}
       </div>
       <Line>
-        The app writes who is speaking into the text itself. This pattern is the <b>chat template</b>.
+        The app writes who is speaking into the text itself. This pattern is the <b><Info term="chat_template">chat template</Info></b>.
         {last && !last.closed && " The last turn is still open, so the model writes there."}
       </Line>
+      <p className="w-note">Markers like <code>&lt;|im_start|&gt;</code> are added by the app and never shown in a chat.</p>
       {cut && (
         <button className="w-quiet wn-whole" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? "Show less" : "Show the whole text"}
@@ -307,7 +312,7 @@ function Pieces({ W }: { W: Walk }) {
       ) : mode === "letters" ? (
         <>Every character counts, even a space (·). That makes a long list.</>
       ) : (
-        <>Each of these pieces is a <b>token</b>. Tap one to follow it through the next steps. A dot (·) marks a space.</>
+        <>Each of these pieces is a <b><Info term="token">token</Info></b>. Tap one to follow it through the next steps. A dot (·) marks a space.</>
       )}
     </Line>
     {selInMine < 0 && (
@@ -404,7 +409,7 @@ function Ids({ W }: { W: Walk }) {
         </div>
       </div>
       <Line>
-        The model’s dictionary gives every token a fixed number, its <b>token ID</b>.
+        The model’s dictionary gives every token a fixed number, its <b><Info term="token_id">token ID</Info></b>.
         {ids.length > 1 && " Tap a token to follow its number."}
         {ids.slice(a, b).some((i) => isBreak(flow.tokens[i].text)) && " “↵” is a line break."}
       </Line>
@@ -450,15 +455,12 @@ function Neighbours({ W }: { W: Walk }) {
       <span className="w-note">{sub}</span>
       {rows.length === 0 && <p className="w-note">None in this dictionary range.</p>}
       {rows.map((p) => {
-        const delta = p.id - d.id;
         const v = Math.max(-1, Math.min(1, p.alike));
         return (
           <div key={p.id} className="wn-other">
             <div>
               <span title={chipText(p.text)}>{chipText(p.text)}</span>
-              <small>
-                ID {num(p.id)} (Δ{delta >= 0 ? `+${delta}` : `−${Math.abs(delta)}`})
-              </small>
+              <small>ID {num(p.id)}</small>
             </div>
             <div>
               <i>
@@ -488,7 +490,7 @@ function Neighbours({ W }: { W: Walk }) {
         </div>
       </div>
       <Line>
-        Longer bars mean more alike.{" "}
+        Longer bars mean more alike (<b><Info term="cosine_similarity">cosine similarity</Info></b>).{" "}
         {near && beside && near.alike > beside.alike ? (
           <>A close number does not make {quotedWord(beside.text)} as similar to {W.name(d.i)} as {quotedWord(near.text)} is.</>
         ) : (
@@ -540,8 +542,17 @@ function Row({ W }: { W: Walk }) {
         </div>
       </div>
       <Line>
-        The number picks one row in a big table. That list is the <b>embedding</b> of {W.name(W.j.tokIdx)}.
+        The number picks one row in a big table. That list is the <b><Info term="embedding">embedding</Info></b> of {W.name(W.j.tokIdx)}.
       </Line>
+      <p className="w-note">
+        Each bar is a few of its {num(row.dim)} numbers, averaged. Up is above zero, down is below.
+      </p>
+      <p className="w-note">
+        Training set these numbers. The model guessed the next token in lots of text, and after each guess every number moved a tiny bit towards a better one.{" "}
+        <button type="button" className="w-quiet" onClick={() => useLab.getState().setTab("scratch")}>
+          Train your own model ›
+        </button>
+      </p>
       <Pick W={W} />
       {Boolean(decode(W.j.flow.embeddings.strips)) && (
         <Extra title="See it in 3D, beside your other tokens">
@@ -640,7 +651,7 @@ function Notes({ W }: { W: Walk }) {
         ))}
       </ul>
       <Line>
-        These lists are the tokens’ notes. {W.layers > 0 && "Each layer adds to them. "}The running record is called the <b>residual stream</b>.
+        These lists are the tokens’ notes. {W.layers > 0 && "Each layer adds to them. "}The running record is called the <b><Info term="residual_stream">residual stream</Info></b>.
         {W.rows.some(({ i }) => isBreak(flow.tokens[i].text)) && " “↵” is a line break."}
       </Line>
       <Key items={[
@@ -858,7 +869,7 @@ export const views: Views = {
       const last = j.turns?.at(-1);
       return (
         <>
-          The app marks each turn with the speaker’s name. This pattern is the <b>chat template</b>.{" "}
+          The app marks each turn with the speaker’s name. This pattern is the <b><Info term="chat_template">chat template</Info></b>.{" "}
           {last?.closed ? (
             "The last turn already has an end marker, so it’s complete."
           ) : (
@@ -897,7 +908,7 @@ export const views: Views = {
       const c = tally(originsOf(W.j.flow, W.j.turns));
       return W.has.byteOnly ? (
         <>
-          This model has no word-joining rules: each ordinary letter, space and punctuation mark is its own <b>token</b> (one byte).{" "}
+          This model has no word-joining rules: each ordinary letter, space and punctuation mark is its own <b><Info term="token">token</Info></b> (one byte).{" "}
           {W.has.chat ? (
             <>
               Of the <b>{num(W.T)}</b> tokens in this chat, <b>{num(c.you)}</b> come from you. The rest include the marks
@@ -911,7 +922,7 @@ export const views: Views = {
         </>
       ) : (
         <>
-          A word can stay whole or split into smaller pieces, depending on the tokenizer. Each piece is a <b>token</b>, and
+          A word can stay whole or split into smaller pieces, depending on the tokenizer. Each piece is a <b><Info term="token">token</Info></b>, and
           punctuation counts too. Many tokenizers learn where to split with byte-pair encoding, or <b>BPE</b>.{" "}
           {W.has.chat ? (
             <>
@@ -944,12 +955,11 @@ export const views: Views = {
     ),
     what: (W) => (
       <>
-        Each token has a fixed number in the model’s dictionary, its <b>token ID</b>. Here{" "}
+        Each token has a fixed number in the model’s dictionary, its <b><Info term="token_id">token ID</Info></b>. Here{" "}
         <b>{chipText(chosen(W).text)}</b> is always number <b>{num(chosen(W).id)}</b>.
       </>
     ),
     next: (W) => "What does " + num(chosen(W).id) + " tell us about " + W.name(W.j.tokIdx) + "?",
-    value: (W) => num(chosen(W).id),
     picture: Ids,
     exact: (W) => (
       <>
@@ -992,7 +1002,6 @@ export const views: Views = {
       </>
     ),
     next: () => "What kind of numbers would do that?",
-    value: (W) => (W.space?.near[0] ? quotedWord(W.space.near[0].text) : null),
     picture: Neighbours,
     exact: (W) => (
       <>
@@ -1014,7 +1023,7 @@ export const views: Views = {
       "One ID gives a token an address. A whole list of numbers gives the model room to describe it in many ways at once.",
     what: (W) => (
       <>
-        ID <b>{num(chosen(W).id)}</b> picks one row in a table. That list is the <b>embedding</b> for{" "}
+        ID <b>{num(chosen(W).id)}</b> picks one row in a table. That list is the <b><Info term="embedding">embedding</Info></b> for{" "}
         {W.name(W.j.tokIdx)}. Training set these numbers, nudging them a little after each guess to fit its text better. They stay fixed while the model writes.
       </>
     ),
@@ -1058,7 +1067,6 @@ export const views: Views = {
         : W.has.several
           ? "And the other tokens?"
           : "Where does this list go?",
-    value: (W) => (W.space ? percent(W.space.kept) + " kept" : null),
     picture: Space,
     exact: (W) => (
       <>
@@ -1111,7 +1119,7 @@ export const views: Views = {
       <>
         The model needs somewhere to keep what it learns about {W.has.several ? "each token" : "this token"}.{" "}
         {W.layers > 0 && "Each layer reads the notes and adds to them."} This running record is the{" "}
-        <b>residual stream</b>.
+        <b><Info term="residual_stream">residual stream</Info></b>.
       </>
     ),
     what: (W) => (
@@ -1121,7 +1129,7 @@ export const views: Views = {
         follow the notes for the very last token, <b>{namedWord(W.j.last.text)}</b>, to see how the next guess is made.
       </>
     ),
-    next: (W) => (W.has.attention ? "What does " + W.me + " know right now?" : "Which list makes the guess?"),
+    next: (W) => (W.has.attention ? `What does ${W.last} know right now?` : "Which list makes the guess?"),
     value: (W) => many(W.T, "list"),
     picture: Notes,
     exact: (W) => (

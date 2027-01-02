@@ -139,6 +139,12 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     example: "With seed 42 on “The capital of France is”, the dice lands at 0.88 and picks “ the”.",
     learn: "seed",
   },
+  end_marker: {
+    title: "End marker",
+    what: "A special token (like <|im_end|>) that means the model is finished writing its reply.",
+    why: "When the model picks it, the app stops generating instead of rambling on.",
+    learn: "special",
+  },
   ignore_eos: {
     title: "Ignore end-of-turn token",
     what: "Keep generating even after the model outputs its normal stop marker (<|im_end|>).",
@@ -349,8 +355,8 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   cosine_similarity: {
     title: "Cosine similarity",
-    what: "A score from −1 to +1 measuring whether two vectors point in the same direction, ignoring their length.",
-    why: "1 means identical direction, 0 means unrelated, and −1 means opposite.",
+    what: "A score from −1 to +1 measuring whether two lists of numbers point the same way, ignoring how long they are.",
+    why: "1 means the same direction, 0 means unrelated, and −1 means opposite.",
     example: "In SmolLM2-135M, “ Paris” has cosine similarity 0.61 with “ London” and 0.60 with “ Berlin”.",
     learn: "embedding",
   },
@@ -389,20 +395,20 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   query: {
     title: "Query (Q)",
-    what: "A vector a token creates to describe what kind of information it is currently looking for.",
+    what: "A list of numbers a token makes to describe what kind of clue it is looking for.",
     why: "Comparing a token's query against earlier tokens' keys decides how much attention each earlier token gets.",
     learn: "attention",
   },
   key: {
     title: "Key (K)",
-    what: "A vector each earlier token advertises so later tokens can decide whether it matches what they're looking for.",
-    why: "High overlap between a later token's query and an earlier token's key produces a high attention weight.",
+    what: "A list of numbers each earlier token wears like a label, so later tokens can see if it matches what they need.",
+    why: "A good match between a later token's query and an earlier token's key earns a larger attention share.",
     learn: "attention",
   },
   value: {
     title: "Value (V)",
-    what: "The actual information payload an earlier token hands over when another token attends to it.",
-    why: "A head's output is a weighted mix of the values of the tokens it looked at.",
+    what: "The list of numbers an earlier token hands over when another token looks at it.",
+    why: "A head's answer is a mix of the values of the tokens it looked at, weighted by their shares.",
     learn: "attention",
   },
   attention_pattern: {
@@ -410,6 +416,12 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     what: "The percentages showing how much a token attends to each earlier token (every row adds up to 100%).",
     why: "Reveals which earlier words a head is actually reading from.",
     example: "In layer 29 of SmolLM2-135M, on “The capital of France is”, “ is” puts 65% of its average attention on “The” and 8% on “ France”.",
+    learn: "attention",
+  },
+  score: {
+    title: "Score (attention)",
+    what: "A single number measuring how well a token's query matches an earlier token's key, before turning the row into percentages.",
+    why: "Higher scores turn into larger attention shares after softmax; a masked future token gets no share at all.",
     learn: "attention",
   },
   gqa: {
@@ -470,8 +482,8 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   },
   rope: {
     title: "RoPE (rotary position embedding)",
-    what: "Encodes token order by rotating pairs of numbers in queries and keys by an angle based on each token's position.",
-    why: "Because two rotated vectors' overlap depends only on their angle difference, attention naturally senses relative distance.",
+    what: "Marks token order by turning pairs of numbers in queries and keys by an angle set by each token's place in the text.",
+    why: "Because the overlap between two turned pairs depends only on the gap between them, attention can tell how far apart two tokens stand.",
     learn: "position",
   },
   rope_frequency: {
@@ -485,7 +497,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   // ---- MLP ----
   mlp: {
     title: "MLP (multi-layer perceptron, feed-forward layer)",
-    what: "The second half of every layer: it expands each token's vector to a larger set of neurons, switches them on or off, and compresses the result back to the original size.",
+    what: "The second half of every layer: it widens each token's list of numbers into many neurons, switches them on or off, and narrows the result back to the starting size.",
     why: "Unlike attention, the MLP works on one token at a time and stores much of the model's factual associations.",
     example: "In SmolLM2-135M, turning off layer 29's MLP on “The capital of France is” cuts “ Paris” from 46.9% to 16.0%.",
     learn: "mlp",
@@ -524,7 +536,7 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
   // ---- Residual ----
   residual_stream: {
     title: "Residual stream",
-    what: "The main vector that carries each token from the embedding all the way through every layer.",
+    what: "The main list of numbers that carries each token from the embedding all the way through every layer.",
     why: "Layers don't overwrite it — every attention block and MLP reads from it and adds its own update on top.",
     learn: "residual",
   },
