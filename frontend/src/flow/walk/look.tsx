@@ -187,7 +187,7 @@ function Query({ W }: Props) {
       <Card kind="q" owner={W.me} values={query} />
       <OurWords />
     </Made>
-    <Line>{first(W.me)} looks for useful information in the text. Its question, the <b>query</b>, is a list of {query.length} numbers.</Line>
+    <Line>{first(W.last)} looks for useful information in the text. Its question, the <b><Info term="query">query</Info></b>, is a list of {query.length} numbers.</Line>
     <Extra title="See it in 3D">
       <QkvVectors3D W={W} stage="query" queryVec={query} selectedComp={col} onSelectComp={(c) => setPicked({ key: scope, col: c })}
         roleNote="Only the question so far. The label and the offer join it in the next steps." />
@@ -242,7 +242,7 @@ function Value({ W }: Props) {
       <p className="wq-meet">These two are compared. That sets <b>how much</b> to take.</p>
       <Card kind="v" owner={W.name(W.sel)} values={vVec} />
     </div> : waiting}
-    <Line>The question (the <b>query</b>) is compared with each label (the <b className="wl-key">key</b>). The offer (the <b className="wl-value">value</b>) is what gets handed over.</Line>
+    <Line>The question (the <b><Info term="query">query</Info></b>) is compared with each label (the <b className="wl-key"><Info term="key">key</Info></b>). The offer (the <b className="wl-value"><Info term="value">value</Info></b>) is what gets handed over.</Line>
     <OurWords />
     <div className="w-lead-tools">
       <WordPicker W={W} label="Compare with" />
@@ -287,7 +287,7 @@ function Table({ W }: Props) {
         {(made.bias !== 0 || W.ins?.biases?.includes("q")) && <div><span>Learned offset (bias)</span><b>{fmt(made.bias)}</b></div>}
         <div className="wq-total"><span>All added up</span><b>{fmt(made.total)}</b></div>
       </div>
-      <Line>The notes are {W.dim} numbers. Multiply each by its own learned <b>weight</b>, then add: <b>{fmt(made.total)}</b>.</Line>
+      <Line>The notes are {W.dim} numbers. Multiply each by its own learned <b><Info term="weights">weight</Info></b>, then add: <b>{fmt(made.total)}</b>.</Line>
       <p className="w-note">
         Training set these numbers. The model guessed the next token in lots of text, and after each guess every number moved a tiny bit towards a better one.{" "}
         <button type="button" className="w-quiet" onClick={() => useLab.getState().setTab("scratch")}>Train your own model ›</button>
@@ -329,9 +329,9 @@ function Position({ W }: Props) {
   const degrees = (x: number) => `${fmt(x, x < 10 ? 2 : 0)}°`;
   return <>
     <Clocks W={W} speed={speeds[pair]} shift={shift} />
-    <Line>{W.sel === W.pos ? <>Each place turns this hand {degrees(each)} further, so its turn says where a token stands. This is <b>RoPE</b>.</>
+    <Line>{W.sel === W.pos ? <>Each place turns this hand {degrees(each)} further, so its turn says where a token stands. This is <b><Info term="rope">RoPE</Info></b>.</>
       : <>Each place turns this hand {degrees(each)} further. After {fmt(diff)} {diff === 1 ? "place" : "places"} {turned > 360 ? "it has gone round more than once, and the two hands end up"
-        : turned > 180 ? `that makes ${degrees(turned)}, so the shorter way round the two hands are` : "the two hands are"} <b>{degrees(angle)} apart</b>. This is <b>RoPE</b>.</>}</Line>
+        : turned > 180 ? `that makes ${degrees(turned)}, so the shorter way round the two hands are` : "the two hands are"} <b>{degrees(angle)} apart</b>. This is <b><Info term="rope">RoPE</Info></b>.</>}</Line>
     {W.rows.length > 1 && <Slider label="Distance between the two tokens" value={Math.max(0, W.pos - W.sel)} min={0} max={Math.max(1, W.pos)} onChange={(d) => W.setSel(Math.max(0, W.pos - d))} format={(d) => `${d} ${d === 1 ? "place" : "places"}`} />}
     <Extra title="Look closer">
       <p className="w-note">What is a hand? The numbers in a question or label are taken two at a time, and each pair is drawn as one clock hand.</p>
@@ -390,7 +390,7 @@ function Score({ W }: Props) {
       {n > 3 && <div><span>The next {n - 3} together</span><b>{fmt(sum(order.slice(3, n).map(x => x.v)))}</b></div>}
       <div className="wq-total"><span>{n === order.length ? `All ${n} products added up` : `${n} of ${order.length} products so far`}</span><b>{fmt(running, 1)}</b></div>
     </div>
-    <Line>Multiply the question from {W.me} with the label on {W.name(W.sel)}, pair by pair, and add up: <b>{fmt(m.dot, 1)}</b>. A bigger sum means a better fit.</Line>
+    <Line>Multiply the question from {W.last} with the label on {W.name(W.sel)}, pair by pair, and add up: <b>{fmt(m.dot, 1)}</b>. A bigger sum means a better fit.</Line>
     <WordPicker W={W} label="Try the label on" />
     <Slider label="Add one pair at a time" value={n} min={1} max={order.length} onChange={(v) => setLimitState({ key: scope, n: v })} />
     <Extra title="Look at one pair">
@@ -477,7 +477,7 @@ function Scores({ W }: Props) {
         <span className="wq-from-to">{mode !== "scaled" && <span><span className="w-sr">Sum </span>{fmt(keys[i].dot, 1)}</span>}{mode === "both" && " → "}{mode !== "raw" && <b><span className="w-sr">Score </span>{fmt(keys[i].score)}</b>}</span>
       </li>)}
     </ul>
-    <Line>{scaled ? <>Every sum is divided by {fmt(divisor(d))}</> : <>Every sum is multiplied by {fmt(d.query.scale, 4)}</>}{W.has.several && Math.abs(d.query.scale) < 1 && ", so the gaps between tokens get smaller"}. {first(W.bestName)} goes from {fmt(best.dot, 1)} to a <b>score</b> of <b>{fmt(best.score)}</b>.</Line>
+    <Line>{scaled ? <>Every sum is divided by {fmt(divisor(d))}</> : <>Every sum is multiplied by {fmt(d.query.scale, 4)}</>}{W.has.several && Math.abs(d.query.scale) < 1 && ", so the gaps between tokens get smaller"}. {first(W.bestName)} goes from {fmt(best.dot, 1)} to a <b><Info term="score">score</Info></b> of <b>{fmt(best.score)}</b>.</Line>
     <Switch label="Scale the sums" value={mode} onChange={set} options={[
       { value: "both", label: "Compare both" },
       { value: "scaled", label: scaled ? "Divided" : "Scaled" },
@@ -710,7 +710,7 @@ function Take({ W }: Props) {
     <div className="wq-sum">
       {top.map((r, k) => <ListRow key={r.i} op={k ? "+" : ""} name={`${pct(q.keys[r.i].w)} of ${W.name(r.i)}`} values={r.part} color={orange} scale={scale} />)}
       {restCount > 0 && <ListRow op={top.length ? "+" : ""} name={`${restCount} other${restCount === 1 ? "" : "s"}`} note={`${pct(restShare)} together`} values={rest} color="var(--fi-mute)" scale={scale} />}
-      <ListRow op="=" name={`What ${W.me} gets`} values={q.mixed} scale={scale} />
+      <ListRow op="=" name={`What ${W.last} gets`} values={q.mixed} scale={scale} />
       {!W.ins.checks.mix && <ListRow op="" name="After the edit" values={q.used} />}
     </div>
     <Line>{W.has.several ? <>Each token hands over its share of its offer. {W.best && <>{W.best.i === W.pos ? "The token itself" : first(W.bestName)} gives the largest share, <b>{pct(W.best.w)}</b>. </>}Added up, the parts are the answer.</>
@@ -888,7 +888,7 @@ function Join({ W }: Props) {
           <BidiStrip label={`Head ${h}`} values={values} scale={oneScale} color={h === selected ? orange : "var(--fi-ink)"} /><small>{h}</small>
         </button>)}
       </div>}>
-      <ListRow name={`Update for ${W.me}`} note={`${W.dim} numbers`} values={o.strip} color={orange} />
+      <ListRow name={`Update for ${W.last}`} note={`${W.dim} numbers`} values={o.strip} color={orange} />
     </Made>
     <Line>{dims.heads > 1 ? <>{dims.heads} heads gave {dims.head_dim} numbers each. One more table makes one list of {W.dim} numbers, the same length as the notes. This is the <b>update</b>.</>
       : <>The head gave {dims.head_dim} numbers. One more table makes a list of {W.dim} numbers, the same length as the notes. This is the <b>update</b>.</>}</Line>
@@ -971,7 +971,7 @@ function Add({ W }: Props) {
       <ListRow op="+" name="What came back" values={attn.strip} color={orange} scale={scale} />
       <ListRow op={edited ? "" : "="} name="Notes after" values={mid.strip} scale={scale} />
     </div>
-    <Line>{first(W.me)} keeps its old notes and adds what came back, number by number. {!W.ins.checks.mix ? "An edit changed what this head gave." : W.best && <>In head {W.opened.head}, the largest share came from {W.best.i === W.pos ? "the token itself" : <b>{W.bestName}</b>}.</>}{edited && W.ins.checks.mix && " An edit changed this sum."}</Line>
+    <Line>{first(W.last)} keeps its old notes and adds what came back, number by number. {!W.ins.checks.mix ? "An edit changed what this head gave." : W.best && <>In head {W.opened.head}, the largest share came from {W.best.i === W.pos ? "the token itself" : <b>{W.bestName}</b>}.</>}{edited && W.ins.checks.mix && " An edit changed this sum."}</Line>
     <Extra title="Does the next-token guess change?">
       <div className="wl-guesses">{[pre, mid].map(({ top: [g] }, i) => g && <div key={i}><small>Best guess {i ? "after" : "before"}</small>
         <b>{quotedWord(g.text)}</b> {pct(g.p)}</div>)}</div>

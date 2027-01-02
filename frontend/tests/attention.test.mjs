@@ -109,7 +109,7 @@ test("topLook and shortShare", () => {
   assert.equal(A.shortShare(0.004), "<1%");
   assert.equal(A.shortShare(0.005), "1%");
   assert.equal(A.shortShare(0.42), "42%");
-  assert.equal(A.shortShare(1), "99%+");
+  assert.equal(A.shortShare(1), "100%");
 });
 
 test("squareOf cuts the listed places out of a block", () => {

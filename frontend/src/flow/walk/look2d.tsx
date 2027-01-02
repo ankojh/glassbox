@@ -41,6 +41,7 @@ export function Path({ W, at }: { W: Walk; at: StepId }) {
   const from = (step: StepId) => now >= ORDER.indexOf(step);
   const lastTok = W.j.flow.tokens[W.pos];
   const isNl = isBreak(lastTok.text);
+  const who = W.last ?? W.me;
   const found: Partial<Record<Part, string>> = W.best ? {
     ...(from("query") && { Ask: bare(W.me) }),
     ...(from("key") && { Label: bare(W.bestName) }),
@@ -48,7 +49,9 @@ export function Path({ W, at }: { W: Walk; at: StepId }) {
     ...(from("shares") && { Share: pct(W.best.w) }),
   } : {};
   return <div className="wq-path">
-    <p>{pathQuestion(W)}{isNl && <> <TokenTile text={lastTok.text} chat={W.has?.chat} /></>}</p>
+    <p>{W.T === 1
+      ? <>What can {who}{isNl && <> <TokenTile text={lastTok.text} chat={W.has?.chat} /></>} look at?</>
+      : <>Which {W.best && W.best.i < W.pos ? "earlier " : ""}token does {who}{isNl && <> <TokenTile text={lastTok.text} chat={W.has?.chat} /></>} look at most?</>}</p>
     {opens && isNl && <p className="w-note"><TokenTile text={lastTok.text} chat={W.has?.chat} /> {W.has?.chat ? "is a line break, where the reply starts." : "is a line break."}</p>}
     <ol aria-label="The parts of one search">
       {PARTS.map((part) => <li key={part} className={lit.includes(part) ? "is-now" : found[part] ? "is-done" : ""}>

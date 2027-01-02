@@ -135,7 +135,7 @@ function LastList({ W }: Props) {
       {lastCol ? (
         <div className="wc-last-strip">
           <div className="wc-label w-note">
-            <span>Final list for <b>{W.me}</b></span>
+            <span>Final list for <b>{W.last}</b></span>
             <span>{W.dim.toLocaleString()} numbers{count && count < W.T ? ` · last of ${many(W.T, "token")}` : ""}</span>
           </div>
           <BidiStrip
@@ -149,7 +149,7 @@ function LastList({ W }: Props) {
       )}
       <div className="wc-pair">
         <div>
-          <small>List size of {W.me}</small>
+          <small>List size of {W.last}</small>
           {num(before)}
         </div>
         <span aria-hidden="true">→</span>
@@ -251,24 +251,24 @@ function Compare({ W }: Props) {
                 <span>
                   <i style={{ width: (gap === 0 ? 100 : Math.max(2, 100 - barW)) + "%" }} />
                 </span>
-                <b>{gap === 0 ? "leader" : `−${scoreFmt(Math.abs(gap))}`}</b>
+                <b>{gap === 0 ? "leader" : `−${gap.toFixed(1)}`}</b>
               </span>
             </button>
           );
         })}
       </div>
       <Line>
-        Each token gets a raw score (<b>logit</b>) by multiplying pairs and adding.{" "}
+        Each token gets a raw score (<b><Info term="logits">logit</Info></b>) by multiplying pairs and adding.{" "}
         {top ? (
           <>
-            <b>{spoken(top.text)}</b> leads
+            <b>{spoken(top.text)}</b> leads.
             {runner && gapToRunner !== null && timesLess !== null && gapToRunner > 0.05 ? (
               <>
-                {" "}— {scoreFmt(gapToRunner)} {gapToRunner === 1 ? "point" : "points"} behind means about{" "}
+                {" "}<b>{spoken(runner.text)}</b> is {gapToRunner.toFixed(1)} {gapToRunner === 1 ? "point" : "points"} behind, so it is about{" "}
                 <b>{timesLess < 10 ? timesLess.toFixed(1) : Math.round(timesLess).toLocaleString()} times</b> less likely.
               </>
             ) : (
-              <> with <b>{scoreFmt(top.logit)}</b>.</>
+              <> Its score is <b>{top.logit.toFixed(1)}</b>.</>
             )}
           </>
         ) : "Pick a token to inspect its match."}
@@ -754,8 +754,26 @@ function Draw({ W }: Props) {
             ? <>Your settings left only <b>{nameOf(chosen.text)}</b>, so chance has nothing to decide. Try looser settings below to see a real draw.</>
             : <>Every remaining token gets a stretch as wide as its chance. The random point lands on <b>{nameOf(chosen.text)}</b>.</>}
       </Line>
-      <DrawButtons j={j} acts={acts} again />
-      <TrialDraw W={W} defaultOpen={one || p.greedy} />
+      {one && !p.greedy ? (
+        <>
+          <TrialDraw W={W} defaultOpen />
+          <div className="w-lead-tools">
+            <button type="button" className="w-quiet" disabled={acts.busy} onClick={acts.loosen}>
+              Loosen the settings (changes your settings)
+            </button>
+            {acts.restore && (
+              <button type="button" className="w-quiet" disabled={acts.busy} onClick={acts.restore}>
+                Put my settings back
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <DrawButtons j={j} acts={acts} again />
+          <TrialDraw W={W} defaultOpen={p.greedy} />
+        </>
+      )}
       <Extra title="Draw details and close-up">
         <div className="wc-status-row wc-center" aria-label="Draw status">
           <span className={p.usingServer ? "wc-pill on" : "wc-pill warn"}>
@@ -869,7 +887,6 @@ function TrialDraw({ W, defaultOpen = false }: { W: Walk; defaultOpen?: boolean 
     <div className="wc-trial">
       <div className="wc-label">
         <b>Try-out draw</b>
-        <span className="wc-pill">Does not change your settings</span>
       </div>
       <Slider
         label="Try-out temperature (Top-k and Top-p off)"
@@ -881,7 +898,7 @@ function TrialDraw({ W, defaultOpen = false }: { W: Walk; defaultOpen?: boolean 
         onChange={changeTemp}
       />
       <p className="w-note">
-        Try-out only — does not change your settings or text. Top {Math.min(3, preview.rows.length)}:{" "}
+        Does not change your settings or text. Top {Math.min(3, preview.rows.length)}:{" "}
         {preview.rows.slice(0, 3).map((r) => `${nameOf(r.text)} ${percent(r.p)}`).join(", ")}
       </p>
       <div className="w-lead-tools">
@@ -1184,7 +1201,7 @@ function Memory({ W }: Props) {
         </div>
       )}
       <Line>
-        {counts.reusable} saved {counts.reusable === 1 ? "slot stays" : "slots stay"} in the <b>KV cache</b>
+        {counts.reusable} saved {counts.reusable === 1 ? "slot stays" : "slots stay"} in the <b><Info term="kv_cache">KV cache</Info></b>
         {warning || hasAnyFlag
           ? " — check the flagged entries below."
           : !done(W)
@@ -1537,7 +1554,7 @@ function Stop({ W }: Props) {
     <div className="wc-stop-wrap">
       <div className="wc-stop">
         <div className={end === "closed" || end === "about" ? "hot" : ""}>
-          <p className="w-note">The model can write an end marker</p>
+          <p className="w-note">The model can write an <Info term="end_marker">end marker</Info></p>
           <strong>{stopChanceLabel}</strong>
           <p>
             {end === "closed"
@@ -2087,7 +2104,7 @@ export const views: Views = {
       if (W.j.ignoreEnd) return <>Your settings ignore the end marker, so this reply runs until a length limit or you stop it.</>;
       return (
         <>
-          An <b>end marker</b> is a token that means “I am done”.
+          An <b><Info term="end_marker">end marker</Info></b> is a token that means “I am done”.
           {oddsVal && (
             <>
               {" "}

@@ -180,7 +180,7 @@ function Speakers({ W }: { W: Walk }) {
         ))}
       </div>
       <Line>
-        The app writes who is speaking into the text itself. This pattern is the <b>chat template</b>.
+        The app writes who is speaking into the text itself. This pattern is the <b><Info term="chat_template">chat template</Info></b>.
         {last && !last.closed && " The last turn is still open, so the model writes there."}
       </Line>
       <p className="w-note">Markers like <code>&lt;|im_start|&gt;</code> are added by the app and never shown in a chat.</p>
@@ -312,7 +312,7 @@ function Pieces({ W }: { W: Walk }) {
       ) : mode === "letters" ? (
         <>Every character counts, even a space (·). That makes a long list.</>
       ) : (
-        <>Each of these pieces is a <b>token</b>. Tap one to follow it through the next steps. A dot (·) marks a space.</>
+        <>Each of these pieces is a <b><Info term="token">token</Info></b>. Tap one to follow it through the next steps. A dot (·) marks a space.</>
       )}
     </Line>
     {selInMine < 0 && (
@@ -409,7 +409,7 @@ function Ids({ W }: { W: Walk }) {
         </div>
       </div>
       <Line>
-        The model’s dictionary gives every token a fixed number, its <b>token ID</b>.
+        The model’s dictionary gives every token a fixed number, its <b><Info term="token_id">token ID</Info></b>.
         {ids.length > 1 && " Tap a token to follow its number."}
         {ids.slice(a, b).some((i) => isBreak(flow.tokens[i].text)) && " “↵” is a line break."}
       </Line>
@@ -490,7 +490,7 @@ function Neighbours({ W }: { W: Walk }) {
         </div>
       </div>
       <Line>
-        Longer bars mean more alike.{" "}
+        Longer bars mean more alike (<b><Info term="cosine_similarity">cosine similarity</Info></b>).{" "}
         {near && beside && near.alike > beside.alike ? (
           <>A close number does not make {quotedWord(beside.text)} as similar to {W.name(d.i)} as {quotedWord(near.text)} is.</>
         ) : (
@@ -542,7 +542,7 @@ function Row({ W }: { W: Walk }) {
         </div>
       </div>
       <Line>
-        The number picks one row in a big table. That list is the <b>embedding</b> of {W.name(W.j.tokIdx)}.
+        The number picks one row in a big table. That list is the <b><Info term="embedding">embedding</Info></b> of {W.name(W.j.tokIdx)}.
       </Line>
       <p className="w-note">
         Each bar is a few of its {num(row.dim)} numbers, averaged. Up is above zero, down is below.
@@ -651,7 +651,7 @@ function Notes({ W }: { W: Walk }) {
         ))}
       </ul>
       <Line>
-        These lists are the tokens’ notes. {W.layers > 0 && "Each layer adds to them. "}The running record is called the <b>residual stream</b>.
+        These lists are the tokens’ notes. {W.layers > 0 && "Each layer adds to them. "}The running record is called the <b><Info term="residual_stream">residual stream</Info></b>.
         {W.rows.some(({ i }) => isBreak(flow.tokens[i].text)) && " “↵” is a line break."}
       </Line>
       <Key items={[

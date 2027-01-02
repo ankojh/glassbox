@@ -245,7 +245,7 @@ function Needed({ W }: { W: Walk }) {
         </div>
       </div>
       <Line>
-        Which tokens would help {W.me} guess what comes next? Your picks are only guesses. Later you can compare them with where the model really looks.
+        Which tokens would help {W.last} guess what comes next? Your picks are only guesses. Later you can compare them with where the model really looks.
       </Line>
       <Extra title="See your picks in 3D">
         <NeededPicture3D W={W} />
@@ -426,7 +426,7 @@ function Plan({ W }: { W: Walk }) {
     <>
       <div className="wp-plan">
         <div className="wp-flow" role="group" aria-label="One layer. Choose a step to see why it matters">
-          <p className="wp-end">Notes of {W.me} come in</p>
+          <p className="wp-end">Notes of {W.last} come in</p>
           {halves.map((half, k) => (
             <div className="wp-half" key={k}>
               <div className={"wp-branch " + (k === 0 ? "cross" : "own")}>
@@ -440,7 +440,7 @@ function Plan({ W }: { W: Walk }) {
         </div>
       </div>
       <Line>
-        First <b>attention</b> looks back at other tokens. Then the <b>MLP</b> thinks about what this token now holds.
+        First <b><Info term="attention">attention</Info></b> looks back at other tokens. Then the <b><Info term="mlp">MLP</Info></b> thinks about what this token now holds.
         {W.layers > 1 && <> This model has <b>{W.layers} layers</b> like this.</>}
       </Line>
       {stream && (
@@ -531,7 +531,7 @@ function stop(W: Walk) {
   if (!W.has.several)
     return (
       <>
-        With only {W.me} to look at, each search gives it all its attention. We’ll open{" "}
+        With only {W.last} to look at, each search gives it all its attention. We’ll open{" "}
         <b>layer {W.layer}</b>{slotNote} to see how a search works.
       </>
     );
@@ -644,7 +644,7 @@ export const views: Views = {
         <>{W.me} needs to gather clues before it can see how they fit together.</>
       ) : (
         <>
-          Even alone, {W.me} can read its own notes and find patterns in them. The model uses the
+          Even alone, {W.last} can read its own notes and find patterns in them. The model uses the
           same steps for a whole sentence.
         </>
       ),
