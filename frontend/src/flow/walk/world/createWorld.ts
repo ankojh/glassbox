@@ -302,10 +302,10 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       return { ...basePose, row: focus, floors: data.hasAttention ? 1 : 0, follow: 1, cam: [8.8, 2.25, 10.6], look: [0, 0.15, 0] };
     }
     if (mode === "map" && index === 4 && data.hasAttention && data.layers > 0) {
-      const topY = floorHeight(Math.max(0, data.layers - 1)) + 3.0;
-      const midY = topY * 0.48;
-      const dist = Math.max(15.5, Math.min(40, 12.8 + topY * 1.18));
-      return { ...basePose, row: -1, floors: 1, chances: 1, guess: 0, follow: 0, cam: [15.5, midY + 4.4, dist], look: [0, midY, 0] };
+      const topY = floorHeight(Math.max(0, data.layers - 1)) + 3.2;
+      const midY = topY * 0.50;
+      const dist = Math.max(14.0, Math.min(34, 11.8 + topY * 1.08));
+      return { ...basePose, row: -1, floors: 1, chances: 1, guess: 0, follow: 0, cam: [13.5, midY + 3.4, dist], look: [0, midY, 0] };
     }
     return basePose;
   }
@@ -341,7 +341,8 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
 
     const pickedText = data.picked?.text ?? "";
     const nextW = widthFor(pickedText || "next");
-    nextAt = lastX + (widths[lastIdx] ?? 0.5) / 2 + AIR + nextW / 2;
+    const nextGap = mode === "append" ? AIR + 0.38 : AIR;
+    nextAt = lastX + (widths[lastIdx] ?? 0.5) / 2 + nextGap + nextW / 2;
     nextMesh = new THREE.Mesh(trackGeo(new RoundedBoxGeometry(nextW, 0.3, 0.56, 4, 0.12)), baseMats.next);
     dynamicGroup.add(nextMesh);
     nextTag = pickedText ? makeTag(pickedText, "ww-own") : null;
@@ -569,8 +570,9 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   function stepSim(dt: number) {
     const snap = still || dt === Infinity;
     const k = snap ? 1 : 1 - Math.exp(-dt * 4.2);
+    const kRow = snap ? 1 : mode === "ride" ? 1 - Math.exp(-dt * 11) : k;
     for (const key of POSE_KEYS) {
-      let d = (goal[key] - now[key]) * k;
+      let d = (goal[key] - now[key]) * (key === "row" ? kRow : k);
       if (key === "row" && !snap) {
         d = Math.max(-floorSpeed * dt, Math.min(floorSpeed * dt, d));
       }
@@ -607,7 +609,18 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     }
     if (isPortrait) {
       if (mode === "map" && now.floors > 0.6) {
-        back = Math.min(2.25, 1.58 / Math.max(0.58, aspect));
+        back = Math.min(2.2, 1.88 / Math.max(0.58, aspect));
+      } else if (now.guess > 0.5 && now.floors < 0.2 && now.arcs < 0.1) {
+        aim.y -= 0.12;
+        back = Math.min(2.15, 1.72 / Math.max(0.58, aspect));
+      } else if (mode === "layer") {
+        const lx = tokenObjs[lastIdx]?.x ?? 0;
+        aim.x = lx - 1.15;
+        back = Math.min(1.9, Math.max(1.15, 1.38 / Math.max(0.58, aspect)));
+      } else if (now.neurons > 0.3) {
+        aim.x = (tokenObjs[lastIdx]?.x ?? 0) - 0.35;
+        aim.y += 0.45;
+        back = Math.min(2.65, 2.05 / Math.max(0.58, aspect));
       } else if (now.arcs > 0.2 && tokenObjs.length > 1) {
         // Always keep the most looked-at token AND the last token in view with the full arc between them.
         let bestI = 0;
@@ -622,8 +635,9 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
         const minX = (aTok?.x ?? 0) - (widths[bestI] ?? 0.5) / 2 - 0.35;
         const maxX = (bTok?.x ?? 0) + (widths[lastIdx] ?? 0.5) / 2 + 0.35;
         aim.x = (minX + maxX) / 2;
-        const span = Math.max(4.6, maxX - minX);
-        back = Math.min(2.1, Math.max(1.0, span / 4.2));
+        const span = Math.max(4.4, maxX - minX);
+        const div = H <= 180 ? 5.2 : 4.2;
+        back = Math.min(2.1, Math.max(0.95, span / div));
       } else if (isRowFocus || isJoinFocus) {
         // Frame the last ~4-6 tokens close enough that every tile in view keeps its word >= 11 px.
         back = Math.min(1.38, Math.max(0.95, 0.88 / Math.max(0.58, aspect)));
@@ -660,24 +674,28 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
 
     placed = [];
     const s = data.layers > 0 ? Math.max(-1, Math.min(data.layers - 1, Math.round(now.row))) : -1;
+    // In `ride` mode (`every-layer`), drive tags/guess/arc from the active heading slot so they never lag behind.
+    const shownSlot = mode === "ride" && poseLayer !== undefined
+      ? Math.max(0, Math.min(Math.max(0, data.layers - 1), poseLayer))
+      : s;
     if (s !== seenRow) {
       seenRow = s;
       opts.onRow?.(s);
     }
-    if (mode === "ride") updateRideArc(s);
-    const gEntry = data.guesses[Math.max(0, Math.min(data.guesses.length - 1, s + 1))];
+    if (mode === "ride") updateRideArc(shownSlot);
+    const gEntry = data.guesses[Math.max(0, Math.min(data.guesses.length - 1, shownSlot + 1))];
     if (guessTag && gEntry) {
       const pText = `${Math.round(gEntry.p * 100)}%`;
       const isAlonePose = now.guess > 0.5 && now.floors < 0.2 && now.arcs < 0.1;
       const underLast = mode === "ride" || now.arcs > 0.1;
-      guessTag.textContent = `${s < 0 ? "Guess now" : "Guess here"}: ${gEntry.chip ?? gEntry.text} · ${pText}`;
+      guessTag.textContent = `${shownSlot < 0 ? "Guess now" : "Guess here"}: ${gEntry.chip ?? gEntry.text} · ${pText}`;
       // On pose 4 (alone), lift above the pin list; in ride/arc poses place cleanly below the last token, clear of arcs.
       const gY = isAlonePose ? 1.18 : underLast ? -0.42 : 0.95;
       const gDy = isAlonePose ? -28 : underLast ? 12 : now.floors > 0.55 ? -14 : 0;
       pin(guessTag, tokenObjs[lastIdx]?.x ?? 0, gY, isAlonePose ? 0.1 : 0.25, now.guess, true, gDy);
     }
     if (floorTag) {
-      floorTag.textContent = s < 0 ? "Before any layer" : `Layer ${data.layerLabels[s] ?? s}`;
+      floorTag.textContent = shownSlot < 0 ? "Before any layer" : `Layer ${data.layerLabels[shownSlot] ?? shownSlot}`;
       pin(floorTag, -totalW / 2 - 0.1, -0.35, 1.5, now.floors > 0.55 ? 1 : 0, true, 22);
     }
     if (countTag) {
@@ -686,7 +704,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     }
 
     const dist = camera.position.distanceTo(aim);
-    const near = dist < (W < 560 ? 28 : 20);
+    const near = dist < (W < 560 ? 28 : 20) || (now.arcs > 0.2 && isLowWide);
     // Lift labels slightly toward the top face only in the top-down list view (never float them above tiles on the tower).
     const pitchLift = now.lists > 0.2 ? clamp((eye.y - aim.y) / 6) * clamp(now.lists) : 0;
     const labelY = 0.01 + pitchLift * 0.11;
@@ -699,9 +717,10 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       const topH = (chanceObjs[0]?.p ?? 0) * 2.65 + 0.65;
       const go = ease(clamp(now.joined));
       nextMesh.position.set(topX + (nextAt - topX) * go, topH * (1 - go) * now.pick, 0);
-      baseMats.next.opacity = now.pick;
+      // In `append` mode, the waiting candidate is not added yet — draw it clearly translucent and apart.
+      baseMats.next.opacity = mode === "append" ? now.pick * 0.36 : now.pick;
       nextMesh.visible = now.pick > 0.02;
-      if (nextTag) pin(nextTag, nextMesh.position.x, nextMesh.position.y + 0.01, 0.29, now.pick > 0.55 ? 1 : 0);
+      if (nextTag) pin(nextTag, nextMesh.position.x, nextMesh.position.y + 0.01, 0.29, now.pick > 0.55 ? (mode === "append" ? 0.85 : 1) : 0);
     }
 
     // Draw slot tag ("next?") before general token labels so pose 1 never drops it on 390px.
@@ -889,8 +908,8 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       c.mesh.position.set(c.x, mapTopY + h / 2 - 0.16, 0);
       c.mat.opacity = show;
       c.mesh.visible = show > 0.02;
+      pin(c.valTag, c.x, mapTopY + h + (mode === "map" ? 0.22 : 0.14), 0, show > 0.3 ? (mode === "map" && i > 0 ? 0 : show) : 0, chanceInRow);
       pin(c.tag, c.x, mapTopY - 0.36, 0.2, show > 0.3 ? show : 0, chanceInRow);
-      pin(c.valTag, c.x, mapTopY + h + 0.14, 0, show > 0.3 ? show : 0, chanceInRow);
     }
     if (chanceRail) {
       chanceRail.position.y = mapTopY - 0.17;
@@ -1051,13 +1070,15 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   resize();
   stepSim(Infinity);
   draw();
+  requestAnimationFrame(() => { if (!disposed) resize(); });
 
   function setGoal(index: number, layer?: number, snap = false) {
     poseIdx = index;
     poseLayer = layer;
     goal = poseFor(poseIdx, poseLayer);
-    // Adapt climb speed so any flight (even 60 layers) finishes well under ~3.5s.
-    floorSpeed = Math.max(BASE_FLOORS_PER_SECOND, Math.abs(goal.row - now.row) / 1.15);
+    // Adapt climb speed so any flight finishes smoothly (and `ride` keeps up with the heading interval).
+    const minSpeed = mode === "ride" ? 14 : BASE_FLOORS_PER_SECOND;
+    floorSpeed = Math.max(minSpeed, Math.abs(goal.row - now.row) / 1.15);
     // Swing back gently when moving to a new pose
     targetYaw = 0;
     targetPitch = 0;
@@ -1127,7 +1148,8 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       thoughtGeo.dispose();
       for (const [m] of mats) m.dispose();
       renderer.dispose();
-      renderer.forceContextLoss();
+      // Release the underlying WebGL context right after the route switch commits so unmount never stalls navigation.
+      window.setTimeout(() => { try { renderer.forceContextLoss(); } catch { /* already gone */ } }, 0);
       renderer.domElement.remove();
       tagsEl.remove();
     },
