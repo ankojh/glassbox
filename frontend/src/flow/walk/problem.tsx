@@ -182,7 +182,7 @@ function Alone({ W }: { W: Walk }) {
       </div>
       <Line>
         {W.has.several
-          ? <>So far, {W.last} can’t read the tokens before it.{start.id === flow.tokens[W.pos]?.id || start.p >= 0.99 ? " With nothing to go on yet, it can only repeat itself." : " The layers will change that, and its guess."}</>
+          ? <>So far, {W.last} can’t read the tokens before it.{start.id === flow.tokens[W.pos]?.id ? " With nothing to go on yet, it can only repeat itself." : " The layers will change that, and its guess."}</>
           : <>There are no earlier tokens to help {W.last}. The layers can still work on its own notes.</>}
       </Line>
       <Extra title="See its notes in 3D">

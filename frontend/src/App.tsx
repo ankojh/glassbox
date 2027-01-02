@@ -450,7 +450,7 @@ export default function App() {
                     onClick={() => foldPanel(!isCollapsed)}
                   >
                     <span className="context-bar-name">Your text</span>
-                    <span className="rail-count">{tokenCount} tokens</span>
+                    <span className="rail-count">{tokenCount} {tokenCount === 1 ? "token" : "tokens"}</span>
                     <span className="context-bar-prompt">{prompt}</span>
                     <span className={`nav-caret${isCollapsed ? "" : " up"}`} aria-hidden="true">▾</span>
                   </button>

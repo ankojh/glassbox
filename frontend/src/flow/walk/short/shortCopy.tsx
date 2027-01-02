@@ -17,11 +17,18 @@ export type StopCopy = {
 
 const fmtInt = (n: number) => (Number.isFinite(n) ? n.toLocaleString("en") : "–");
 
-function lastGuessLabel(raw: string, lastTokRaw: string): string {
-  if (raw === lastTokRaw && isBreak(lastTokRaw)) return "itself (a line break)";
-  if (isBreak(raw)) return "a line break";
+function guessNoun(raw: string): string {
+  if (isBreak(raw) || raw === "↵") return "a line break";
   if (/^ +$/.test(raw)) return "a space";
-  return `“${raw}”`;
+  if (raw === "\uFFFD") return "a raw byte";
+  return `“${raw.replace(/^ (?=\S)/, "")}”`;
+}
+
+function sameNoun(raw: string): string {
+  if (isBreak(raw) || raw === "↵") return "another line break";
+  if (/^ +$/.test(raw)) return "another space";
+  if (raw === "\uFFFD") return "the same raw byte";
+  return `“${raw.replace(/^ (?=\S)/, "")}”`;
 }
 
 function topGuess(data: WorldData, slot: number) {
@@ -42,14 +49,24 @@ export function shortCopyFor(stopId: ShortStopId, W: Walk, data: WorldData): Sto
   const gTop = topGuess(data, lastIdx);
   const topCand = data.top[0];
   const picked = data.picked ?? topCand;
-  const headCount = W.j.model.heads;
   const isEnd = endState(W.j) === "closed";
   const isFull = W.j.full !== null;
   const bestTok = W.best ? data.tokens.find((t) => t.i === W.best!.i) : null;
   const bestWord = bestTok?.text ?? (W.bestName ? W.bestName.replace(/^[“"]|[”"]$/g, "") : null);
-  const lastTokRaw = W.j.flow.tokens[W.pos]?.text ?? "";
-  const g0Same = g0.text === lastTokRaw || g0.text === "↵" && isBreak(lastTokRaw);
-  const g0Word = lastGuessLabel(g0Same ? lastTokRaw : g0.text, lastTokRaw);
+  const lastTok = W.j.flow.tokens[W.pos];
+  const lastTokRaw = lastTok?.text ?? "";
+  const g0Raw = W.j.flow.layers[0]?.guess;
+  const gTopRaw = W.j.flow.layers[Math.min(W.j.flow.layers.length - 1, lastIdx + 1)]?.guess?.text ?? gTop.text;
+  const topCandRaw = W.j.flow.top[0]?.text ?? topCand?.text ?? "";
+  const pickedRaw = W.answer?.text ?? topCandRaw;
+  const g0Same = lastTok && g0Raw && typeof lastTok.id === "number" && typeof g0Raw.id === "number"
+    ? g0Raw.id === lastTok.id
+    : g0.text === lastTokRaw || (g0.text === "↵" && isBreak(lastTokRaw));
+  const g0DiffLabel = guessNoun(g0Raw?.text ?? g0.text);
+  const g0RepeatLabel = sameNoun(g0Raw?.text ?? g0.text);
+  const gTopLabel = guessNoun(gTopRaw);
+  const topCandLabel = guessNoun(topCandRaw);
+  const pickedLabel = guessNoun(pickedRaw);
 
   switch (stopId) {
     case "job":
@@ -84,9 +101,11 @@ export function shortCopyFor(stopId: ShortStopId, W: Walk, data: WorldData): Sto
     case "alone":
       return {
         title: "The last token has to guess.",
-        line: g0Same || g0.p >= 0.99
-          ? `On its own, ${W.last} knows nothing about the rest of your text. With nothing else to go on, it can only repeat ${g0Word} (${percent(g0.p)}).`
-          : `On its own, ${W.last} knows nothing about the rest of your text, so its guess is ${g0Word} (${percent(g0.p)}).`,
+        line: g0Same && g0.p >= 0.99
+          ? `On its own, ${W.last} knows nothing about the rest of your text. With nothing else to go on, it can only repeat itself: it is ${percent(g0.p)} sure of ${g0RepeatLabel}.`
+          : g0Same
+            ? `On its own, ${W.last} knows nothing about the rest of your text, so its best guess is to repeat itself: ${g0RepeatLabel} at ${percent(g0.p)}.`
+            : `On its own, ${W.last} knows nothing about the rest of your text. With nothing else to go on, it can only guess from that one token: ${g0DiffLabel} at ${percent(g0.p)}.`,
         stats: [],
       };
 
@@ -102,7 +121,7 @@ export function shortCopyFor(stopId: ShortStopId, W: Walk, data: WorldData): Sto
     case "look": {
       const share = W.best ? percent(W.best.w) : null;
       return {
-        title: "It looks back at the other tokens.",
+        title: W.has.attention && W.T <= 1 ? "It can only look at itself." : "It looks back at the other tokens.",
         line: !W.has.attention
           ? "This run has no attention data to draw."
           : W.T <= 1
@@ -110,9 +129,7 @@ export function shortCopyFor(stopId: ShortStopId, W: Walk, data: WorldData): Sto
             : bestWord && share
               ? <>The thicker the line, the more it takes. At layer {focusLabel}, {share} goes to “{bestWord}”. This is called <Info term="attention">attention</Info>.</>
               : <>The thicker the line, the more it takes from each earlier token. This is called <Info term="attention">attention</Info>.</>,
-        stats: [
-          `${fmtInt(headCount)} ${headCount === 1 ? "head" : "heads"}`,
-        ],
+        stats: [],
       };
     }
 
@@ -142,8 +159,8 @@ export function shortCopyFor(stopId: ShortStopId, W: Walk, data: WorldData): Sto
       };
 
     case "every": {
-      const startWord = g0Same ? "itself" : `“${g0.text}”`;
-      const changeNote = `It starts by guessing ${startWord} (${percent(g0.p)}) and finishes with “${gTop.text}” (${percent(gTop.p)}) at layer ${lastName}.`;
+      const startWord = g0Same ? "itself" : g0DiffLabel;
+      const changeNote = `It starts by guessing ${startWord} (${percent(g0.p)}) and finishes with ${gTopLabel} (${percent(gTop.p)}) at layer ${lastName}.`;
       return {
         title: layers === 1 ? "One round of both moves." : `The same two moves, ${fmtInt(layers)} times.`,
         line: changeNote,
@@ -155,7 +172,7 @@ export function shortCopyFor(stopId: ShortStopId, W: Walk, data: WorldData): Sto
       return {
         title: "The finished list is compared with every token.",
         line: topCand
-          ? `All ${fmtInt(W.vocab)} tokens the model knows get a chance. “${topCand.text}” leads at ${percent(topCand.p)}.`
+          ? `All ${fmtInt(W.vocab)} tokens the model knows get a chance. ${topCandLabel} leads at ${percent(topCand.p)}.`
           : `All ${fmtInt(W.vocab)} tokens the model knows get a chance.`,
         stats: [],
       };
@@ -164,10 +181,10 @@ export function shortCopyFor(stopId: ShortStopId, W: Walk, data: WorldData): Sto
       const alive = W.j.preview.alive;
       const pickLine = picked
         ? W.j.preview.greedy
-          ? `Your settings always take the highest chance, so “${picked.text}” is picked.`
+          ? `Your settings always take the highest chance, so ${pickedLabel} is picked.`
           : alive === 1
-            ? `With your current settings, only “${picked.text}” is left.`
-            : `Your settings decide how much luck is allowed. From ${fmtInt(alive)} left, “${picked.text}” is picked.`
+            ? `With your current settings, only ${pickedLabel} is left.`
+            : `Your settings decide how much luck is allowed. From ${fmtInt(alive)} left, ${pickedLabel} is picked.`
         : "Your settings decide how much luck is allowed when picking the next token.";
       return {
         title: "One token is picked.",
@@ -186,7 +203,7 @@ export function shortCopyFor(stopId: ShortStopId, W: Walk, data: WorldData): Sto
             : "One new token per round, until the model writes an end marker or reaches the limit.",
         stats: [
           `${fmtInt(W.j.written)} ${W.j.written === 1 ? "token" : "tokens"} added`,
-          ...(picked && !isEnd && !isFull ? [`Next: “${picked.text}”`] : []),
+          ...(picked && !isEnd && !isFull ? [`Next: ${pickedLabel}`] : []),
         ],
       };
   }

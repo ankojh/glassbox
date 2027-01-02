@@ -578,7 +578,7 @@ function Mask({ W }: Props) {
         </button>)}
       </div>
     </div>
-    <Line>{first(place(W, chosen.i))} may look at <b>{summary.allowed} of {summary.total}</b> tokens
+    <Line>{first(place(W, chosen.i))} may look at <b>{summary.allowed} of {summary.total}</b> {summary.total === 1 ? "token" : "tokens"}
       {summary.blocked > 0 ? <>. Crossed out: {reasonParts.join(", ")}.</> : isMeasuredRow && W.T > 1 ? ". Nothing comes after it." : "."}</Line>
     <p className="w-note">{W.has.several && "Pick a row to see what that token may look at. "}{isMeasuredRow && summary.measuredZeroCount !== null ? summary.measuredZeroCount > 0
       ? <>Of the allowed tokens, <b>{summary.measuredZeroCount}</b> got a share of exactly 0%.</>

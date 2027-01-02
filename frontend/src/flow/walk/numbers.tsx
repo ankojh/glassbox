@@ -122,7 +122,7 @@ function Job({ W }: { W: Walk }) {
             <b>Token</b>: a word, part of a word or punctuation.
           </>
         )}{" "}
-        {W.steps?.length > 0 && (
+        {W.steps?.length > 0 && (typeof location === "undefined" || !location.hash.startsWith("#flow/short")) && (
           <>
             {" "}
             {W.steps.length} steps across {chaptersOf(W.steps).length} chapters show how this guess is made.{" "}
