@@ -41,7 +41,7 @@ export function Key({ items }: { items: (KeyItem | false | null | undefined)[] }
 
 export function Extra({ title, children }: { title: string; children: ReactNode }) {
   const [seen, setSeen] = useState(false);
-  return <details className="w-extra" onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
+  return <details className="w-extra" data-extra-3d={/3D/.test(title) ? "1" : undefined} onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
     <summary>{title}</summary>
     <div>{seen && children}</div>
   </details>;

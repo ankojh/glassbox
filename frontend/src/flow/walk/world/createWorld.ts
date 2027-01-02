@@ -351,14 +351,21 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     dynamicGroup.add(slotMesh);
     slotTag = makeTag("next?", "ww-own");
 
-    // Delicate vertical fins behind each token (lists of numbers)
+    // Delicate vertical pins behind each token (lists of numbers)
     tokenLists = toks.map((t) => (t.list ? scaleList(t.list) : null));
-    const otherCount = Math.max(1, (n - 1) * WORLD_CELLS);
-    othersUp = new THREE.InstancedMesh(cellGeo, baseMats.up, otherCount);
-    othersDown = new THREE.InstancedMesh(cellGeo, baseMats.down, otherCount);
+    const otherCount = (n - 1) * WORLD_CELLS;
+    if (otherCount > 0) {
+      othersUp = new THREE.InstancedMesh(cellGeo, baseMats.up, otherCount);
+      othersDown = new THREE.InstancedMesh(cellGeo, baseMats.down, otherCount);
+      othersUp.frustumCulled = othersDown.frustumCulled = false;
+      dynamicGroup.add(othersUp, othersDown);
+    } else {
+      othersUp = null;
+      othersDown = null;
+    }
     ownBars = new THREE.InstancedMesh(cellGeo, baseMats.own, WORLD_CELLS);
-    othersUp.frustumCulled = othersDown.frustumCulled = ownBars.frustumCulled = false;
-    dynamicGroup.add(othersUp, othersDown, ownBars);
+    ownBars.frustumCulled = false;
+    dynamicGroup.add(ownBars);
 
     // Subtle hairline axis rails under each token's list
     const railLen = WORLD_CELLS * PIN_STEP;
@@ -661,11 +668,12 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     const gEntry = data.guesses[Math.max(0, Math.min(data.guesses.length - 1, s + 1))];
     if (guessTag && gEntry) {
       const pText = `${Math.round(gEntry.p * 100)}%`;
-      const isAlonePose = now.guess > 0.5 && now.floors < 0.2;
-      guessTag.textContent = `${s < 0 ? "Guess now" : "Guess here"}: ${gEntry.text} · ${pText}`;
-      // On pose 4 (alone), lift the guess pill above the pin list; in ride mode place it below the last token, clear of the arc.
-      const gY = isAlonePose ? 1.18 : mode === "ride" ? -0.42 : 0.95;
-      const gDy = isAlonePose ? -28 : mode === "ride" ? 12 : now.floors > 0.55 ? -14 : 0;
+      const isAlonePose = now.guess > 0.5 && now.floors < 0.2 && now.arcs < 0.1;
+      const underLast = mode === "ride" || now.arcs > 0.1;
+      guessTag.textContent = `${s < 0 ? "Guess now" : "Guess here"}: ${gEntry.chip ?? gEntry.text} · ${pText}`;
+      // On pose 4 (alone), lift above the pin list; in ride/arc poses place cleanly below the last token, clear of arcs.
+      const gY = isAlonePose ? 1.18 : underLast ? -0.42 : 0.95;
+      const gDy = isAlonePose ? -28 : underLast ? 12 : now.floors > 0.55 ? -14 : 0;
       pin(guessTag, tokenObjs[lastIdx]?.x ?? 0, gY, isAlonePose ? 0.1 : 0.25, now.guess, true, gDy);
     }
     if (floorTag) {

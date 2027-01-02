@@ -135,6 +135,7 @@ export function World({ data, pose, layer, snap = false, mode = "default", appen
   }, [data, pose, layer]);
 
   if (!ok) {
+    if (fallback === null) return null;
     return (
       <div className={`ww-fallback${className ? ` ${className}` : ""}`} data-world="fallback">
         {fallback ?? <p className="ww-no3d">3D view is unavailable here.</p>}

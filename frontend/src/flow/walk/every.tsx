@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, staleDetail } from "../../api";
 import { visible } from "../journey/parts";
-import { isPart } from "../glass/moments";
+import { isPart, percent } from "../glass/moments";
 import { isBreak } from "../glass/partShared";
 import { chipText } from "../glass/wayShared";
 import type { Guess, InsideData } from "../journey/data";
@@ -18,12 +18,7 @@ type Props = { W: Walk };
 const count = (n: number) => n.toLocaleString();
 const num = (n: number, digits = 5) => (Number.isFinite(n) ? String(+n.toPrecision(digits)).replace(/^-/, "−") : "–");
 const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
-export const share = (p: unknown) => {
-  if (typeof p !== "number" || !Number.isFinite(p)) return "–";
-  if (p >= 0.995) return "99%+";
-  if (p > 0 && p < 0.01) return "under 1%";
-  return `${Math.round(Math.max(0, p) * 100)}%`;
-};
+export const share = (p: unknown) => (typeof p === "number" ? percent(p) : "–");
 /** Token names keep a leading space as ·, so "The" and "·The" stay different. */
 export const wordName = (text: string) => {
   if (isPart(text)) return "part of a character";

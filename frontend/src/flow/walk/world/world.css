@@ -91,3 +91,6 @@
 @media (prefers-reduced-motion: reduce) {
   .ww-tags span { transition: none; }
 }
+/* Inside the short walk's no-3D fallback, keep only the short walk's own controls and hide 3D folds. */
+[data-short-fallback="append"] .fo-go button[data-action="add-word"] { display: none; }
+[data-short-fallback] .w-extra[data-extra-3d="1"] { display: none; }

@@ -25,6 +25,8 @@ export type WorldToken = {
 
 export type WorldGuess = {
   text: string;
+  /** Plain-language label for the 3D guess pill (matches `guessNoun` on `clearer-flow`). */
+  chip?: string;
   p: number;
   layerLabel: string;
 };
@@ -182,6 +184,15 @@ function safeProb(p: unknown): number {
   return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
 }
 
+/** Human-readable guess noun for 3D chips (space, line break, raw byte, or word). */
+export function guessChipText(raw: string | undefined): string {
+  if (!raw) return "·";
+  if (/[\r\n]/.test(raw) || raw === "↵") return "a line break";
+  if (/^ +$/.test(raw)) return "a space";
+  if (raw.includes("\uFFFD") || raw === "◌") return "a raw byte";
+  return cleanWorldLabel(raw.replace(/^ (?=\S)/, ""), "·");
+}
+
 export function cleanWorldLabel(label: string | undefined, fallback = "·"): string {
   if (!label) return fallback;
   if (/^ +$/.test(label)) return label.length > 3 ? `·×${label.length}` : "·".repeat(label.length);
@@ -237,10 +248,11 @@ export function buildWorldDataCore(opts: {
   const layerLabels = Array.from({ length: layers }, (_, s) => layerName(flow.layers, s));
   const guesses: WorldGuess[] = flow.layers.map((l, idx) => ({
     text: cleanWorldLabel(l.guess?.text?.replace(/^ (?=\S)/, ""), "·"),
+    chip: guessChipText(l.guess?.text),
     p: safeProb(l.guess?.p),
     layerLabel: idx === 0 ? "Before any layer" : `Layer ${layerName(flow.layers, idx - 1)}`,
   }));
-  if (guesses.length === 0) guesses.push({ text: "·", p: 0, layerLabel: "Before any layer" });
+  if (guesses.length === 0) guesses.push({ text: "·", chip: "·", p: 0, layerLabel: "Before any layer" });
 
   const top: WorldChance[] = (flow.top ?? []).slice(0, WORLD_MAX_TOP).map((t) => ({
     id: t.id,
