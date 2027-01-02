@@ -17,6 +17,7 @@ import {
   shapesForPart, namedWord } from "./partShared";
 import { tileLooks } from "./scoreRows";
 import type { WeightsSummary } from "./weights";
+import { LayerWorld } from "../walk/world/WorldPlaces";
 
 /** Compact early-guess card for one point inside the layer (pre, mid, post). */
 function EarlyGuessCard({ label, top }: { label: string; top: Guess[] }) {
@@ -254,6 +255,8 @@ export function LayerPage({
           ))}
         </div>
       )}
+
+      <LayerWorld j={j} />
 
       {/* Main circuit drawing with clear, quiet branch lines connecting stream -> Norm -> Attention/MLP -> + */}
       <div className="fi-circuit" data-testid="layer-circuit">

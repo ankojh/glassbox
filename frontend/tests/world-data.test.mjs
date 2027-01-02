@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { load, close } from "./load.mjs";
 
-const { buildWorldData, createWorldCache, selectOwnList, lastTokenPhrase, WORLD_CELLS, WORLD_MAX_NEURONS } = await load("/src/flow/walk/world/worldData.ts");
+const { buildWorldData, createWorldCache, guessChipText, selectOwnList, lastTokenPhrase, WORLD_CELLS, WORLD_MAX_NEURONS } = await load("/src/flow/walk/world/worldData.ts");
 const { buildPose, gapFor } = await load("/src/flow/walk/world/poses.ts");
 after(close);
 
@@ -202,8 +202,18 @@ test("selectOwnList uses layer 0 list and never substitutes a missing list", () 
   assert.equal(selectOwnList(0, 2.5, emb, [pre, mid, post, null]), null);
   // Missing pre list at layer 0: returns null.
   assert.equal(selectOwnList(0, 0, emb, [null, mid, post, end]), null);
-  // Screen-reader / label phrase says "the last token" instead of line break symbol.
+  // Screen-reader / label phrase uses data.ts's `lastTokenPhrase` ("the last token").
   assert.equal(lastTokenPhrase("\n"), "the last token");
-  assert.equal(lastTokenPhrase("↵"), "the last token");
-  assert.equal(lastTokenPhrase("ocean"), "“ocean”");
+  assert.equal(lastTokenPhrase("ocean"), "the last token, “ocean”");
+});
+
+test("guessChipText spells spaces, line breaks, and raw bytes in plain words", () => {
+  assert.equal(guessChipText(" "), "a space");
+  assert.equal(guessChipText("  "), "a space");
+  assert.equal(guessChipText("\n"), "a line break");
+  assert.equal(guessChipText("↵"), "a line break");
+  assert.equal(guessChipText("\uFFFD"), "a raw byte");
+  assert.equal(guessChipText("◌"), "a raw byte");
+  assert.equal(guessChipText(" ocean"), "ocean");
+  assert.equal(guessChipText(undefined), "·");
 });

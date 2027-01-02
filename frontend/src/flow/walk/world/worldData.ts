@@ -1,7 +1,9 @@
 import { decode, type Enc } from "../../../api";
 import { layerName } from "../../layerOrder";
-import type { Walk } from "../data";
+import { lastTokenPhrase, type Walk } from "../data";
 import { groupVector } from "../math";
+
+export { lastTokenPhrase };
 
 /** Bars drawn per token list (downsampled from embedding strips via contiguous average). */
 export const WORLD_CELLS = 24;
@@ -23,6 +25,8 @@ export type WorldToken = {
 
 export type WorldGuess = {
   text: string;
+  /** Plain-language label for the 3D guess pill (matches `guessNoun` on `clearer-flow`). */
+  chip?: string;
   p: number;
   layerLabel: string;
 };
@@ -53,6 +57,12 @@ export type WorldChance = {
   p: number;
 };
 
+export type WorldLayerLook = {
+  /** Token index in `data.tokens` (array index, or original token index matched at build time). */
+  from: number;
+  share: number;
+} | null;
+
 export type WorldData = {
   runKey: string;
   layerKey: string;
@@ -66,12 +76,16 @@ export type WorldData = {
   hasAttention: boolean;
   /** Guess before layer 0 (index 0) and after each slot s (index s + 1). */
   guesses: WorldGuess[];
+  /** Strongest look into the current row for each layer slot (0..layers-1), used on `every-layer`. */
+  layerLooks?: WorldLayerLook[];
   /** Last token's list along the opened layer and at the final norm. Missing entries stay null. */
   way: WorldWay;
   neurons: WorldNeurons | null;
   experts: WorldExperts | null;
   top: WorldChance[];
   picked: { id: number; text: string; p: number | null } | null;
+  /** Screen-reader phrase for the last token, sourced from `data.ts`. */
+  lastPhrase: string;
   dim: number;
   vocab: number;
 };
@@ -100,12 +114,6 @@ export function selectOwnList(
   const out = new Array<number>(Math.min(w0.length, w1.length));
   for (let i = 0; i < out.length; i++) out[i] = w0[i] + (w1[i] - w0[i]) * t;
   return out;
-}
-
-/** Plain phrase for the last token; easy to swap with `lastTokenPhrase` from `data.ts` after merge. */
-export function lastTokenPhrase(raw: string | undefined): string {
-  if (!raw || /^\r?\n$/.test(raw) || raw === "↵") return "the last token";
-  return `“${cleanLabel(raw)}”`;
 }
 
 export type WorldCache = {
@@ -176,7 +184,16 @@ function safeProb(p: unknown): number {
   return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
 }
 
-function cleanLabel(label: string | undefined, fallback = "·"): string {
+/** Human-readable guess noun for 3D chips (space, line break, raw byte, or word). */
+export function guessChipText(raw: string | undefined): string {
+  if (!raw) return "·";
+  if (/[\r\n]/.test(raw) || raw === "↵") return "a line break";
+  if (/^ +$/.test(raw)) return "a space";
+  if (raw.includes("\uFFFD") || raw === "◌") return "a raw byte";
+  return cleanWorldLabel(raw.replace(/^ (?=\S)/, ""), "·");
+}
+
+export function cleanWorldLabel(label: string | undefined, fallback = "·"): string {
   if (!label) return fallback;
   if (/^ +$/.test(label)) return label.length > 3 ? `·×${label.length}` : "·".repeat(label.length);
   return label
@@ -184,6 +201,95 @@ function cleanLabel(label: string | undefined, fallback = "·"): string {
     .replace(/\t/g, "⇥")
     .replace(/\uFFFD+/g, "◌")
     .replace(/^ (?=\S)/, "");
+}
+
+/** Shared builder for guesses, top candidates, labels and embedding lists across walk and glass pages. */
+export function buildWorldDataCore(opts: {
+  flow: Walk["j"]["flow"];
+  slot: number;
+  head?: number;
+  hasAttention: boolean;
+  rows: { i: number; label: string; asks: boolean }[];
+  shares?: Map<number, number> | null;
+  way?: WorldWay;
+  neurons?: WorldNeurons | null;
+  experts?: WorldExperts | null;
+  picked?: { id: number; text: string; p: number | null } | null;
+  layerLooks?: WorldLayerLook[];
+  dim: number;
+  vocab: number;
+}): WorldData {
+  const { flow, slot, hasAttention, rows, shares = null, dim, vocab } = opts;
+  const v = flow.version;
+  const runKey = `${v.workspace_id}:${v.model_revision}:${v.revision}`;
+  const layerKey = opts.head !== undefined ? `${runKey}|s${slot}|h${opts.head}` : `${runKey}|s${slot}`;
+  const emb = decode(flow.embeddings?.strips);
+  const embCols = emb && emb.shape.length >= 2 ? emb.shape[1] : emb && flow.tokens.length ? Math.floor(emb.data.length / flow.tokens.length) : 0;
+  const listFor = (tokIndex: number): number[] | null => {
+    if (!emb || embCols <= 0 || tokIndex < 0) return null;
+    const start = tokIndex * embCols;
+    const end = start + embCols;
+    if (end > emb.data.length) return null;
+    return fitList(emb.data.subarray(start, end), WORLD_CELLS);
+  };
+
+  const tokens: WorldToken[] = rows.map((r) => ({
+    i: r.i,
+    text: cleanWorldLabel(r.label),
+    asks: r.asks || r.i === flow.pos,
+    list: listFor(r.i),
+    share: shares && shares.has(r.i) ? shares.get(r.i)! : null,
+  }));
+  if (tokens.length > 0 && !tokens.some((t) => t.asks)) {
+    tokens[tokens.length - 1] = { ...tokens[tokens.length - 1], asks: true };
+  }
+
+  const layers = Math.max(0, flow.layers.length - 1);
+  const layerLabels = Array.from({ length: layers }, (_, s) => layerName(flow.layers, s));
+  const guesses: WorldGuess[] = flow.layers.map((l, idx) => ({
+    text: cleanWorldLabel(l.guess?.text?.replace(/^ (?=\S)/, ""), "·"),
+    chip: guessChipText(l.guess?.text),
+    p: safeProb(l.guess?.p),
+    layerLabel: idx === 0 ? "Before any layer" : `Layer ${layerName(flow.layers, idx - 1)}`,
+  }));
+  if (guesses.length === 0) guesses.push({ text: "·", chip: "·", p: 0, layerLabel: "Before any layer" });
+
+  const top: WorldChance[] = (flow.top ?? []).slice(0, WORLD_MAX_TOP).map((t) => ({
+    id: t.id,
+    text: cleanWorldLabel(t.text.replace(/^ (?=\S)/, ""), "·"),
+    p: safeProb(t.p),
+  }));
+  const picked = opts.picked
+    ? { id: opts.picked.id, text: cleanWorldLabel(opts.picked.text.replace(/^ (?=\S)/, ""), "·"), p: opts.picked.p === null ? null : safeProb(opts.picked.p) }
+    : top[0]
+      ? { id: top[0].id, text: top[0].text, p: top[0].p }
+      : null;
+
+  const shownCount = tokens.length;
+  const totalCount = Math.max(shownCount, flow.tokens.length);
+  const lastTokRaw = flow.tokens[flow.pos];
+  return {
+    runKey,
+    layerKey,
+    tokens,
+    shownCount,
+    totalCount,
+    countLabel: shownCount < totalCount ? `${shownCount} of ${totalCount}` : null,
+    layers,
+    focusSlot: layers > 0 ? Math.min(layers - 1, slot) : 0,
+    layerLabels,
+    hasAttention,
+    guesses,
+    layerLooks: opts.layerLooks,
+    way: opts.way ?? { before: null, mid: null, after: null, end: null },
+    neurons: opts.neurons ?? null,
+    experts: opts.experts ?? null,
+    top,
+    picked,
+    lastPhrase: lastTokenPhrase(lastTokRaw?.text ?? "", Boolean(lastTokRaw?.special)),
+    dim,
+    vocab,
+  };
 }
 
 /**
@@ -308,71 +414,47 @@ export function buildWorldData(W: Walk, cache?: WorldCache): WorldData {
     chosenRows = initialRows.map((r) => ({ i: r.i, label: r.label, asks: r.asks }));
   }
 
-  const tokens: WorldToken[] = chosenRows.map((r) => ({
-    i: r.i,
-    text: cleanLabel(r.label),
-    asks: r.asks || r.i === flow.pos,
-    list: listFor(r.i),
-    share: shares && shares.has(r.i) ? shares.get(r.i)! : null,
-  }));
-  // Guarantee there is always an asking token marked if non-empty.
-  if (tokens.length > 0 && !tokens.some((t) => t.asks)) {
-    tokens[tokens.length - 1] = { ...tokens[tokens.length - 1], asks: true };
-  }
-
+  // Build per-layer strongest look (index into chosenRows) so every-layer draws an arc as tokens climb.
   const layers = Math.max(0, flow.layers.length - 1);
-  const layerLabels = Array.from({ length: layers }, (_, s) => layerName(flow.layers, s));
-  const guesses: WorldGuess[] = flow.layers.map((l, idx) => ({
-    text: cleanLabel(l.guess?.text?.replace(/^ (?=\S)/, ""), "·"),
-    p: safeProb(l.guess?.p),
-    layerLabel: idx === 0 ? "Before any layer" : `Layer ${layerName(flow.layers, idx - 1)}`,
-  }));
-  if (guesses.length === 0) {
-    guesses.push({ text: "·", p: 0, layerLabel: "Before any layer" });
+  let layerLooks: WorldLayerLook[] | undefined;
+  if (hasAttention && W.looks && chosenRows.length > 1 && layers > 0) {
+    const askTok = flow.pos;
+    layerLooks = Array.from({ length: layers }, (_, s) => {
+      let bestPos = -1;
+      let bestW = 0;
+      for (let idx = 0; idx < chosenRows.length; idx++) {
+        const ti = chosenRows[idx].i;
+        if (ti === askTok) continue;
+        const w = safeProb(W.looks.at(s, ti));
+        if (w > bestW) { bestW = w; bestPos = idx; }
+      }
+      return bestPos >= 0 && bestW > 0.01 ? { from: bestPos, share: bestW } : null;
+    });
   }
 
-  const top: WorldChance[] = (flow.top ?? []).slice(0, WORLD_MAX_TOP).map((t) => ({
-    id: t.id,
-    text: cleanLabel(t.text.replace(/^ (?=\S)/, ""), "·"),
-    p: safeProb(t.p),
-  }));
-
-  const picked = W.answer
-    ? { id: W.answer.id, text: cleanLabel(W.answer.text.replace(/^ (?=\S)/, ""), "·"), p: W.answer.p === null ? null : safeProb(W.answer.p) }
-    : top[0]
-      ? { id: top[0].id, text: top[0].text, p: top[0].p }
-      : null;
-
-  const shownCount = tokens.length;
-  const totalCount = Math.max(shownCount, W.T);
-
-  return {
-    runKey,
-    layerKey,
-    tokens,
-    shownCount,
-    totalCount,
-    countLabel: shownCount < totalCount ? `${shownCount} of ${totalCount}` : null,
-    layers,
-    focusSlot: layers > 0 ? Math.min(layers - 1, slot) : 0,
-    layerLabels,
+  return buildWorldDataCore({
+    flow,
+    slot,
+    head,
     hasAttention,
-    guesses,
+    rows: chosenRows,
+    shares,
     way: { before, mid, after, end },
     neurons,
     experts,
-    top,
-    picked,
+    picked: W.answer ? { id: W.answer.id, text: W.answer.text, p: W.answer.p } : null,
+    layerLooks,
     dim: W.dim,
     vocab: W.vocab,
-  };
+  });
 }
 
 /** Stable signature for detecting when geometry/meshes must update without recreating the canvas. */
 export function worldGeometryKey(d: WorldData): string {
   return [
     d.runKey,
-    d.layerKey,
+    d.layers,
+    d.hasAttention ? 1 : 0,
     d.tokens.map((t) => `${t.i}:${t.text}:${t.share ?? ""}:${t.list ? 1 : 0}`).join(","),
     d.way.before ? 1 : 0,
     d.way.mid ? 1 : 0,

@@ -72,8 +72,9 @@ test("layer guesses keep leading spaces distinct and chances round like the scre
   assert.equal(E.wordName("\n"), "a line break");
   assert.equal(E.wordName(" "), "a space");
   assert.equal(E.wordName("\uFFFD"), "part of a character");
+  assert.equal(E.share(1), "100%");
   assert.equal(E.share(0.995), "99%+");
-  assert.equal(E.share(0.009), "under 1%");
+  assert.equal(E.share(0.004), "under 1%");
   assert.equal(E.share(0.3864), "39%");
   assert.equal(E.share(Number.NaN), "–");
 });

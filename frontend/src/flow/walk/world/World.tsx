@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLab } from "../../../store";
-import { createWorld, type WorldHandle } from "./createWorld";
+import { createWorld, type WorldHandle, type WorldMode } from "./createWorld";
 import { poseLabel } from "./poses";
 import type { WorldData } from "./worldData";
 import "./world.css";
@@ -40,6 +40,10 @@ export type WorldProps = {
   layer?: number;
   /** Jump directly to pose without easing (e.g., on initial load or tests). */
   snap?: boolean;
+  /** Optional specialized framing/behavior mode for ticket 06 views. */
+  mode?: WorldMode;
+  /** In `append` mode, climbs only the newly added token while the row waits below. */
+  appendClimb?: boolean;
   className?: string;
   onRow?: (slot: number) => void;
   /** Optional handle callback for diagnostics / tests. */
@@ -47,7 +51,7 @@ export type WorldProps = {
   fallback?: React.ReactNode;
 };
 
-export function World({ data, pose, layer, snap = false, className, onRow, onHandle, fallback }: WorldProps) {
+export function World({ data, pose, layer, snap = false, mode = "default", appendClimb = false, className, onRow, onHandle, fallback }: WorldProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<WorldHandle | null>(null);
   const dataRef = useRef(data);
@@ -73,6 +77,8 @@ export function World({ data, pose, layer, snap = false, className, onRow, onHan
       const handle = createWorld(hostRef.current, dataRef.current, {
         dark,
         still,
+        mode,
+        appendClimb,
         initialPose: pose,
         initialLayer: layer,
         onRow: (s) => onRowRef.current?.(s),
@@ -109,8 +115,11 @@ export function World({ data, pose, layer, snap = false, className, onRow, onHan
     worldRef.current?.setStill(still);
   }, [still]);
 
+  useEffect(() => {
+    worldRef.current?.setAppendClimb(appendClimb);
+  }, [appendClimb]);
+
   const ariaLabel = useMemo(() => {
-    const last = data.tokens.find((t) => t.asks)?.text;
     const focusLabel = data.layerLabels[layer ?? data.focusSlot] ?? String(data.focusSlot);
     const topLabel = data.layerLabels[Math.max(0, data.layers - 1)] ?? String(Math.max(0, data.layers - 1));
     return poseLabel(pose, {
@@ -121,11 +130,12 @@ export function World({ data, pose, layer, snap = false, className, onRow, onHan
       shown: data.shownCount,
       total: data.totalCount,
       topText: data.picked?.text ?? data.top[0]?.text,
-      lastText: last,
+      lastText: data.lastPhrase,
     });
   }, [data, pose, layer]);
 
   if (!ok) {
+    if (fallback === null) return null;
     return (
       <div className={`ww-fallback${className ? ` ${className}` : ""}`} data-world="fallback">
         {fallback ?? <p className="ww-no3d">3D view is unavailable here.</p>}

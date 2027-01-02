@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, staleDetail } from "../../api";
 import { visible } from "../journey/parts";
-import { isPart } from "../glass/moments";
+import { isPart, percent } from "../glass/moments";
 import { isBreak } from "../glass/partShared";
 import { chipText } from "../glass/wayShared";
 import type { Guess, InsideData } from "../journey/data";
@@ -10,19 +10,15 @@ import type { Walk, Views } from "./data";
 import { Extra, Line } from "./StepFrame";
 import { found, walkHash } from "./plan";
 import { stopLabel } from "./residual3d";
-import { TowerPicture, type TowerProps } from "./tower3d";
+import { World } from "./world/World";
+import { buildWorldData, createWorldCache } from "./world/worldData";
 import "./every.css";
 
 type Props = { W: Walk };
 const count = (n: number) => n.toLocaleString();
 const num = (n: number, digits = 5) => (Number.isFinite(n) ? String(+n.toPrecision(digits)).replace(/^-/, "−") : "–");
 const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
-export const share = (p: unknown) => {
-  if (typeof p !== "number" || !Number.isFinite(p)) return "–";
-  if (p >= 0.995) return "99%+";
-  if (p > 0 && p < 0.01) return "under 1%";
-  return `${Math.round(Math.max(0, p) * 100)}%`;
-};
+export const share = (p: unknown) => (typeof p === "number" ? percent(p) : "–");
 /** Token names keep a leading space as ·, so "The" and "·The" stay different. */
 export const wordName = (text: string) => {
   if (isPart(text)) return "part of a character";
@@ -149,11 +145,19 @@ export function EveryLayer({ W }: Props) {
   useEffect(() => { if (raw > maxSlot) setCur(maxSlot); }, [raw, maxSlot]);
 
   const stop = useCallback(() => setPlaying(false), []);
+  const worldCacheRef = useRef(createWorldCache());
+  const worldData = useMemo(() => buildWorldData(W, worldCacheRef.current), [W]);
+  const stepMs = Math.max(220, Math.round(10000 / Math.max(1, layers)));
   useEffect(() => {
     if (!playing) return;
-    const id = window.setInterval(() => setCur((c) => Math.min(maxSlot, c + 1)), 900);
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setCur(maxSlot);
+      setPlaying(false);
+      return;
+    }
+    const id = window.setInterval(() => setCur((c) => Math.min(maxSlot, c + 1)), stepMs);
     return () => window.clearInterval(id);
-  }, [playing, maxSlot]);
+  }, [playing, maxSlot, stepMs]);
   useEffect(() => {
     if (playing && (maxSlot <= 0 || at >= maxSlot)) setPlaying(false);
   }, [playing, at, maxSlot]);
@@ -268,14 +272,6 @@ export function EveryLayer({ W }: Props) {
     W.openLayer(at, topHead ?? 0);
     if (targetStep) location.hash = walkHash(targetStep);
   };
-  const tower: TowerProps = {
-    W,
-    from: 0,
-    to: maxSlot,
-    at,
-    all: true,
-    onPick: (s) => go(s),
-  };
   const summary: ReactNode = !pre || !post
     ? "No guess is available for this layer."
     : pre.id === post.id
@@ -297,6 +293,10 @@ export function EveryLayer({ W }: Props) {
           <button type="button" aria-label="Next layer" disabled={at >= maxSlot} onClick={() => go(at + 1)}>›</button>
         </div>
       </section>
+
+      {layers > 0 && (
+        <World data={worldData} pose={8} layer={at} mode="ride" className="ww-ride" fallback={null} />
+      )}
 
       <section className="we-chart-section">
         <p className="we-cap">Best guess after each layer. Slide or tap to pick one.</p>
@@ -399,10 +399,6 @@ export function EveryLayer({ W }: Props) {
         ) : inside.error ? <p className="w-note">The heads could not be loaded.</p>
           : W.j.locked ? <p className="w-note">Run your change again to see the heads.</p>
             : <p className="w-note">Loading the heads…</p>}
-      </Extra>
-
-      <Extra title="See it in 3D">
-        <TowerPicture {...tower} />
       </Extra>
 
       <button type="button" className="w-quiet we-open" onClick={openLayerStep}>

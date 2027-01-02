@@ -25,6 +25,7 @@ import { layerName } from "../layerOrder";
 import type { Views, Walk } from "./data";
 import { chaptersOf, progressOf, walkHash } from "./plan";
 import { quizFor } from "./quizzes";
+import { ChapterBand } from "./world/WorldPlaces";
 
 export const Line = ({ children }: { children: ReactNode }) => <p className="w-line" aria-live="polite">{children}</p>;
 
@@ -40,7 +41,7 @@ export function Key({ items }: { items: (KeyItem | false | null | undefined)[] }
 
 export function Extra({ title, children }: { title: string; children: ReactNode }) {
   const [seen, setSeen] = useState(false);
-  return <details className="w-extra" onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
+  return <details className="w-extra" data-extra-3d={/3D/.test(title) ? "1" : undefined} onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
     <summary>{title}</summary>
     <div>{seen && children}</div>
   </details>;
@@ -142,6 +143,7 @@ export function Step({ W, views }: { W: Walk; views: Views }) {
     </div>
     <div className="w-visual">
       <div className="w-sheet">
+        {at === 0 && id !== "job" && id !== "every-layer" && id !== "append" && <ChapterBand W={W} />}
         {view ? <view.picture W={W} /> : <p>{id}</p>}
         {id === "up-to-here" && <LayerPicker W={W} />}
       </div>

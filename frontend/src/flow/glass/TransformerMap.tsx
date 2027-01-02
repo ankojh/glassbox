@@ -9,6 +9,7 @@ import { layerOrder, type PartId } from "./parts";
 import { searchParts } from "./search";
 import { tileLooks } from "./scoreRows";
 import type { WeightsSummary } from "./weights";
+import { MapWorld } from "../walk/world/WorldPlaces";
 
 /** Compact positive bar sparkline matching the flow-inside design tiles. */
 function SparkBars({
@@ -280,12 +281,7 @@ export function TransformerMap({
     <>
       <FindPartBar onOpen={onOpen} onOpenAz={onOpenAz} />
 
-      {/* On a narrow screen most of the map is far below, so the four things people look for come first. */}
-      <nav className="fi-jumps" aria-label="Go straight to">
-        {([["attention", "Attention"], ["mlp", "MLP"], ["sampling", "How a token is picked"], ["stopping", "How it stops"]] as const).map(([id, name]) => (
-          <button key={id} type="button" className="fi-pill-link tool" data-jump={id} onClick={() => onOpen(id)}>{name}</button>
-        ))}
-      </nav>
+      <MapWorld j={j} onOpen={onOpen} />
 
       <div className="fi-map">
         {/* Column 1: In */}

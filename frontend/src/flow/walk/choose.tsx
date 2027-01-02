@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Info } from "../../components/Info";
 import { decode } from "../../api";
 import { useLab } from "../../store";
@@ -28,6 +28,8 @@ import { cacheWarning } from "../journey/steps";
 import { chance, computeSamplerPreview, pickSlices } from "../samplerPreview";
 import type { Views, Walk } from "./data";
 import { BidiStrip, Slider, Waiting } from "./kit";
+import { World } from "./world/World";
+import { buildWorldData, createWorldCache } from "./world/worldData";
 import { Extra, Key as Legend, Line } from "./StepFrame";
 import { chaptersOf, walkHash, type StepId } from "./plan";
 import "./choose.css";
@@ -929,6 +931,23 @@ function TrialDraw({ W, defaultOpen = false }: { W: Walk; defaultOpen?: boolean 
 
 /* ------------------------------------------------------------------ append */
 
+function AppendWorld({ W }: Props) {
+  const cacheRef = useRef(createWorldCache());
+  const data = useMemo(() => buildWorldData(W, cacheRef.current), [W]);
+  const prevWritten = useRef(W.j.written);
+  const [climbing, setClimbing] = useState(false);
+  useEffect(() => {
+    if (W.j.written > prevWritten.current) {
+      prevWritten.current = W.j.written;
+      setClimbing(true);
+      const t = window.setTimeout(() => setClimbing(false), 1800);
+      return () => window.clearTimeout(t);
+    }
+    prevWritten.current = W.j.written;
+  }, [W.j.written]);
+  return <World data={data} pose={11} mode="append" appendClimb={climbing} className="ww-compact" fallback={null} />;
+}
+
 function Append({ W }: Props) {
   const { j, acts } = W, c = ready(W);
   const { asked, said } = talkOf(j);
@@ -938,6 +957,7 @@ function Append({ W }: Props) {
   const full = fullAt !== null;
   return (
     <div className="wc-append">
+      <AppendWorld W={W} />
       <div className="wc-append-head">
         <div className="wc-label w-note">
           <span>{asked === null ? "Text so far" : "Reply"}</span>
