@@ -290,6 +290,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   }
 
   function poseFor(index: number, layer?: number): Pose {
+    gap = gapFor(data.layers);
     const basePose = buildPose(index, {
       layers: data.layers,
       focusSlot: data.focusSlot,
@@ -619,8 +620,8 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
         back = Math.min(1.9, Math.max(1.15, 1.38 / Math.max(0.58, aspect)));
       } else if (now.neurons > 0.3) {
         aim.x = (tokenObjs[lastIdx]?.x ?? 0) - 0.35;
-        aim.y += 0.45;
-        back = Math.min(2.65, 2.05 / Math.max(0.58, aspect));
+        aim.y += 0.04;
+        back = Math.min(2.85, 2.25 / Math.max(0.58, aspect));
       } else if (now.arcs > 0.2 && tokenObjs.length > 1) {
         // Always keep the most looked-at token AND the last token in view with the full arc between them.
         let bestI = 0;
@@ -746,7 +747,26 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       .sort((a, b) => b.score - a.score || b.i - a.i);
     // All-or-last rule on towers and low wide frames: never render a patchy row with blanks between words.
     const strictAllOrLast = (now.floors > 0.45 && now.arcs < 0.2) || (isLowWide && now.lists < 0.2);
-    if (strictAllOrLast && tokenObjs.length > 1) {
+    if (now.arcs > 0.2 && isLowWide && tokenObjs.length > 1) {
+      // On a low wide arc band (e.g. `level` at 390 px), always place the word the thick arc comes from below the row.
+      let bestI = 0;
+      let bestShare = -1;
+      for (let i = 0; i < data.tokens.length; i++) {
+        if (i === lastIdx) continue;
+        const sh = data.tokens[i]?.share ?? -1;
+        if (sh > bestShare) { bestShare = sh; bestI = i; }
+      }
+      for (let i = 0; i < tokenObjs.length; i++) {
+        const t = tokenObjs[i];
+        if (i === bestI) {
+          pin(t.tag, t.mesh.position.x, -0.34, 0.3, 1, true, 12);
+        } else if (t.asks) {
+          pin(t.tag, t.mesh.position.x, labelY, labelZ, 1);
+        } else {
+          t.tag.style.opacity = "0";
+        }
+      }
+    } else if (strictAllOrLast && tokenObjs.length > 1) {
       const snapPlaced = placed.slice();
       let allVisibleFit = true;
       for (const { t } of labelOrder) {
@@ -909,7 +929,7 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
       c.mat.opacity = show;
       c.mesh.visible = show > 0.02;
       pin(c.valTag, c.x, mapTopY + h + (mode === "map" ? 0.22 : 0.14), 0, show > 0.3 ? (mode === "map" && i > 0 ? 0 : show) : 0, chanceInRow);
-      pin(c.tag, c.x, mapTopY - 0.36, 0.2, show > 0.3 ? show : 0, chanceInRow);
+      pin(c.tag, c.x, mapTopY - 0.36, 0.2, show > 0.3 ? (mode === "map" && i > 0 ? 0 : show) : 0, chanceInRow);
     }
     if (chanceRail) {
       chanceRail.position.y = mapTopY - 0.17;
@@ -1066,11 +1086,11 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
   document.addEventListener("visibilitychange", onVis);
 
   rebuildScene();
+  goal = poseFor(poseIdx, poseLayer);
   applyTheme();
   resize();
   stepSim(Infinity);
   draw();
-  requestAnimationFrame(() => { if (!disposed) resize(); });
 
   function setGoal(index: number, layer?: number, snap = false) {
     poseIdx = index;
@@ -1094,11 +1114,12 @@ export function createWorld(host: HTMLElement, initialData: WorldData, opts: Wor
     goTo(index, layer) { setGoal(index, layer, false); },
     jump(index, layer) { setGoal(index, layer, true); },
     updateData(next) {
+      const prevGap = gap;
       const nextSig = worldGeometryKey(next);
       data = next;
       if (nextSig !== dataSig) rebuildScene();
       goal = poseFor(poseIdx, poseLayer);
-      if (still) { stepSim(Infinity); draw(); }
+      if (still || Math.abs(gap - prevGap) > 1e-4) { stepSim(Infinity); draw(); }
       else { draw(); wake(); }
     },
     setAppendClimb(climb) {
