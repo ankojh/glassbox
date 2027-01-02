@@ -19,6 +19,7 @@ import {
   summarizeShift,
 } from "../flow/samplerPreview";
 import { WalkPage, useReader } from "../flow/walk/Walk";
+import { WorldCheck } from "../flow/walk/world/WorldCheck";
 import { startFromHash } from "../flow/walk/plan";
 import { JourneyProvider, parseTurns, matchesFlow, useJourneyData } from "../flow/journey/data";
 import { timeOf } from "../flow/layerOrder";
@@ -1884,6 +1885,8 @@ export function Flow() {
                 stations={stations}
                 acts={flowActs}
               />
+            ) : window.location.hash.replace(/\/+$/, "").toLowerCase() === "#flow/world-check" ? (
+              <WorldCheck reader={reader} acts={flowActs} prompt={promptText} write={writePrompt} openPart={openPart} />
             ) : (
               <WalkPage requested={start?.step ?? null} reader={reader} acts={flowActs} prompt={promptText}
                 write={writePrompt} openPart={openPart} retry={() => void fetchFlow({ keepChanges: true })} />

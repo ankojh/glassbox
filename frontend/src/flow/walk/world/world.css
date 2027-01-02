@@ -1,0 +1,93 @@
+.ww-stage {
+  position: relative;
+  width: 100%;
+  height: clamp(260px, 46vh, 520px);
+  border-radius: clamp(18px, 2.4vw, 28px);
+  overflow: hidden;
+  background: radial-gradient(120% 92% at 50% 18%, light-dark(#ffffff, #222631), light-dark(#eaf0f9, #13161d));
+  box-shadow: inset 0 0 0 1px light-dark(#1a294d12, #ffffff12);
+  touch-action: pan-y;
+  user-select: none;
+  cursor: grab;
+  isolation: isolate;
+}
+.ww-stage:active { cursor: grabbing; }
+.ww-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: pan-y;
+}
+.ww-tags {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.ww-tags span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: light-dark(#182542, #ebf1ff);
+  transition: opacity 0.14s ease;
+}
+.ww-tags .ww-tile { color: #14203b; }
+.ww-tags .ww-own { color: #2b1400; }
+.ww-tags .ww-share {
+  color: light-dark(#9e4d05, #f5b35d);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: light-dark(#fffffff0, #1f232df0);
+  box-shadow: 0 1px 4px light-dark(#00000018, #00000066);
+}
+.ww-tags .ww-dim {
+  color: light-dark(#45526d, #bac6dc);
+  font-weight: 500;
+}
+.ww-tags .ww-cand {
+  color: light-dark(#1d2b48, #e6edfc);
+}
+.ww-tags .ww-cand-top {
+  color: light-dark(#8a4100, #f8bc6c);
+}
+.ww-tags .ww-count {
+  color: light-dark(#4e5c78, #b0bdd4);
+  font-weight: 500;
+  font-size: 12px;
+}
+.ww-tags .ww-floor,
+.ww-tags .ww-guess {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: light-dark(#fffffff2, #2b303cf2);
+  box-shadow: 0 1px 8px light-dark(#101e4022, #00000066), inset 0 0 0 1px light-dark(#101e4012, #ffffff18);
+  color: light-dark(#1b1f27, #f4f6fa);
+  font-size: 12.5px;
+}
+.ww-fallback {
+  min-height: 220px;
+  display: grid;
+  align-items: center;
+}
+.ww-no3d {
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--fi-mute, #5c667a);
+}
+@media (max-width: 560px) {
+  .ww-tags span { font-size: 12px; }
+  .ww-tags .ww-floor,
+  .ww-tags .ww-guess { font-size: 12px; padding: 2px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-tags span { transition: none; }
+}
