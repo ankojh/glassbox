@@ -18,9 +18,10 @@ import {
   SamplerPreview,
   summarizeShift,
 } from "../flow/samplerPreview";
-import { WalkPage, useReader } from "../flow/walk/Walk";
+import { ALL_VIEWS, WalkPage, useReader } from "../flow/walk/Walk";
+import { ShortWalk } from "../flow/walk/short/ShortWalk";
 import { WorldCheck } from "../flow/walk/world/WorldCheck";
-import { startFromHash } from "../flow/walk/plan";
+import { shouldStartShort, startFromHash } from "../flow/walk/plan";
 import { JourneyProvider, parseTurns, matchesFlow, useJourneyData } from "../flow/journey/data";
 import { timeOf } from "../flow/layerOrder";
 import { numberOf, stepById } from "../flow/journey/steps";
@@ -181,7 +182,11 @@ export function Flow() {
   const [playing, setPlaying] = useState(false);
   const playRunRef = useRef<{ id: number; abort: AbortController; stopping?: Promise<unknown> } | null>(null);
   const playSeqRef = useRef(0);
-  const [start, setStart] = useState(() => startFromHash(window.location.hash));
+  const [start, setStart] = useState(() => {
+    const raw = window.location.hash;
+    const s = startFromHash(raw);
+    return s?.view === "walk" && !s.step && shouldStartShort(raw) ? { view: "short" as const, stop: null } : s;
+  });
   const [returnStep, setReturnStep] = useState<string | undefined>(() => history.state?.returnStep);
   const reader = useReader(flow);
   const initialAz = useMemo(() => isAzHash(window.location.hash), []);
@@ -549,10 +554,14 @@ export function Flow() {
   // Keep a single stable listener pair via ref so re-renders never detach listeners mid-dispatch.
   const syncFromHashRef = useRef<() => void>(() => {});
   syncFromHashRef.current = () => {
-    const landing = startFromHash(window.location.hash);
+    const raw = window.location.hash;
+    const parsedStart = startFromHash(raw);
+    const landing = parsedStart?.view === "walk" && !parsedStart.step && shouldStartShort(raw)
+      ? { view: "short" as const, stop: null }
+      : parsedStart;
     setStart(landing);
     if (!pressing.current) setReturnStep(history.state?.returnStep);
-    if (landing?.view === "walk") {
+    if (landing?.view === "walk" || landing?.view === "short") {
       setInsidePart(null);
       setAzOpen(false);
       return;
@@ -1887,8 +1896,11 @@ export function Flow() {
               />
             ) : window.location.hash.replace(/\/+$/, "").toLowerCase() === "#flow/world-check" ? (
               <WorldCheck reader={reader} acts={flowActs} prompt={promptText} write={writePrompt} openPart={openPart} />
+            ) : start?.view === "short" ? (
+              <ShortWalk requested={start.stop} reader={{ ...reader, acts: flowActs, prompt: promptText, write: writePrompt, openPart, custom: false }}
+                views={ALL_VIEWS} acts={flowActs} prompt={promptText} write={writePrompt} openPart={openPart} retry={() => void fetchFlow({ keepChanges: true })} />
             ) : (
-              <WalkPage requested={start?.step ?? null} reader={reader} acts={flowActs} prompt={promptText}
+              <WalkPage requested={start?.view === "walk" ? start.step : null} reader={reader} acts={flowActs} prompt={promptText}
                 write={writePrompt} openPart={openPart} retry={() => void fetchFlow({ keepChanges: true })} />
             )}
           </JourneyProvider>

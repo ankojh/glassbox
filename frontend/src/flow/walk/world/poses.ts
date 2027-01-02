@@ -89,8 +89,8 @@ export function buildPose(
     { ...REST, row: focus * showLayers, floors: 0.26 * showLayers, own: 1, others: 0.14, add: 2, neurons: showLayers, cam: [9.8, 2.75, 4.1], look: [3.5, 1.25, -1.75] },
     // 8: Same two moves, every layer — closer, stronger upper floors
     { ...REST, row: top * showLayers, floors: showLayers, guess: 1, follow: 1, cam: [8.4, 2.9, climbCamZ], look: [0.2, climbLookY, 0] },
-    // 9: Final list compared — oblique angle revealing individual pins beside the bars
-    { ...REST, row: top * showLayers, floors: 0.3 * showLayers, own: 1, others: 0.12, add: 3, chances: 1, cam: [8.6, 2.55, 7.6], look: [5.0, 0.85, -1.3] },
+    // 9: Final list compared — oblique angle revealing individual pins beside all 5 candidate bars
+    { ...REST, row: top * showLayers, floors: 0.3 * showLayers, own: 1, others: 0.12, add: 3, chances: 1, cam: [8.4, 2.55, 8.9], look: [5.4, 0.85, -1.1] },
     // 10: One token is picked
     { ...REST, row: top * showLayers, floors: 0.28 * showLayers, others: 0.12, chances: 1, pick: 1, cam: [6.4, 2.0, 8.2], look: [5.6, 1.15, 0] },
     // 11: Joins text and starts again

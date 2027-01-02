@@ -140,13 +140,101 @@ export const WALK_HASH = "#flow/walk";
 export const walkHash = (id: StepId) => `${WALK_HASH}/${id}`;
 const clean = (raw: string) => raw.replace(/^#/, "").split("?")[0].replace(/\/+$/, "").toLowerCase();
 /** Which step address means, and the step if it names one. Null when it is a part page or another address. */
-export function startFromHash(raw: string): { view: "walk"; step: StepId | null } | null {
+export type StartTarget = { view: "walk"; step: StepId | null } | { view: "short"; stop: ShortStopId | null };
+export function startFromHash(raw: string): StartTarget | null {
   const h = clean(raw);
   if (h === "flow/glass") return { view: "walk", step: "every-layer" };
   if (h === "" || h === "flow") return { view: "walk", step: null };
   if (h === "flow/walk") return { view: "walk", step: null };
+  if (h === "flow/short") return { view: "short", stop: null };
+  const s = /^flow\/short\/([a-z-]+)$/.exec(h);
+  if (s) return { view: "short", stop: isShortStopId(s[1]) ? s[1] : null };
   const m = /^flow\/walk\/([a-z-]+)$/.exec(h);
   return m ? { view: "walk", step: stepIdFor(m[1]) } : null;
+}
+
+// ---------------------------------------------------------------- short walk (12 stops)
+export const SHORT_STOPS = [
+  { id: "job", pose: 0, telling: "job", steps: ["job"] },
+  { id: "tokens", pose: 1, telling: "pieces", steps: ["speakers", "pieces"] },
+  { id: "numbers", pose: 2, telling: "row", steps: ["ids", "only-a-place", "row", "space", "places", "notes"] },
+  { id: "alone", pose: 3, telling: "alone", steps: ["alone", "needed"] },
+  { id: "layers", pose: 4, telling: "up-to-here", steps: ["plan", "up-to-here"] },
+  {
+    id: "look",
+    pose: 5,
+    telling: "shares",
+    steps: ["level", "equal", "alike", "query", "key", "value", "tables", "position", "score", "reach", "scores", "mask", "shares", "take"],
+  },
+  { id: "add", pose: 6, telling: "add", steps: ["heads", "join", "add"] },
+  { id: "think", pose: 7, telling: "answers", steps: ["think", "widen", "bend", "answers", "fold"] },
+  { id: "every", pose: 8, telling: "every-layer", steps: ["every-layer"] },
+  { id: "compare", pose: 9, telling: "chances", steps: ["one-list", "compare", "chances"] },
+  { id: "pick", pose: 10, telling: "draw", steps: ["settings", "draw"] },
+  { id: "again", pose: 11, telling: "append", steps: ["append", "memory", "stop", "recap"] },
+] as const satisfies readonly { id: string; pose: number; telling: StepId; steps: readonly StepId[] }[];
+
+export type ShortStopId = (typeof SHORT_STOPS)[number]["id"];
+export type ShortStop = { id: ShortStopId; pose: number; telling: StepId; steps: readonly StepId[] };
+export type ShortStopLive = ShortStop & { liveSteps: WalkStep[] };
+
+export const isShortStopId = (x: string): x is ShortStopId => SHORT_STOPS.some((s) => s.id === x);
+export const SHORT_HASH = "#flow/short";
+export const shortHash = (id: ShortStopId) => `${SHORT_HASH}/${id}`;
+
+/** Short stops that have at least one step for this model and text. */
+export function shortStopsFor(h: Has): ShortStopLive[] {
+  const allowed = new Set(stepsFor(h).map((s) => s.id));
+  const byId = new Map(stepsFor(h).map((s) => [s.id, s]));
+  return (SHORT_STOPS as readonly ShortStop[])
+    .map((stop) => ({
+      ...stop,
+      liveSteps: stop.steps.filter((id) => allowed.has(id)).map((id) => byId.get(id)!),
+    }))
+    .filter((stop) => stop.liveSteps.length > 0);
+}
+
+export function shortPlaceIn(stops: readonly ShortStopLive[], id: ShortStopId | string | null): number {
+  if (!id) return 0;
+  const idx = stops.findIndex((s) => s.id === id);
+  return idx >= 0 ? idx : 0;
+}
+
+const MODE_KEY = "glassbox.flow.mode";
+const SHORT_KEY = "glassbox.flow.short";
+export type FlowMode = "short" | "walk";
+
+export function savedMode(): FlowMode | null {
+  try {
+    const v = localStorage.getItem(MODE_KEY);
+    return v === "short" || v === "walk" ? v : null;
+  } catch { return null; }
+}
+export function saveMode(mode: FlowMode) {
+  try { localStorage.setItem(MODE_KEY, mode); } catch { /* The address still works. */ }
+}
+export function savedShortStop(): ShortStopId | null {
+  try {
+    const v = localStorage.getItem(SHORT_KEY);
+    return v && isShortStopId(v) ? v : null;
+  } catch { return null; }
+}
+export function saveShortStop(id: ShortStopId) {
+  try { localStorage.setItem(SHORT_KEY, id); } catch { /* The address still works. */ }
+}
+
+/**
+ * True when an unqualified `#flow` (or empty hash) should open the short walk:
+ * fresh visitors start at stop 1 of the short walk; readers with a saved step
+ * stay in the full walk unless they explicitly chose the short walk.
+ */
+export function shouldStartShort(rawHash: string): boolean {
+  const h = clean(rawHash);
+  if (h !== "" && h !== "flow") return false;
+  const mode = savedMode();
+  if (mode === "short") return true;
+  if (mode === "walk") return false;
+  return savedStep() === null;
 }
 
 // ---------------------------------------------------------------- which layer to open

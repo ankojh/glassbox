@@ -1441,7 +1441,7 @@ async function suiteSteps(ctx) {
       const text = document.querySelector('.flow-col')?.innerText || '';
       return { modes, help, text };
     })()`);
-    if (JSON.stringify(views.modes) !== JSON.stringify(["Step by step", "Map"])) failures.push(`view switch shows ${JSON.stringify(views.modes)}`);
+    if (views.modes.length !== 3 || !/^Short walk · \d+ stops$/.test(views.modes[0]) || !/^Every step · \d+$/.test(views.modes[1]) || views.modes[2] !== "Map") failures.push(`view switch shows ${JSON.stringify(views.modes)}`);
     if (!/Step by step/.test(views.help) || !/Map/.test(views.help)) failures.push(`view help is missing a view: ${views.help.slice(0, 160)}`);
     if (/\bGlass\b|Look closer|\bTours\b/.test(views.help)) failures.push(`view help still offers removed views: ${views.help.slice(0, 160)}`);
     if (/\bGlass\b|Look closer|\bTours\b/.test(views.text)) failures.push("Flow still mentions Glass, Look closer or Tours");

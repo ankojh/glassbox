@@ -3,7 +3,7 @@ import type { FlowData } from "../samplerPreview";
 import { useJourney } from "../journey/data";
 import { Step, WalkTop } from "./StepFrame";
 import { useSketch, useWalk, type Views, type Controls } from "./data";
-import { clearestLook, savedStep, saveStep, walkHash, type StepId } from "./plan";
+import { clearestLook, savedStep, saveMode, saveStep, shortHash, shortStopsFor, walkHash, isShortStopId, type StepId } from "./plan";
 import { Waiting } from "./kit";
 import "./walk.css";
 
@@ -14,7 +14,7 @@ import { views as thinkViews } from "./think";
 import { views as everyViews } from "./every";
 import { views as chooseViews } from "./choose";
 
-const ALL_VIEWS: Views = { ...numbersViews, ...problemViews, ...lookViews, ...thinkViews, ...everyViews, ...chooseViews };
+export const ALL_VIEWS: Views = { ...numbersViews, ...problemViews, ...lookViews, ...thinkViews, ...everyViews, ...chooseViews };
 
 // Keep the reader's choices while a full part page is open. A new sampler
 // result can have a new revision and still be about exactly the same text.
@@ -34,10 +34,11 @@ export function useReader(flow: FlowData | null) {
   };
 }
 
-/** The two ways to see Flow. The explanation stays closed, so the step comes first. */
-export function FlowModes({ openMap }: { openMap: () => void }) {
+/** The ways to see Flow. The explanation stays closed, so the step comes first. */
+export function FlowModes({ openMap, shortCount, fullCount }: { openMap: () => void; shortCount?: number; fullCount?: number }) {
   return <div className="w-views"><nav className="w-modes" aria-label="Flow views">
-    <a href="#flow" aria-current="page">Step by step</a>
+    {shortCount !== undefined && <a href="#flow/short" onClick={() => saveMode("short")}>Short walk · {shortCount} stops</a>}
+    <a href="#flow/walk" aria-current="page" onClick={() => saveMode("walk")}>{fullCount !== undefined ? `Every step · ${fullCount}` : "Step by step"}</a>
     <button type="button" onClick={openMap}>Map</button>
   </nav>
   <details>
@@ -73,9 +74,15 @@ export function WalkPage({ requested, reader, retry, ...controls }: Props) {
   const [attempt, retryStep] = useState(0);
 
   useLayoutEffect(() => {
-    if (location.hash !== walkHash(id)) history.replaceState(null, "", walkHash(id));
+    if (location.hash !== walkHash(id)) history.replaceState(history.state, "", walkHash(id));
     saveStep(id);
+    if (requested !== null) saveMode("walk");
   }, [id, requested]);
+
+  const fromShort = typeof history.state?.fromShort === "string" && isShortStopId(history.state.fromShort)
+    ? history.state.fromShort
+    : null;
+  const shortCount = useMemo(() => shortStopsFor(W.has).length, [W.has]);
 
   const loading = !j.locked && !W.error && (
     (W.has.attention && !W.ins && ["problem", "look", "think"].includes(ch)) ||
@@ -99,7 +106,8 @@ export function WalkPage({ requested, reader, retry, ...controls }: Props) {
   }, [back, next]);
 
   return <div className="w-root" data-walk={id}>
-    <WalkTop W={W}><FlowModes openMap={() => controls.openPart("transformer")} /></WalkTop>
+    {fromShort && <a className="w-back-short" href={shortHash(fromShort)} onClick={() => saveMode("short")}>← Back to the short walk</a>}
+    <WalkTop W={W}><FlowModes openMap={() => controls.openPart("transformer")} shortCount={shortCount} fullCount={W.steps.length} /></WalkTop>
     {!W.has.attention && <p className="w-note">This run has no attention data. The path skips the layer pictures.</p>}
     {loading && <Waiting forWhat="the model’s numbers" />}
     {W.error && !j.locked && <p role="alert" className="w-note">Some numbers couldn’t be loaded. {W.error} <button className="w-quiet" onClick={retry}>Try again</button></p>}
