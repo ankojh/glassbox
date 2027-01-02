@@ -258,7 +258,7 @@ export function Learn() {
           {started && <a className="btn" data-testid="learn-resume" href={WALK_HASH}>Continue where you left off</a>}
           <span className="learn-more">
             <a data-testid="learn-short" href={SHORT_HASH}>Short walk (12 stops)</a>
-            <a data-testid="learn-start" href="#flow/transformer">Transformer map</a>
+            <a data-testid="learn-start" href="#flow/transformer">Transformer map (3D)</a>
             <button type="button" className="link-btn" data-testid="learn-tour" onClick={() => setTab("tour")}>Hands-on lessons</button>
           </span>
         </div>

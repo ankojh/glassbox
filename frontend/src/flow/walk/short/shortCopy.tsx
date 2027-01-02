@@ -16,6 +16,7 @@ export type StopCopy = {
 };
 
 const fmtInt = (n: number) => (Number.isFinite(n) ? n.toLocaleString("en") : "–");
+const capFirst = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 function guessNoun(raw: string): string {
   if (isBreak(raw) || raw === "↵") return "a line break";
@@ -172,7 +173,7 @@ export function shortCopyFor(stopId: ShortStopId, W: Walk, data: WorldData): Sto
       return {
         title: "The finished list is compared with every token.",
         line: topCand
-          ? `All ${fmtInt(W.vocab)} tokens the model knows get a chance. ${topCandLabel} leads at ${percent(topCand.p)}.`
+          ? `All ${fmtInt(W.vocab)} tokens the model knows get a chance. ${capFirst(topCandLabel)} leads at ${percent(topCand.p)}.`
           : `All ${fmtInt(W.vocab)} tokens the model knows get a chance.`,
         stats: [],
       };

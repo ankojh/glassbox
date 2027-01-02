@@ -286,3 +286,12 @@
   .ws-btn { min-height: 40px; padding: 0 15px; font-size: 14px; }
   .ws-next { min-width: 96px; }
 }
+@media (min-width: 721px) and (max-width: 900px) {
+  .ws-root {
+    height: calc(100dvh - 110px);
+    grid-template-rows: auto minmax(260px, 1fr) 156px auto;
+  }
+  .ws-root:has(.ws-deeper[open]) {
+    min-height: calc(100dvh - 110px);
+  }
+}

@@ -16,7 +16,7 @@ const NO_TEXT_RUN = "It follows the run of an ordinary text model over your text
 
 /** Every page, in the order of the menus, which is the order in which the model works. `words` are for search only. */
 export const DESTINATIONS: { id: TabId; title: string; desc: string; words?: string }[] = [
-  { id: "flow", title: "Flow", desc: "Start here: follow one prediction from your text to the next token", words: "short walk 12 stops 3d every step step by step map prediction next token" },
+  { id: "flow", title: "Flow", desc: "Start here: follow one prediction from your text to the next token", words: "short walk 12 stops 3d overview ride layer slice every step step by step map prediction next token" },
   { id: "debug", title: "Debug", desc: "Pause the model while it runs and look at each small calculation", words: "one real operation at a time breakpoint" },
   { id: "overview", title: "Overview", desc: "The whole model on one map, from your text in to the next token out", words: "architecture size 3D skyline" },
   { id: "tokens", title: "Tokens", desc: "See how your text is cut into small parts (tokens) that the model can read", words: "ID numbers byte-pair encoding BPE tokenizer" },

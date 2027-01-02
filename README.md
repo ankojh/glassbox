@@ -57,7 +57,7 @@ Most pages open the same way: one sentence, one picture and one button. The rest
 
 | Menu | Page | What it is for |
 | :--- | :--- | :--- |
-| Top bar | **Flow** | Follow one prediction from your text to the next token. Three views of it: **Short walk** (12 stops in 3D), **Every step** and **Map**. [More](docs/technical-reference.md#flow-step-by-step-path) |
+| Top bar | **Flow** | Follow one prediction from your text to the next token. Three views of it: **Short walk** (12 stops in 3D), **Every step** (with a chapter 3D overview and a ride through the layers) and the 3D **Map** (opening into each layer’s 3D slice). [More](docs/technical-reference.md#flow-step-by-step-path) |
 | Top bar | **Debug** | Run the model one small calculation at a time and look inside. Jump ahead, go back, stop where you choose, open any table of numbers and edit it in a side copy |
 | Explore | **Overview** | A map of the whole model. Below it, its design and size, the model picker, your private workspace and files, and **Compare two models** |
 | Explore | **Tokens** | How text is cut into tokens and numbered, the vocabulary and the chat template |

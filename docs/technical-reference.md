@@ -258,6 +258,8 @@ The walk opens the layer with the clearest look at your text, so for a mixture-o
 
 From any step you can open the **Short walk** (`#flow/short`) or the **Map** (`#flow/transformer`), or click **Everything about … ›** on any step to open that part's full page and jump straight back to your exact step. An old `#flow/glass` link opens the Every layer step. Your chosen mode and last place are remembered in the URL and in `localStorage` (`glassbox.flow.mode`, `glassbox.flow.short`, `glassbox.flow.step`).
 
+The same 3D world appears in four other places: a low chapter overview at the start of each chapter in **Every step** (with **Hide 3D overview** / **Show 3D overview**, remembered in `localStorage` as `glassbox.flow.chapterBands`), the layer-by-layer ride on **Every layer**, the moving **Map** tower on `#flow/transformer`, and a close-up floor slice on each **layer page** (`#flow/layer-N`). Each falls back cleanly when 3D is unavailable or `data-force-no3d="1"` is set.
+
 Reader-facing pages (Flow, the side panel, Attention, MLP, Residual and Debug) count tokens from 1; layers and heads stay counted from 0 (0 to 29 and 0 to 8 on SmolLM2-135M). KV cache labels `slot (from 0)`, `position (from 0)` and `context index (from 0)`. Attention and MLP open on Flow's clearest look (`clearestLook`) unless you pick another layer or head or a lesson is active.
 
 ## What each page shows and changes
@@ -266,7 +268,7 @@ The app has 18 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Lea
 
 | Page | You can see | You can change |
 |---|---|---|
-| Flow | 12-stop short walk in 3D (`#flow/short`), every step (`#flow/walk`), transformer map (`#flow/transformer`), and full part pages (`#flow/a-z`) | prompt, layer/head to inspect, sampling settings, and step-specific live controls |
+| Flow | 12-stop short walk in 3D (`#flow/short`), every step (`#flow/walk`, with chapter 3D overview and layer ride), 3D transformer map (`#flow/transformer`), 3D layer slices (`#flow/layer-N`), and full part pages (`#flow/a-z`) | prompt, layer/head to inspect, sampling settings, and step-specific live controls |
 | Debug | a picture of where the run is, one real operation at a time; in folds: the exact numbers of the step, the text, the output and sampler, recorded steps, tensor slices and charts, 3D, before/after comparison of an edit, the activity log | where to pause (step, run until, breakpoints, bookmarks), settings for a new run, and reversible edits in a side copy that leave the main run untouched. While a run is open, other pages cannot edit or generate |
 | Overview | a map of the whole model with your text’s own numbers, architecture, parameter counts, 3D activation skyline, two models compared on the same input | the loaded model (load, swap, unload), files in your private workspace |
 | Tokens | tokenizer, BPE merges step by step, vocabulary, chat template | template, positions, attention masking, insert by id |

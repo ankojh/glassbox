@@ -419,7 +419,7 @@ function Ids({ W }: { W: Walk }) {
       <Line>
         The model’s dictionary gives every token a fixed number, its <b><Info term="token_id">token ID</Info></b>.
         {ids.length > 1 && " Tap a token to follow its number."}
-        {ids.slice(a, b).some((i) => isBreak(flow.tokens[i].text)) && " “↵” is a line break."}
+        {ids.slice(a, b).some((i) => isBreak(flow.tokens[i].text)) && " ↵ is a line break."}
       </Line>
       {b - a < W.T && <Pick W={W} />}
       {matches.length > 1 && (
@@ -660,7 +660,7 @@ function Notes({ W }: { W: Walk }) {
       </ul>
       <Line>
         These lists are the tokens’ notes. {W.layers > 0 && "Each layer adds to them. "}The running record is called the <b><Info term="residual_stream">residual stream</Info></b>.
-        {W.rows.some(({ i }) => isBreak(flow.tokens[i].text)) && " “↵” is a line break."}
+        {W.rows.some(({ i }) => isBreak(flow.tokens[i].text)) && " ↵ is a line break."}
       </Line>
       <Key items={[
         { color: "var(--fi-spark)", label: W.has.several ? "The newest token. Its notes make the next guess, so we follow them" : "The only token. Its notes make the next guess" },
