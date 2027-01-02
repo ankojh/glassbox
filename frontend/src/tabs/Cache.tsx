@@ -257,7 +257,7 @@ function CacheEdit({ sel, setSel }: { sel: CacheSpot | null; setSel: (v: CacheSp
           </div>
           <div className="scroll-x" style={{ maxHeight: 320, overflowY: "auto" }}>
             <table className="t">
-              <thead><tr><th><input type="checkbox" aria-label="Select all" checked={checked.size === data.slots.length} onChange={(e) => setChecked(e.target.checked ? new Set(data.slots.map((s: any) => s.slot)) : new Set())} /></th><th>slot</th><th>token</th><th>position</th><th>context index</th><th>state</th></tr></thead>
+              <thead><tr><th><input type="checkbox" aria-label="Select all" checked={checked.size === data.slots.length} onChange={(e) => setChecked(e.target.checked ? new Set(data.slots.map((s: any) => s.slot)) : new Set())} /></th><th>slot (from 0)</th><th>token</th><th>position (from 0)</th><th>context index (from 0)</th><th>state</th></tr></thead>
               <tbody>
                 {data.slots.map((s: any) => (
                   <tr key={s.slot} className={`click ${sel?.slot === s.slot ? "sel" : ""}`} onClick={() => setSel({ slot: s.slot, layer: sel?.layer ?? 0, head: sel?.head ?? 0 })}>

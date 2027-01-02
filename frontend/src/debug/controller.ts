@@ -1568,9 +1568,9 @@ export function runToToken() {
     ...(d.phaseFilter ? { phase: d.phaseFilter } : {}),
     ...(d.stageFilter ? { stage: d.stageFilter } : {}),
   };
-  void sendRunUntil(target, `token · #${tok.index} ${JSON.stringify(tok.text)} [${span.start}, ${span.end})`, {
+  void sendRunUntil(target, `token · #${tok.index + 1} ${JSON.stringify(tok.text)} [${span.start}, ${span.end})`, {
     autoChain: false,
-    label: `token #${tok.index}`,
+    label: `token #${tok.index + 1}`,
   });
 }
 
@@ -4004,7 +4004,7 @@ export function selectChartCell(cell: SliceCell): void {
         const tokIdx = tokens.findIndex((t) => t.uid === uid);
         if (tokIdx >= 0) {
           setD({ selToken: tokIdx });
-          tokenLink = `token uid ${uid} → prompt token #${tokIdx}`;
+          tokenLink = `token uid ${uid} → prompt token #${tokIdx + 1}`;
         } else {
           tokenLink = `event token id ${uid} (no matching prompt token uid; event #${desc.event.index} and grid cell linked)`;
         }

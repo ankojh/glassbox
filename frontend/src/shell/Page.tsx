@@ -21,20 +21,46 @@
  */
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Info } from "../components/Info";
-import type { TabId } from "../store";
+import { partById } from "../flow/glass/parts";
+import { walkHash, type StepId } from "../flow/walk/plan";
+import { useLab, type TabId } from "../store";
 import { SectionNote } from "./SectionNavigation";
 import { pageTitle, sectionById, type SectionId } from "./sections";
+
+const FLOW_PLACE: Partial<Record<TabId, { part: string; step: StepId; label: string }>> = {
+  attention: { part: "attention", step: "query", label: "Inside every layer, first half." },
+  mlp: { part: "mlp", step: "think", label: "Inside every layer, second half." },
+  residual: { part: "stream", step: "notes", label: "The running notes carried through every layer." },
+  embeddings: { part: "embedding", step: "row", label: "Near the start, turning token IDs into lists of numbers." },
+  cache: { part: "cache", step: "memory", label: "Inside every layer, saving past keys and values." },
+  sampling: { part: "sampling", step: "settings", label: "At the end, turning scores into the next token." },
+};
 
 export function Page({ tab, info, heading, headingRef, sentence, picture, next, about, analogy, children }: {
   tab: TabId; info?: string; heading?: ReactNode; headingRef?: RefObject<HTMLHeadingElement | null>; sentence: ReactNode; picture: ReactNode; next: ReactNode; children?: ReactNode;
   /** What the page is for in a little more detail, and what it is like. Both go in the last fold. */
   about?: ReactNode; analogy?: ReactNode;
 }) {
+  const place = FLOW_PLACE[tab];
+  const partLine = place ? (partById[place.part as keyof typeof partById]?.line ?? place.label) : null;
+  const openFlow = (e: React.MouseEvent, step: StepId) => {
+    e.preventDefault();
+    window.location.hash = walkHash(step);
+    useLab.getState().setTab("flow");
+  };
   return (
     <>
       <div className="tab-head">
         <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="title-with-info">{heading ?? pageTitle(tab)}{info && <Info term={info} />}</h1>
         <p className="page-sentence">{sentence}</p>
+        {place && (
+          <p className="page-where faint" title={partLine ?? undefined}>
+            {place.label}{" "}
+            <a href={walkHash(place.step)} onClick={(e) => openFlow(e, place.step)}>
+              See it explained in Flow ›
+            </a>
+          </p>
+        )}
       </div>
       <section className="card page-first" aria-label={`${pageTitle(tab)}: the picture`}>
         {picture}

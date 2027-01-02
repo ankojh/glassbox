@@ -184,6 +184,9 @@ a { color: var(--accent); }
 /* ---------- building blocks ---------- */
 /* The frame of a page (shell/Page.tsx): a sentence, a picture with the next thing to do, then folds. */
 .page-sentence { font-size: 15px; color: var(--text); max-width: 68ch; }
+.page-where { font-size: 13px; margin: 2px 0 0; }
+.page-where a { color: var(--accent); text-decoration: none; }
+.page-where a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .page-first { gap: 14px; }
 .page-next .btn.primary { padding: 9px 18px; font-size: 15px; }
 /* Positioned, so its hidden status line scrolls with the page instead of stretching the window. */

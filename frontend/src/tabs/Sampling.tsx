@@ -400,6 +400,9 @@ function ChancesPicture({ rec, loading, error, retry, temp, setTemp, onCommitTem
   greedy: boolean; hasText: boolean;
 }) {
   const rows = useMemo(() => chanceRows(rec, temp), [rec, temp]);
+  const rawTop = rec?.stages?.[0]?.top?.[0] ?? null;
+  const shownTop = rows[0] ?? null;
+  const rawSame = rawTop && shownTop ? (rawTop.id === shownTop.id ? rawTop : (rec?.stages?.[0]?.top ?? []).find((r: any) => r.id === shownTop.id) ?? null) : null;
   const rest = Math.max(0, 1 - rows.reduce((a: number, r: any) => a + r.p, 0));
   return (
     <figure className="samp-pic" data-testid="sampling-picture" aria-label="Chances for the next token">
@@ -407,6 +410,11 @@ function ChancesPicture({ rec, loading, error, retry, temp, setTemp, onCommitTem
         <span>Top chances for the <strong>next token</strong></span>
         {greedy && <span className="pill warn">greedy mode</span>}
       </div>
+      {shownTop && rawSame && Math.abs(shownTop.p - rawSame.p) > 0.005 && (
+        <p className="faint small" style={{ margin: 0 }}>
+          <strong>{Math.round(shownTop.p * 100)}%</strong> with your settings, <strong>{Math.round(rawSame.p * 100)}%</strong> from the model.
+        </p>
+      )}
       {!hasText ? (
         <p className="faint">Write a prompt in “Your text” and press Apply prompt to see the chances.</p>
       ) : error && !rec ? (

@@ -206,7 +206,7 @@ export function PromptPanel({ snapshot, mode }: { snapshot: ControlSnapshot | nu
                   data-dbg-focus={`dbg-tok-${i}`}
                   aria-pressed={debug.selToken === i}
                   title={[
-                    `token #${t.index} · id ${t.id}`,
+                    `token #${t.index + 1} · id ${t.id}`,
                     `text ${JSON.stringify(t.text)} · piece ${JSON.stringify(t.piece)}`,
                     `offsets [${t.offsets[0]}, ${t.offsets[1]}) · rendered [${t.rendered_span[0]}, ${t.rendered_span[1]})`,
                     `source ${t.source}${t.source_span ? ` [${t.source_span[0]}, ${t.source_span[1]})` : ""}`,
@@ -247,13 +247,13 @@ export function PromptPanel({ snapshot, mode }: { snapshot: ControlSnapshot | nu
                     className={`dbg-tok dbg-tok-gen ${debug.selOutputToken === i ? "sel" : ""} ${t.ambiguous_bytes ? "ambiguous" : ""}`}
                     data-dbg-focus={`dbg-outtok-${i}`}
                     aria-pressed={debug.selOutputToken === i}
-                    title={`generated token #${t.index} · uid ${t.uid} · id ${t.id} · position ${fmtNumber(t.position)} · ${t.manual ? "manual" : "sampled"}`}
+                    title={`generated token #${t.index + 1} · uid ${t.uid} · id ${t.id} · position ${fmtNumber(t.position)} · ${t.manual ? "manual" : "sampled"}`}
                     onClick={() => setDebug({ selOutputToken: i })}
                     onFocus={() => setDebug({ focusId: `dbg-outtok-${i}` })}
                   >
                     <span className="dbg-tok-main">{showWs(t.text || t.piece)}</span>
                     <span className="dbg-tok-sub">
-                      #{t.index} · id {t.id}
+                      #{t.index + 1} · id {t.id}
                     </span>
                     <span className="dbg-tok-flags">
                       {t.special && <em>special</em>}
@@ -282,7 +282,7 @@ export function PromptPanel({ snapshot, mode }: { snapshot: ControlSnapshot | nu
             <div className="dbg-inline-detail" aria-label="Selected token details">
               <div className="dbg-subhead">
                 <span>
-                  Selected token #{selTok.index} · id {selTok.id} · <span className="chip-tok">{showWs(selTok.text || selTok.piece)}</span>
+                  Selected token #{selTok.index + 1} · id {selTok.id} · <span className="chip-tok">{showWs(selTok.text || selTok.piece)}</span>
                 </span>
                 <span className="faint">
                   source {selTok.source}
@@ -1282,7 +1282,7 @@ export function OutputPanel({
         <div className="dbg-inline-detail">
           <div className="dbg-subhead">
             <span>
-              Selected generated token #{selOut.index} · uid {selOut.uid} · id {selOut.id} · <span className="chip-tok">{showWs(selOut.text)}</span>
+              Selected generated token #{selOut.index + 1} · uid {selOut.uid} · id {selOut.id} · <span className="chip-tok">{showWs(selOut.text)}</span>
             </span>
             <span className="faint">
               {selOut.manual ? "manual choice" : "sampled"} · position {fmtNumber(selOut.position)}

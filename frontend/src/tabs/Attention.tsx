@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { decode } from "../api";
+import { useFlowLook } from "../flow/useFlowLook";
 import { useApi, useLab, useRun, layerName, layerOf, nLayers, type LabState } from "../store";
 import { Card, Empty, NoPrompt, Explain, Legend, Loading, Seg, Slider, TabHead, ErrorBox } from "../components/ui";
 import { Info } from "../components/Info";
@@ -26,21 +27,6 @@ export function LayerPicker() {
       {reordered && <span className="faint">runs {selLayer + 1} of {n}</span>}
     </div>
   );
-}
-
-/** Pick one head that clearly looks back at an earlier token (avoiding layer 0's sink when possible). */
-function pickClearHead(prevData: any): { slot: number; head: number } | null {
-  const a = decode(prevData);
-  if (!a) return null;
-  const [rows, cols] = a.shape;
-  let best: { slot: number; head: number; v: number } | null = null;
-  for (let r = rows > 1 ? 1 : 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const v = a.data[r * cols + c];
-      if (!best || v > best.v) best = { slot: r, head: c, v };
-    }
-  }
-  return best ? { slot: best.slot, head: best.head } : null;
 }
 
 /** "Layer 10" for the first screen, where a short name would need explaining. */
@@ -78,7 +64,7 @@ function SentenceAttention() {
   return (
     <figure className="attn-pic" data-theme={theme}>
       <div className="attn-head">
-        <span>Looking from <strong>{vis(toks[qPos]?.text ?? "")}</strong> (token #{qPos})</span>
+        <span>Looking from <strong>{vis(toks[qPos]?.text ?? "")}</strong> (token #{qPos + 1})</span>
         <span className="num">
           {layerWords(selLayer, state)} of {n} · head {selHead}
         </span>
@@ -99,7 +85,7 @@ function SentenceAttention() {
                 role="listitem"
                 className={`attn-tok${isSel ? " sel" : ""}`}
                 style={st}
-                title={`#${idx} ${vis(t.text)}: ${pct(w, 1)} attention share — click to look from this token`}
+                title={`#${idx + 1} ${vis(t.text)}: ${pct(w, 1)} attention share — click to look from this token`}
                 onClick={() => select({ selPos: idx })}
               >
                 <span>{vis(t.text)}</span>
@@ -115,7 +101,7 @@ function SentenceAttention() {
         </button>
       )}
       <figcaption className="faint">
-        A head is one of several small searches in each layer. Darker shading and a higher percentage mean this head looks at that token more. The outlined token is the one looking. Click any token to see where it looks. Layers, heads and tokens are counted from 0 here, so token #{qPos} is token {qPos + 1} in Flow.
+        A head is one of several small searches in each layer. Darker shading and a higher percentage mean this head looks at that token more. The outlined token is the one looking. Click any token to see where it looks. Layers and heads are counted from 0; tokens are counted from 1, matching Flow.
       </figcaption>
     </figure>
   );
@@ -197,17 +183,17 @@ function HeadDetail() {
     <div className="col">
       <div className="scroll-x" style={{ maxHeight: 560, overflowY: "auto" }}>
         <Heatmap data={a.data} rows={T} cols={T} range={[0, 1]} rowLabels={toks} colLabels={toks} labelW={80} maxCellW={22} selRow={selPos}
-          tip={(r, c, v) => `query #${r} ${vis(toks[r])} → key #${c} ${vis(toks[c])}\nweight ${pct(v, 2)}`}
+          tip={(r, c, v) => `query #${r + 1} ${vis(toks[r])} → key #${c + 1} ${vis(toks[c])}\nweight ${pct(v, 2)}`}
           onClick={(r) => select({ selPos: r })} />
       </div>
       <Legend ramp="seq" lo="0" hi="1" label="attention weight" />
       {row && (
         <div className="col">
-          <span className="label">Where token #{selPos} <span className="chip-tok">{vis(toks[selPos])}</span> looks in {layerName(selLayer, state)} head {selHead}</span>
+          <span className="label">Where token #{selPos + 1} <span className="chip-tok">{vis(toks[selPos])}</span> looks in {layerName(selLayer, state)} head {selHead}</span>
           <TokenHeat tokens={toks.slice(0, selPos + 1)} values={row.slice(0, selPos + 1)} onClick={(i) => select({ selPos: i })} fmtV={(v) => pct(v, 1)} />
         </div>
       )}
-      <LineChart series={[{ name: "how much this head writes at each position", values: data.out_norm }]} height={110} xLabels={toks.map((_t, i) => String(i))} onClickX={(i) => select({ selPos: i })} selX={selPos} />
+      <LineChart series={[{ name: "how much this head writes at each position", values: data.out_norm }]} height={110} xLabels={toks.map((_t, i) => String(i + 1))} onClickX={(i) => select({ selPos: i })} selX={selPos} />
     </div>
   );
 }
@@ -289,14 +275,14 @@ function RopeView() {
   const c = decode(data.contrib)!;
   const [T, F] = c.shape;
   return (
-    <Card title="Inside one attention score: RoPE frequencies" info="rope_frequency" hint={`query #${pos} · ${layerName(selLayer, state)} head ${selHead}`}>
+    <Card title="Inside one attention score: RoPE frequencies" info="rope_frequency" hint={`query #${pos + 1} · ${layerName(selLayer, state)} head ${selHead}`}>
       <p className="muted small">
         The score between a query and a key is a sum over {F} rotating pairs of numbers (RoPE <Info term="rope" />). Each row below is one key token, each column one frequency pair (fast on the left, slow on the right).
         Orange pushes attention toward that key, blue pushes it away.
       </p>
       <div className="scroll-x" style={{ maxHeight: 420, overflowY: "auto" }}>
         <Heatmap data={c.data} rows={T} cols={F} ramp="div" symmetric cellH={14} maxCellW={20} rowLabels={toks.slice(0, T)} labelW={80}
-          tip={(r, f, v) => `key #${r} ${vis(toks[r])} · pair ${f} (wavelength ${fmt(data.wavelengths[f], 1)} tokens)\ncontribution ${fmt(v, 3)}`}
+          tip={(r, f, v) => `key #${r + 1} ${vis(toks[r])} · pair ${f} (wavelength ${fmt(data.wavelengths[f], 1)} tokens)\ncontribution ${fmt(v, 3)}`}
           onClick={(r) => select({ selPos: r })} />
       </div>
       <LineChart series={[{ name: "wavelength in tokens", values: data.wavelengths }]} log height={120} xLabels={data.wavelengths.map((_: any, i: number) => String(i))} yFormat={(v) => fmt(v, 0)} />
@@ -318,7 +304,7 @@ function Intervene() {
   const li = layerOf(selLayer, state);
   const layer = scope === "all" ? "all" : li;
   return (
-    <Card title="Intervene on attention" info="ablation" hint={`target: ${layerName(selLayer, state)} head ${selHead}${selPos !== null ? ` · token #${selPos}` : ""}`}>
+    <Card title="Intervene on attention" info="ablation" hint={`target: ${layerName(selLayer, state)} head ${selHead}${selPos !== null ? ` · token #${selPos + 1}` : ""}`}>
       <div className="row">
         <span className="label-row" style={{ width: 130 }}><span className="label">Head ablation</span><Info term="ablation" /></span>
         <Seg value={mode} onChange={setMode} label="Ablation mode" info={mode === "mean" ? "mean_ablation" : "zero_ablation"} options={[{ v: "zero", l: "zero" }, { v: "mean", l: "mean" }, { v: "scale", l: "scale" }]} />
@@ -338,7 +324,7 @@ function Intervene() {
       </div>
       {selPos !== null && (
         <div className="row">
-          <span className="label" style={{ width: 130 }}>Token #{selPos}</span>
+          <span className="label" style={{ width: 130 }}>Token #{selPos + 1}</span>
           <button className="btn sm" onClick={() => act("/interventions", { type: "attn_block", layer, keys: [selPos] })}>Block all heads from seeing it</button>
           <button className="btn sm" onClick={() => act("/interventions", { type: "attn_force", layer: li, heads: [selHead], key: selPos })}>Force head {selHead} to look only at it</button>
         </div>
@@ -352,20 +338,11 @@ function Intervene() {
 }
 
 export function Attention() {
-  const { state, selLayer, selHead, select } = useLab();
+  const { state, selLayer, selHead } = useLab();
   const info = useLab((s) => s.info);
-  const tourId = useLab((s) => s.lesson);
   const { special } = useModelShape();
   const [showLayer, setShowLayer] = useState(false);
-  const pickedHead = useLab((s) => s.pickedHead);
-  const { data: headsSummary } = useApi<any>(!info?.arch?.state?.enabled && !special && state?.tokens.length ? "/heads" : null);
-
-  // Pick one clear head on first load unless a lesson or reader already picked one.
-  useEffect(() => {
-    if (pickedHead || tourId !== null || !headsSummary) return;
-    const best = pickClearHead(headsSummary.prev);
-    if (best) select({ selLayer: best.slot, selHead: best.head });
-  }, [headsSummary, tourId, pickedHead, select]);
+  useFlowLook(!info?.arch?.state?.enabled && !special && Boolean(state?.tokens.length));
 
   if (info?.arch?.state?.enabled) {
     const s = info.arch.state;
