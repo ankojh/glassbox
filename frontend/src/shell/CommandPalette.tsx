@@ -16,6 +16,7 @@ import {
   partToHash,
 } from "../flow/glass/parts";
 import { partEntry, termEntry, whereLabel } from "../flow/glass/search";
+import { SHORT_HASH } from "../flow/walk/plan";
 import { closestTopics, conceptEntry, glossaryEntry, lessonEntry, operationEntry } from "../lib/catalog";
 import { CALLED, rankBy, type SearchEntry } from "../lib/search";
 import { CONCEPTS } from "../concepts";
@@ -115,6 +116,14 @@ export function commandItems(arch: any, special: ModelShape["special"], operatio
     desc: "Every part and term in alphabetical order, with one plain line and a link.",
     find: { names: ["A to Z"], aliases: ["glossary index", "directory", "list of parts and terms"] },
     run: () => openFlowHash("#flow/a-z"),
+  });
+  out.push({
+    id: "flow:short",
+    group: "Tabs",
+    title: "Open Flow: Short walk (12 stops)",
+    desc: "Twelve stops around the 3D world, from your text to the next token.",
+    find: { names: ["Short walk", "12-stop walk"], aliases: ["short walk", "12 stops", "3D walk", "quick walk"] },
+    run: () => openFlowHash(SHORT_HASH),
   });
   for (const t of DESTINATIONS) {
     out.push({

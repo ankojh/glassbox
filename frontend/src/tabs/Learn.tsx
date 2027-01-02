@@ -14,7 +14,7 @@ import { ChallengeBox, OpMath } from "../lessons/LessonUi";
 import { LESSONS } from "../tour/lessons";
 import { openLesson, useLessonWait } from "../tour/actions";
 import { useUi } from "../shell/store";
-import { WALK_HASH, savedStep, walkHash } from "../flow/walk/plan";
+import { SHORT_HASH, WALK_HASH, savedStep, walkHash } from "../flow/walk/plan";
 import { LearnPath } from "./LearnPath";
 
 type Filter = "all" | "operations" | "glossary" | "concepts" | "lessons";
@@ -257,6 +257,7 @@ export function Learn() {
           <a className="btn primary" data-testid="learn-walk" href={walkHash("job")}>Start from the beginning</a>
           {started && <a className="btn" data-testid="learn-resume" href={WALK_HASH}>Continue where you left off</a>}
           <span className="learn-more">
+            <a data-testid="learn-short" href={SHORT_HASH}>Short walk (12 stops)</a>
             <a data-testid="learn-start" href="#flow/transformer">Transformer map</a>
             <button type="button" className="link-btn" data-testid="learn-tour" onClick={() => setTab("tour")}>Hands-on lessons</button>
           </span>

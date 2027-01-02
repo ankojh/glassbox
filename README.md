@@ -41,8 +41,8 @@ Something went wrong? See [Troubleshooting](docs/technical-reference.md#troubles
 This takes about five minutes. You will watch the model pick a token, switch a part of it off, and teach it something new. The numbers here are from the default model and text. Yours may differ slightly.
 
 1. Open Glassbox. It starts in **Flow** with the text “Write one short sentence about the ocean.” The list shows what could come next. “The” has the highest chance, about 83%.
-2. Press the blue button, or the right arrow key, to go through the steps. Each one says why it is needed and what happens. To skip ahead, press chapter 8, **Go round**.
-3. On that step, press **Add the token**. “The” joins the reply, and the model now guesses the token after it: “ocean”.
+2. Press the blue button, or the right arrow key, to go through the 12 stops of the short walk. Open **Look closer** on any stop to jump into the detailed steps, or pick **Every step** for all 44.
+3. On the last stop, press **Add the token**. “The” joins the reply, and the model now guesses the token after it: “ocean”.
 4. Open **Tinker → Surgery** and press **Switch off word order**. The model is no longer told where each token stands. The chance of “ocean” falls from about 80% to about 2%, shown before and now.
 5. Press **Switch word order back on**. The change is gone.
 6. Open **Tinker → Training** and press **Teach it this sentence**. After about ten seconds you see the model’s answer to one question before and after. **Undo** puts its numbers back.
@@ -57,7 +57,7 @@ Most pages open the same way: one sentence, one picture and one button. The rest
 
 | Menu | Page | What it is for |
 | :--- | :--- | :--- |
-| Top bar | **Flow** | Follow one prediction from your text to the next token. Two views of it: **Step by step** and **Map**. [More](docs/technical-reference.md#flow-step-by-step-path) |
+| Top bar | **Flow** | Follow one prediction from your text to the next token. Three views of it: **Short walk** (12 stops in 3D), **Every step** and **Map**. [More](docs/technical-reference.md#flow-step-by-step-path) |
 | Top bar | **Debug** | Run the model one small calculation at a time and look inside. Jump ahead, go back, stop where you choose, open any table of numbers and edit it in a side copy |
 | Explore | **Overview** | A map of the whole model. Below it, its design and size, the model picker, your private workspace and files, and **Compare two models** |
 | Explore | **Tokens** | How text is cut into tokens and numbered, the vocabulary and the chat template |
@@ -96,7 +96,7 @@ The tools sit in closed sections below the picture. Those under **Look inside a 
 
 ### How long is the walk in Flow?
 
-There are 45 possible steps in 8 chapters, and you see the ones that fit your model and text. The default model with the default chat text shows 44. The same model with plain text shows 43, because there is no chat format to explain. Small or different models show fewer. See [the counts](docs/technical-reference.md#flow-step-by-step-path).
+The **Short walk** has 12 stops in 3D (`#flow/short`). Under **Every step**, there are 45 possible steps in 8 chapters, and you see the ones that fit your model and text. The default model with the default chat text shows 44. The same model with plain text shows 43, because there is no chat format to explain. Small or different models show fewer. See [the counts](docs/technical-reference.md#flow-step-by-step-path).
 
 ## Where the numbers come from
 

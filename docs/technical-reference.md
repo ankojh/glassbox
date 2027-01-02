@@ -239,9 +239,11 @@ unchanged when lesson/layout features are inactive.
 
 ## Flow (step-by-step path)
 
-Opening **Flow** (`#flow`) starts a guided, step-by-step walk through one real prediction on the active model and prompt — from the task and tokens, through one layer's attention and MLP, across the rest of the layers, and out to sampling, appending, KV caching, stopping, and a one-sentence recap. The numbers come from the server for your text, each step shows *Why it is needed*, *What happens*, and an optional *The exact numbers* fold.
+Opening **Flow** (`#flow`) starts fresh visitors on the **Short walk** (`#flow/short`, `#flow/short/<stop>`): 12 stops around the 3D world (`job`, `tokens`, `numbers`, `alone`, `layers`, `look`, `add`, `think`, `every`, `compare`, `pick`, `again`). Each stop's **Look closer** fold links to its matching full steps, and **← Back to the short walk** stays while you move through full steps and after a reload (`sessionStorage` key `glassbox.flow.fromShort`), clearing when you choose **Every step** or go back.
 
-The walk has **45 possible steps** in 8 chapters (`frontend/src/flow/walk/plan.ts`) and shows the ones that apply. No model has all 45, because learned positions and RoPE each have their own step.
+**Every step** (`#flow/walk`, `#flow/walk/<step>`) follows one real prediction step by step — from the task and tokens, through one layer's attention and MLP, across the rest of the layers, and out to sampling, appending, KV caching, stopping, and a one-sentence recap. The numbers come from the server for your text, each step shows *Why it is needed*, *What happens*, and an optional *The exact numbers* fold.
+
+**Every step** has **45 possible steps** in 8 chapters (`frontend/src/flow/walk/plan.ts`) and shows the ones that apply. No model has all 45, because learned positions and RoPE each have their own step.
 
 | Loaded model and text | Steps shown |
 |---|---|
@@ -254,7 +256,9 @@ The walk has **45 possible steps** in 8 chapters (`frontend/src/flow/walk/plan.t
 
 The walk opens the layer with the clearest look at your text, so for a mixture-of-experts model the count can change with the text; it also changes when you switch parts off in Surgery. A link to a step that does not apply opens the next one that does.
 
-From any step you can open the **Map** (`#flow/transformer`) from the Menu, or click **Everything about … ›** on any step to open that part's full page and jump straight back to your exact step. An old `#flow/glass` link opens the Every layer step. Your last step is remembered in the URL (`#flow/walk/<step>`) and in local storage.
+From any step you can open the **Short walk** (`#flow/short`) or the **Map** (`#flow/transformer`), or click **Everything about … ›** on any step to open that part's full page and jump straight back to your exact step. An old `#flow/glass` link opens the Every layer step. Your chosen mode and last place are remembered in the URL and in `localStorage` (`glassbox.flow.mode`, `glassbox.flow.short`, `glassbox.flow.step`).
+
+Reader-facing pages (Flow, the side panel, Attention, MLP, Residual and Debug) count tokens from 1; layers and heads stay counted from 0 (0 to 29 and 0 to 8 on SmolLM2-135M). KV cache labels `slot (from 0)`, `position (from 0)` and `context index (from 0)`. Attention and MLP open on Flow's clearest look (`clearestLook`) unless you pick another layer or head or a lesson is active.
 
 ## What each page shows and changes
 
@@ -262,7 +266,7 @@ The app has 18 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Lea
 
 | Page | You can see | You can change |
 |---|---|---|
-| Flow | step-by-step walk (`#flow`), transformer map (`#flow/transformer`), and full part pages (`#flow/a-z`) | prompt, layer/head to inspect, sampling settings, and step-specific live controls |
+| Flow | 12-stop short walk in 3D (`#flow/short`), every step (`#flow/walk`), transformer map (`#flow/transformer`), and full part pages (`#flow/a-z`) | prompt, layer/head to inspect, sampling settings, and step-specific live controls |
 | Debug | a picture of where the run is, one real operation at a time; in folds: the exact numbers of the step, the text, the output and sampler, recorded steps, tensor slices and charts, 3D, before/after comparison of an edit, the activity log | where to pause (step, run until, breakpoints, bookmarks), settings for a new run, and reversible edits in a side copy that leave the main run untouched. While a run is open, other pages cannot edit or generate |
 | Overview | a map of the whole model with your text’s own numbers, architecture, parameter counts, 3D activation skyline, two models compared on the same input | the loaded model (load, swap, unload), files in your private workspace |
 | Tokens | tokenizer, BPE merges step by step, vocabulary, chat template | template, positions, attention masking, insert by id |
@@ -278,7 +282,7 @@ The app has 18 destinations (`frontend/src/shell/sections.ts`). Flow, Debug, Lea
 | Model builder | parameter and memory estimates before you build, operation shapes, encoder and cross-attention, state-space and mixture-of-experts workbenches | the design of a tiny model; create, save and reload it |
 | Training | see the table below | the model's weights, from text |
 | Experiments | how much each of your tokens mattered for the guess, measured by hiding it; then see the table below | hide a token and see the new guess; mostly isolated runs that leave your workspace alone |
-| Learn | 5 worked examples with formulas, assumptions and common mistakes, each labelled “from the loaded model”, “preview” or “fixed example”; 191 glossary entries, concepts, and an index of tools and lessons | resettable challenges |
+| Learn | 5 worked examples with formulas, assumptions and common mistakes, each labelled “from the loaded model”, “preview” or “fixed example”; 193 glossary entries, concepts, and an index of tools and lessons | resettable challenges |
 | Guided tour | 17 lessons, with steps ticked from what the app measures | your workspace, until you press **Restore my workspace** |
 
 Every page under Explore and Tinker, and Debug, is built from `Page` and `Fold` in `frontend/src/shell/Page.tsx`: one sentence, one picture and one main button, then the tools in folds that load when they are first opened. The sizes and wording rules are checked by `frontend/tests/`. The tools of Training and Experiments:
