@@ -3,8 +3,8 @@ import { decode } from "../../api";
 import { useLab } from "../../store";
 import { layerName } from "../layerOrder";
 import { useDetail } from "../glass/attnShared";
-import { answerOf, piecesOf, type Answer, type Looks, type Piece } from "../glass/moments";
-import { quotedWord } from "../glass/partShared";
+import { answerOf, isPart, piecesOf, type Answer, type Looks, type Piece } from "../glass/moments";
+import { isBreak, quotedWord } from "../glass/partShared";
 import type { FlowActs } from "../glass/outShared";
 import type { PartId } from "../glass/parts";
 import type { InsideData, Journey, KeyRow, MatchData, OpenMlp, MlpData, OutData } from "../journey/data";
@@ -29,8 +29,10 @@ export type SpaceData = {
 };
 
 export type StepView = {
+  /** Short plain name shown first in the step list (falls back to `term`). */
+  plain?: (W: Walk) => string;
   term: (W: Walk) => string;
-  head: (W: Walk) => [string, string];
+  head: (W: Walk) => [string, ReactNode];
   why: (W: Walk) => ReactNode;
   what: (W: Walk) => ReactNode;
   /** Names a control that holds “why” and “what”, for a step whose picture says enough at first. */
@@ -64,8 +66,10 @@ export type Walk = Omit<Controls, "sel"> & {
   T: number; pos: number; layers: number; dim: number; vocab: number;
   /** Effective context length limit (learned table or arch effective_context_limit / max_position_embeddings). */
   contextLimit?: number | null;
-  /** The asking token: always the last one. `me` is its quoted name. */
+  /** The asking token: always the last one. `me` is its quoted name; `last` is the reader-friendly phrase. */
   me: string;
+  last: string;
+  lastIsBreak: boolean;
   /** Names of the opened layer and head. */
   layer: string; lastLayer: string;
   ins: InsideData | null; more: AttnWalk | null; error: string | null;
@@ -77,6 +81,25 @@ export type Walk = Omit<Controls, "sel"> & {
   space: SpaceData | null; mlp: OpenMlp | null; mlpStatus: MlpStatus; out: OutData | null;
   answer: Answer;
 };
+
+export function ordinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+}
+
+/** Reader-friendly phrase for the token that guesses next: never puts a raw “↵” in titles or buttons. */
+export function lastTokenPhrase(text: string, special = false): string {
+  if (isBreak(text) || isPart(text) || special) return "the last token";
+  if (/^ +$/.test(text)) return text.length === 1 ? "the last token (a space)" : `the last token (${text.length} spaces)`;
+  return `the last token, ${quotedWord(text)}`;
+}
+
+/** One short line explaining 0-based layer numbering for the currently loaded model. */
+export function layerZeroText(W: Pick<Walk, "layer" | "layers" | "opened">): string {
+  if (W.layers <= 1) return "Counting starts at 0, so layer 0 is the only layer.";
+  return `Counting starts at 0, so layer ${W.layer} is the ${ordinal(W.opened.slot + 1)} of ${W.layers}.`;
+}
 
 export function useSketch(j: Journey) {
   const arch = useLab((s) => s.info?.arch) as Record<string, any> | undefined;
@@ -163,10 +186,13 @@ export function useWalk(j: Journey, opened: Opened, requested: StepId, sketch: R
 
   const rawLimit = Number(arch?.effective_context_limit ?? arch?.max_position_embeddings ?? 0);
   const contextLimit = j.full ?? (Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : null);
-  const last = flow.tokens[pos].text;
+  const lastTok = flow.tokens[pos];
+  const last = lastTok.text;
   return {
     ...reader, j, has, steps, step, pieces, looks, opened, T, pos, layers: j.nLayers, dim: j.dim, vocab: j.vocab, contextLimit,
     me: quotedWord(last),
+    last: lastTokenPhrase(last, lastTok.special),
+    lastIsBreak: isBreak(last),
     layer: layerName(flow.layers, opened.slot), lastLayer: layerName(flow.layers, j.nLayers - 1),
     ins, more: far && !more?.empty ? more : null,
     error: j.detailError ?? (far && !more ? moreError : null) ?? (chapter === "look" && !match ? matchError : null)

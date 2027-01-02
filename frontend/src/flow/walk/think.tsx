@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Info } from "../../components/Info";
 import { decode } from "../../api";
 import { curveOf, decimalsFor, placesFor } from "../glass/mlpShared";
 import { percent } from "../glass/moments";
@@ -763,6 +764,7 @@ function FoldExact({ W }: Props) {
 
 export const views: Views = {
   think: {
+    plain: () => "Think on its own",
     term: () => "MLP",
     lead: true,
     fold: "Why does each token think on its own?",
@@ -778,7 +780,7 @@ export const views: Views = {
     what: (W) => (
       <>
         The layer {W.ins?.mlp.norm.enabled && "levels each list again and "}checks each token’s own notes for patterns.
-        This part is called the <b>MLP</b>.{" "}
+        This part is called the <b><Info term="mlp">MLP</Info></b>.{" "}
         {W.has.neurons
           ? "It runs the same set of detectors on each token."
           : W.ins?.mlp.kind === "other"
@@ -787,7 +789,6 @@ export const views: Views = {
       </>
     ),
     next: (W) => (W.has.neurons ? "Why so many detectors?" : "How does the result get into the notes?"),
-    value: (W) => `Layer ${W.layer}`,
     picture: Think,
     exact: ({ ins, me, T }) =>
       ins && (
@@ -822,12 +823,11 @@ export const views: Views = {
     ),
     what: (W) => (
       <>
-        Each detector, called a <b>neuron</b>, has its own row of learned numbers. Multiply each note by its partner in
+        Each detector, called a <b><Info term="neuron">neuron</Info></b>, has its own row of learned numbers. Multiply each note by its partner in
         that row and add up. {gated(W) ? "Gated models compute a second sum from another table at the same time." : "The result tells us how closely the notes fit that pattern."}
       </>
     ),
     next: () => "What should get through?",
-    value: ({ mlp }) => (mlp ? `×${+(mlp.width / mlp.d_model).toFixed(1)}` : null),
     picture: Widen,
     exact: (W) => (W.mlp ? <WidenSum W={W} m={W.mlp} /> : null),
   },
@@ -868,11 +868,6 @@ export const views: Views = {
       );
     },
     next: () => "Which neurons answered?",
-    value: (W) => {
-      if (!W.mlp) return null;
-      const active = resolveNeuron(W.mlp, decodeMlp(W.mlp), W.j.neuron);
-      return active.act === null ? null : short(active.act);
-    },
     picture: Bend,
     exact: (W) => <BendExact W={W} />,
   },
@@ -950,7 +945,6 @@ export const views: Views = {
       </>
     ),
     next: (W) => (W.layers > 1 ? "Why go through more than one layer?" : "What did the layer collect?"),
-    value: ({ dim }) => count(dim) + " notes",
     picture: Fold,
     exact: (W) => <FoldExact W={W} />,
   },

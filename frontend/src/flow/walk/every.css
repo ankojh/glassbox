@@ -1,4 +1,4 @@
-.w-visual:has(.we-screen) .w-steps { display: none; }
+.w-visual:has(.we-screen) .w-steps-fold { display: none; }
 .we-screen { display: grid; gap: 20px; min-width: 0; }
 .we-screen p, .we-screen h2, .we-screen h3 { margin: 0; }
 .we-screen button { font: inherit; }

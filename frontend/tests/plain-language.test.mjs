@@ -157,7 +157,7 @@ test("the first diagram links the prompt, the empty slot, and ranked chances", (
     li.match(/<b>([^<]+)<\/b>/)?.[1],
     li.match(/<strong>([^<]+)<\/strong>/)?.[1],
   ]);
-  assert.deepEqual(rows, [["mat", "72%"], ["floor", "15%"], ["rug", "0.42%"]]);
+  assert.deepEqual(rows, [["mat", "72%"], ["floor", "15%"], ["rug", "under 1%"]]);
   const visible = text(html);
   assert.match(visible, /Only chances\. The slot is still empty\./);
   assert.match(visible, /Token\s*: a word, part of a word or punctuation\./);

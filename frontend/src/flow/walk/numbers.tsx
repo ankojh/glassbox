@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Info } from "../../components/Info";
 import { api, decode, staleDetail } from "../../api";
 import { percent } from "../glass/moments";
 import { cleanWord, isBreak, namedWord, quotedWord } from "../glass/partShared";
@@ -17,7 +18,7 @@ import { EmbeddingSlice3D, NotesPicture, SpacePicture, type SpacePick } from "./
 const num = (n: number) => n.toLocaleString();
 const short = (x: number) => fmtSigned(x, 4);
 const chosen = ({ j }: Walk) => j.flow.tokens[j.tokIdx];
-const chance = (p: number) => (p > 0 && p < 0.01 ? Number((100 * p).toPrecision(2)) + "%" : percent(p));
+const chance = (p: number) => percent(p);
 const formatPieces = (pieces: number[], max = 6) => {
   const labels = pieces.map((n) => `#${n}`);
   return labels.length <= max ? labels.join(", ") : `${labels.slice(0, max).join(", ")}, … (+${labels.length - max} more)`;
@@ -858,7 +859,7 @@ export const views: Views = {
       const last = j.turns?.at(-1);
       return (
         <>
-          The app marks each turn with the speaker’s name. This pattern is the <b>chat template</b>.{" "}
+          The app marks each turn with the speaker’s name. This pattern is the <b><Info term="chat_template">chat template</Info></b>.{" "}
           {last?.closed ? (
             "The last turn already has an end marker, so it’s complete."
           ) : (
@@ -897,7 +898,7 @@ export const views: Views = {
       const c = tally(originsOf(W.j.flow, W.j.turns));
       return W.has.byteOnly ? (
         <>
-          This model has no word-joining rules: each ordinary letter, space and punctuation mark is its own <b>token</b> (one byte).{" "}
+          This model has no word-joining rules: each ordinary letter, space and punctuation mark is its own <b><Info term="token">token</Info></b> (one byte).{" "}
           {W.has.chat ? (
             <>
               Of the <b>{num(W.T)}</b> tokens in this chat, <b>{num(c.you)}</b> come from you. The rest include the marks
@@ -911,7 +912,7 @@ export const views: Views = {
         </>
       ) : (
         <>
-          A word can stay whole or split into smaller pieces, depending on the tokenizer. Each piece is a <b>token</b>, and
+          A word can stay whole or split into smaller pieces, depending on the tokenizer. Each piece is a <b><Info term="token">token</Info></b>, and
           punctuation counts too. Many tokenizers learn where to split with byte-pair encoding, or <b>BPE</b>.{" "}
           {W.has.chat ? (
             <>
@@ -944,12 +945,11 @@ export const views: Views = {
     ),
     what: (W) => (
       <>
-        Each token has a fixed number in the model’s dictionary, its <b>token ID</b>. Here{" "}
+        Each token has a fixed number in the model’s dictionary, its <b><Info term="token_id">token ID</Info></b>. Here{" "}
         <b>{chipText(chosen(W).text)}</b> is always number <b>{num(chosen(W).id)}</b>.
       </>
     ),
     next: (W) => "What does " + num(chosen(W).id) + " tell us about " + W.name(W.j.tokIdx) + "?",
-    value: (W) => num(chosen(W).id),
     picture: Ids,
     exact: (W) => (
       <>
@@ -992,7 +992,6 @@ export const views: Views = {
       </>
     ),
     next: () => "What kind of numbers would do that?",
-    value: (W) => (W.space?.near[0] ? quotedWord(W.space.near[0].text) : null),
     picture: Neighbours,
     exact: (W) => (
       <>
@@ -1014,7 +1013,7 @@ export const views: Views = {
       "One ID gives a token an address. A whole list of numbers gives the model room to describe it in many ways at once.",
     what: (W) => (
       <>
-        ID <b>{num(chosen(W).id)}</b> picks one row in a table. That list is the <b>embedding</b> for{" "}
+        ID <b>{num(chosen(W).id)}</b> picks one row in a table. That list is the <b><Info term="embedding">embedding</Info></b> for{" "}
         {W.name(W.j.tokIdx)}. Training set these numbers, nudging them a little after each guess to fit its text better. They stay fixed while the model writes.
       </>
     ),
@@ -1058,7 +1057,6 @@ export const views: Views = {
         : W.has.several
           ? "And the other tokens?"
           : "Where does this list go?",
-    value: (W) => (W.space ? percent(W.space.kept) + " kept" : null),
     picture: Space,
     exact: (W) => (
       <>
@@ -1111,7 +1109,7 @@ export const views: Views = {
       <>
         The model needs somewhere to keep what it learns about {W.has.several ? "each token" : "this token"}.{" "}
         {W.layers > 0 && "Each layer reads the notes and adds to them."} This running record is the{" "}
-        <b>residual stream</b>.
+        <b><Info term="residual_stream">residual stream</Info></b>.
       </>
     ),
     what: (W) => (
@@ -1121,7 +1119,7 @@ export const views: Views = {
         follow the notes for the very last token, <b>{namedWord(W.j.last.text)}</b>, to see how the next guess is made.
       </>
     ),
-    next: (W) => (W.has.attention ? "What does " + W.me + " know right now?" : "Which list makes the guess?"),
+    next: (W) => (W.has.attention ? `What does ${W.last} know right now?` : "Which list makes the guess?"),
     value: (W) => many(W.T, "list"),
     picture: Notes,
     exact: (W) => (

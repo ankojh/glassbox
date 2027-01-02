@@ -418,7 +418,7 @@ export const views: Views = {
     lead: true,
     fold: "Why go through more than one layer?",
     head: (W) => ["Every layer.", W.layers === 1 ? "The same two moves, once." : `The same two moves, ${W.layers} times.`],
-    why: (W) => <>A layer can only ask about what’s already in the notes. To use the clues {W.me} just gathered in a new search takes another layer.</>,
+    why: (W) => <>A layer can only ask about what’s already in the notes. To use the clues {W.last} just gathered in a new search takes another layer.</>,
     what: () => <>Each layer looks back, then thinks, using its own tables. The bars show what the model would answer if it stopped there.</>,
     next: () => "How does a list become a token?",
     picture: EveryLayer,

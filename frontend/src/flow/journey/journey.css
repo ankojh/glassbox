@@ -13,6 +13,7 @@
 
 .jr-quiz { border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 10px 14px 12px; display: grid; gap: 8px; justify-items: start; min-width: 0; margin: 0; }
 .jr-quiz legend { font-weight: 600; font-size: 13px; padding: 0 6px; }
+.jr-quiz legend.w-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .jr-quiz .btn { white-space: normal; text-align: left; min-width: 24px; }
 .jr-quiz .right { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
 .jr-quiz .wrong { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }

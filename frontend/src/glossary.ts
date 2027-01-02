@@ -412,6 +412,12 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
     example: "In layer 29 of SmolLM2-135M, on “The capital of France is”, “ is” puts 65% of its average attention on “The” and 8% on “ France”.",
     learn: "attention",
   },
+  score: {
+    title: "Score (attention)",
+    what: "A single number measuring how well a token's query matches an earlier token's key, before turning the row into percentages.",
+    why: "Higher scores turn into larger attention shares after softmax; a masked future token gets no share at all.",
+    learn: "attention",
+  },
   gqa: {
     title: "Grouped-query attention (GQA)",
     what: "Groups of query heads share the same keys and values. In SmolLM2-135M, 9 query heads share 3 key/value heads, 3 to a group.",

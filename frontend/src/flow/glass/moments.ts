@@ -55,7 +55,17 @@ export function piecesOf(flow: FlowData, turns: Turn[] | null, all: boolean, lab
 export type Looks = { at: (slot: number, i: number) => number; head: (slot: number, i: number) => number | null };
 
 export const percent = (p: number) =>
-  p >= 0.995 ? "99%+" : p > 0 && p < 0.005 ? "under 1%" : `${Math.round(p * 100)}%`;
+  !Number.isFinite(p) ? "–" : p <= 0 ? "0%" : p > 1.005 ? `${Math.round(p * 100)}%` : p >= 0.995 ? "99%+" : p < 0.005 ? "under 1%" : `${Math.round(p * 100)}%`;
+
+/** Shared chance formatter: whole percent by default, or one digit across a picture comparing small chances. */
+export const formatChance = (p: number, digits: 0 | 1 = 0) => {
+  if (!Number.isFinite(p)) return "–";
+  if (p <= 0) return "0%";
+  if (p > 1.005) return `${digits === 1 ? (p * 100).toFixed(1) : Math.round(p * 100)}%`;
+  if (p >= 1) return "100%";
+  if (digits === 1) return p < 0.0005 ? "under 0.1%" : p >= 0.9995 ? "99.9%+" : `${(p * 100).toFixed(1)}%`;
+  return percent(p);
+};
 
 export type Answer = {
   text: string; id: number; ends: boolean; favourite: boolean;

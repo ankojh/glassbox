@@ -1,8 +1,9 @@
 import { useState, type CSSProperties } from "react";
+import { Info } from "../../components/Info";
 import { percent } from "../glass/moments";
 import { cleanWord, namedWord } from "../glass/partShared";
 import { layerName } from "../layerOrder";
-import type { Walk, Views } from "./data";
+import { layerZeroText, type Walk, type Views } from "./data";
 import { fmtSigned } from "./math";
 import { saysSomething } from "./plan";
 import { AlonePicture3D, LayerPlan3D, NeededPicture3D, type LayerOp } from "./problem3d";
@@ -612,8 +613,8 @@ export const views: Views = {
     fold: "Why does it need the others?",
     why: (W) => (
       <>
-        {W.me} has to help guess what comes next. But each earlier token still has its own notes,
-        and {W.me} can’t read them yet.
+        {W.last} has to help guess what comes next. But each earlier token still has its own notes,
+        and {W.last} can’t read them yet.
       </>
     ),
     what: () =>
@@ -644,14 +645,14 @@ export const views: Views = {
       ),
     what: (W) => (
       <>
-        Looking back is called <b>attention</b>. The part that thinks is called the <b>MLP</b>{" "}
+        Looking back is called <b><Info term="attention">attention</Info></b>. The part that thinks is called the <b><Info term="mlp">MLP</Info></b>{" "}
         (multi-layer perceptron), a small network that works on each token by itself.{" "}
         {normNote(W)}Both add to the original list entry by entry.{" "}
         {W.layers === 1 ? (
           "This model has just one layer."
         ) : (
           <>
-            Each token goes through <b>{W.layers} layers</b> like this, from the bottom up.
+            Each token goes through <b><Info term="layer">{W.layers} layers</Info></b> like this, from the bottom up.
           </>
         )}
       </>
@@ -722,17 +723,16 @@ export const views: Views = {
           : `Layer ${W.layer}`,
     head: (W) => [
       W.layers > 1 ? "Up through the layers." : "Inside one layer.",
-      W.has.several ? `What does ${W.me} find?` : "One token can look at itself.",
+      W.has.several ? `What does ${W.last} find?` : "One token can look at itself.",
     ],
     lead: true,
     fold: "Why so many layers, and why stop here?",
     why: (W) =>
       W.layers === 1
         ? "This layer has one chance to add to the notes before the model makes its guess."
-        : "Each layer gets the notes the last one left behind. As those notes change, the next layer can look for something different.",
+        : <>Each layer gets the notes the last one left behind. As those notes change, the next layer can look for something different. {layerZeroText(W)}</>,
     what: stop,
     next: (W) => `What happens inside layer ${W.layer}?`,
-    value: (W) => share(W.opened.w),
     picture: ({ W }) => <Climb W={W} key={W.j.flow.tokens.map((t) => t.id).join(",")} />,
     exact: (W) => (
       <>

@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
+import { Info } from "../../components/Info";
 import { decode } from "../../api";
 import { useLab } from "../../store";
 import { useDetail } from "../glass/attnShared";
-import { percent } from "../glass/moments";
+import { formatChance, percent } from "../glass/moments";
 import {
   afterSettings,
   candidateOf,
@@ -67,11 +68,7 @@ const pickLabel = (W: Walk) =>
   W.answer?.ends ? "the end marker" : ready(W) ? namedWord(ready(W)!.text) : "the next token";
 const tail = (text: string, n: number) => (Array.from(text).length > n ? "…" + Array.from(text).slice(-n).join("") : text);
 
-/** The model's own leader compared with what the first page showed (rounded percent). */
-function exactAndRounded(p: number) {
-  const exact = odds(p), round = percent(p);
-  return { exact, round, differs: exact !== round };
-}
+const displayPct = (p: number, small = false) => formatChance(p, small ? 1 : 0);
 
 /** Read a decoded score payload into the three aligned vectors, safely. */
 function readScoreVectors(s: OutData["score"]) {
@@ -388,10 +385,10 @@ function Chances({ W, temperature }: Props & { temperature?: number }) {
   const rest = Math.max(0, 1 - shownSum);
   const others = Math.max(0, W.vocab - shown.length);
   const top = topRow(W);
-  const pay = top ? exactAndRounded(top.p) : null;
+  const small = Boolean(top && top.p < 0.1);
   return (
     <div className="wc-chances">
-      {!trial && top && pay && (
+      {!trial && top && (
         <div className="wc-pair wc-payoff">
           <div>
             <small>Score (logit) · {quotedWord(top.text)}</small>
@@ -399,8 +396,8 @@ function Chances({ W, temperature }: Props & { temperature?: number }) {
           </div>
           <span aria-hidden="true">→</span>
           <div>
-            <small>Model’s chance{pay.differs ? ` (${pay.round} rounded)` : ""}</small>
-            <em className="wc-warm">{pay.exact}</em>
+            <small>Model’s chance</small>
+            <em className="wc-warm">{displayPct(top.p, small)}</em>
           </div>
         </div>
       )}
@@ -416,7 +413,7 @@ function Chances({ W, temperature }: Props & { temperature?: number }) {
                 <b>{nameOf(r.text)}</b>
                 <span className="w-meter">
                   <span><i style={{ width: r.p * 100 + "%" }} /></span>
-                  <b>{odds(r.p)}</b>
+                  <b>{displayPct(r.p, small)}</b>
                 </span>
               </div>
             ))}
@@ -425,18 +422,18 @@ function Chances({ W, temperature }: Props & { temperature?: number }) {
                 <span>Other {others.toLocaleString()}</span>
                 <span className="w-meter">
                   <span><i style={{ width: rest * 100 + "%" }} /></span>
-                  <b>{odds(rest)}</b>
+                  <b>{displayPct(rest, small)}</b>
                 </span>
               </div>
             )}
           </div>
           <div className="wc-total-bar" aria-label="True probability total">
-            <span>Top {shown.length}: <b>{odds(shownSum)}</b></span>
-            {others > 0 && <span>Other {others.toLocaleString()}: <b>{odds(rest)}</b></span>}
+            <span>Top {shown.length}: <b>{displayPct(shownSum, small)}</b></span>
+            {others > 0 && <span>Other {others.toLocaleString()}: <b>{displayPct(rest, small)}</b></span>}
             <span>Together: <b>100%</b></span>
           </div>
           <Line>
-            <b>Softmax</b> turns scores into chances that add up to 100%.{top && pay && <> <b>{spoken(top.text)}</b> gets <b>{pay.exact}</b>.</>}
+            <b><Info term="softmax">Softmax</Info></b> turns scores into chances that add up to 100%.{top && <> <b>{spoken(top.text)}</b> gets <b>{displayPct(top.p, small)}</b>.</>}
           </Line>
           <Extra title="See it in 3D">
             <ScoreVsChance3D W={W} />
@@ -453,7 +450,7 @@ function Chances({ W, temperature }: Props & { temperature?: number }) {
               <b>{nameOf(r.text)}</b>
               <span className="w-meter">
                 <span><i style={{ width: r.p * 100 + "%" }} /></span>
-                <b>{odds(r.p)}</b>
+                <b>{displayPct(r.p, small)}</b>
               </span>
             </div>
           ))}
@@ -542,13 +539,13 @@ function Settings({ W }: Props) {
         <div className="wc-ba-row">
           <div className="wc-label w-note">
             <span>Before your settings</span>
-            <span>{top ? `${quotedWord(top.text)} ${odds(top.p)}` : "Model’s own chances"}</span>
+            <span>{top ? `${quotedWord(top.text)} ${percent(top.p)}` : "Model’s own chances"}</span>
           </div>
           <ChanceLine
             tall
             slices={before}
             hot={top?.id}
-            label={`Before your settings: ${before.slice(0, 4).map((r) => `${nameOf(r.text)} ${odds(r.p)}`).join(", ")}`}
+            label={`Before your settings: ${before.slice(0, 4).map((r) => `${nameOf(r.text)} ${percent(r.p)}`).join(", ")}`}
           />
         </div>
         <div className="wc-ba-row">
@@ -558,7 +555,7 @@ function Settings({ W }: Props) {
               {preview.greedy
                 ? "Highest score wins"
                 : preview.rows[0]
-                  ? `${many(preview.alive, "token")} left · ${quotedWord(preview.rows[0].text)} ${odds(preview.rows[0].p)}`
+                  ? `${many(preview.alive, "token")} left · ${quotedWord(preview.rows[0].text)} ${percent(preview.rows[0].p)}`
                   : `${many(preview.alive, "token")} left`}
             </span>
           </div>
@@ -566,7 +563,7 @@ function Settings({ W }: Props) {
             tall
             slices={after}
             hot={preview.rows[0]?.id}
-            label={`After your settings: ${after.slice(0, 4).map((r) => `${nameOf(r.text)} ${odds(r.p)}`).join(", ")}`}
+            label={`After your settings: ${after.slice(0, 4).map((r) => `${nameOf(r.text)} ${percent(r.p)}`).join(", ")}`}
           />
         </div>
       </div>
@@ -606,7 +603,7 @@ function Settings({ W }: Props) {
           {stageList.map((s) => (
             <li key={s.stage}>
               <b>{s.label}</b> · {many(s.alive, "token")}
-              {s.top[0] && <> · led by {quotedWord(s.top[0].text)} at {odds(s.top[0].p)}</>}
+              {s.top[0] && <> · led by {quotedWord(s.top[0].text)} at {percent(s.top[0].p)}</>}
               {s.uncertain && " (estimate)"}
             </li>
           ))}
@@ -704,11 +701,11 @@ function Draw({ W }: Props) {
         <p className="w-note">{done(W) ? "If the text continued" : p.greedy ? "Highest score" : one ? "Only choice left" : "The pick"}</p>
         <strong>{nameOf(chosen.text)}</strong>
         <p>
-          {odds(chosen.p)} of the line
+          {percent(chosen.p)} of the line
           {cut && top && (
             <>
               {" "}
-              <span className="w-note">· was {odds(top.p)} before your settings</span>
+              <span className="w-note">· was {percent(top.p)} before your settings</span>
             </>
           )}
         </p>
@@ -719,7 +716,7 @@ function Draw({ W }: Props) {
           slices={slices}
           hot={chosen.id}
           point={u}
-          label={`The line of chances. ${p.greedy ? "Taken" : "Picked"}: ${nameOf(chosen.text)}, ${odds(chosen.p)} of the line${u !== null ? `, random point ${num(u)}` : ""}.`}
+          label={`The line of chances. ${p.greedy ? "Taken" : "Picked"}: ${nameOf(chosen.text)}, ${percent(chosen.p)} of the line${u !== null ? `, random point ${num(u)}` : ""}.`}
         />
         <div className="wc-label w-note">
           <span>0</span>
@@ -1565,7 +1562,7 @@ function stopSum(W: Walk) {
 function story(W: Walk): Record<Exclude<StepId, "recap">, string> {
   const { j } = W, top = topRow(W);
   const topLine = top
-    ? `To see how likely ${quotedWord(top.text)} is, turn scores into shares again. It gets ${odds(top.p)}.`
+    ? `To see how likely ${quotedWord(top.text)} is, turn scores into shares again. It gets ${percent(top.p)}.`
     : "To see how likely each token is, turn scores into shares again.";
   return {
     job: "To write a reply, guess one token at a time.",
@@ -1606,7 +1603,7 @@ function story(W: Walk): Record<Exclude<StepId, "recap">, string> {
     answers: "To see which patterns mattered here, look for strong responses.",
     fold: "To add the responses to the notes, fold them back to the right size.",
     "every-layer": "To use every layer’s clues, compare what each one would guess.",
-    "one-list": `To guess what follows ${W.me}, take only its finished notes.`,
+    "one-list": `To guess what follows ${W.last}, take only its finished notes.`,
     compare: `To find what fits, score all ${many(W.vocab, "token")} — the same move as query × key.`,
     chances: topLine,
     settings: "To control how daring the reply is, reshape or trim the chances.",
@@ -1765,7 +1762,7 @@ export const views: Views = {
     head: () => ["Only one list goes on.", "The newest token’s."],
     why: (W) =>
       W.has.several
-        ? <>The other lists have done their work: they were there to be looked at. The next token follows {W.me}, so its notes decide.</>
+        ? <>The other lists have done their work: they were there to be looked at. The next token follows {W.last}, so its notes decide.</>
         : <>There is only one token here, so its finished notes decide what comes next.</>,
     what: (W) => {
       const { before, after } = W.j.flow.final;
@@ -1780,11 +1777,11 @@ export const views: Views = {
       );
     },
     next: () => "How does a list turn into a token?",
-    value: (W) => num(W.j.flow.final.after, 3),
     picture: LastList,
     exact: normSum,
   },
   compare: {
+    plain: () => "Score every token",
     term: () => "Unembedding",
     lead: true,
     fold: "How do we compare a list with every token?",
@@ -1794,18 +1791,18 @@ export const views: Views = {
       const top = topRow(W);
       return (
         <>
-          Multiply pair by pair and add up, once for each of the <b>{many(W.vocab, "token")}</b>. It’s the same dot
+          Multiply pair by pair and add up, once for each of the <b>{many(W.vocab, "token")}</b>. These raw scores are called <b><Info term="logits">logits</Info></b>. It’s the same dot
           product as query against key, using {(W.out?.tied ?? W.j.model.tied) ? "the same table as at the start" : "an output table"}.
           {top && <> <b>{spoken(top.text)}</b> scores highest with <b>{scoreFmt(top.logit)}</b>.</>}
         </>
       );
     },
     next: () => "How sure is it?",
-    value: (W) => (topRow(W) ? scoreFmt(topRow(W)!.logit) : null),
     picture: Compare,
     exact: (W) => <CompareSum W={W} />,
   },
   chances: {
+    plain: () => "Turn scores into chances",
     term: () => "Softmax, again",
     lead: true,
     fold: "How do scores become chances?",
@@ -1813,13 +1810,11 @@ export const views: Views = {
     why: (W) => <>Scores can be negative and have no fixed total. We need chances above zero that add up to 100% across all {W.vocab.toLocaleString()} tokens.</>,
     what: (W) => {
       const top = topRow(W);
-      if (!top) return <>This is the same softmax used inside attention, applied once to every dictionary score.</>;
-      const pay = exactAndRounded(top.p);
+      if (!top) return <>This is the same <b><Info term="softmax">softmax</Info></b> used inside attention, applied once to every dictionary score.</>;
       return (
         <>
-          It’s the same <b>softmax</b> as in attention, applied to the whole dictionary. Every extra point multiplies a
-          weight by about 2.7. <b>{spoken(top.text)}</b> gets <b>{pay.exact}</b>
-          {pay.differs && <> (rounded to <b>{pay.round}</b> on the first page)</>}.
+          It’s the same <b><Info term="softmax">softmax</Info></b> as in attention, applied to the whole dictionary. Every extra point multiplies a
+          weight by about 2.7. <b>{spoken(top.text)}</b> gets <b>{percent(top.p)}</b>.
         </>
       );
     },
@@ -1844,7 +1839,7 @@ export const views: Views = {
             : p.greedy
               ? <> With greedy mode on, the favourite{top ? ` ${quotedWord(top.text)}` : ""} always wins.</>
               : p.alive === 1
-                ? <> Before them, {top ? <>{quotedWord(top.text)} had <b>{odds(top.p)}</b></> : "there were many options"}. With yours, <b>only 1 token is left</b>.</>
+                ? <> Before them, {top ? <>{quotedWord(top.text)} had <b>{percent(top.p)}</b></> : "there were many options"}. With yours, <b>only 1 token is left</b>.</>
                 : <> With yours, <b>{many(p.alive, "token")}</b> remain in play.</>}
         </>
       );
@@ -1877,12 +1872,10 @@ export const views: Views = {
       }
       const one = p.alive === 1 && !p.approximate;
       if (one && c && top) {
-        const pay = exactAndRounded(top.p);
         const cut = lineOf(W.j.flow).length > 1 && top.p < 0.9995;
         return cut ? (
           <>
-            The model gave <b>{spoken(top.text)}</b> <b>{pay.exact}</b>
-            {pay.differs ? ` (${pay.round})` : ""}, leaving room for other tokens. Your settings left only{" "}
+            The model gave <b>{spoken(top.text)}</b> <b>{percent(top.p)}</b>, leaving room for other tokens. Your settings left only{" "}
             <b>{spoken(c.text)}</b>, so it fills the whole line and wins wherever the point lands.
           </>
         ) : (
@@ -1936,6 +1929,7 @@ export const views: Views = {
     ),
   },
   memory: {
+    plain: () => "Remember past tokens",
     term: () => "KV cache",
     lead: true,
     fold: "Why keep earlier keys and values?",
@@ -1945,13 +1939,12 @@ export const views: Views = {
       W.has.causal ? (
         <>
           Because earlier tokens cannot look ahead, the new token changes nothing about them. So each layer keeps their
-          keys (K) and values (V) in the <b>KV cache</b>, and only the newest token goes through.
+          keys (K) and values (V) in the <b><Info term="kv_cache">KV cache</Info></b>, and only the newest token goes through.
         </>
       ) : (
         <>This model is not set to block looks ahead, so earlier keys and values may change when a token is added.</>
       ),
     next: () => "When is it finished?",
-    value: (W) => (W.j.model.heads > W.j.model.kvHeads ? `${W.j.model.heads}Q/${W.j.model.kvHeads}KV` : `${W.j.model.kvHeads} KV sets`),
     picture: Memory,
     exact: (W) => <MemorySum W={W} />,
   },

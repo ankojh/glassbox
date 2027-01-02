@@ -101,9 +101,9 @@ test("heights always show the question, the chosen token and the best one, also 
 });
 
 test("a line break is named where chapter 4 starts, and only there", () => {
-  const breaks = { me: "“↵”", j: { flow: { tokens: ["Hi", "Paris", "\n"].map((t) => ({ text: t })) } } };
+  const breaks = { me: "“↵”", last: "the last token", j: { flow: { tokens: ["Hi", "Paris", "\n"].map((t) => ({ text: t })) } } };
   for (const id of lookIds) {
-    assert.equal(/“↵” is a line break\./.test(text(pathOf(searching(breaks), id))), id === lookIds[0], id);
+    assert.equal(/↵ is a line break\./.test(text(pathOf(searching(breaks), id))), id === lookIds[0], id);
     assert.doesNotMatch(text(pathOf(searching(), id)), /line break/, id);
   }
 });
